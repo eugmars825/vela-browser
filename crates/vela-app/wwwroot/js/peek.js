@@ -1,0 +1,30 @@
+import { icon } from "./icons.js";
+import { applyTheme, on, post } from "./ipc.js";
+
+const bar = document.getElementById("peek-bar");
+let peekData = { url: "about:blank", engine: "chrome", theme: "dust-slant" };
+
+function esc(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function render() {
+  applyTheme({ theme: peekData.theme }, peekData.custom_theme);
+  bar.innerHTML = `
+    <span class="pill-tag ${esc(peekData.engine)}">${esc(peekData.engine)}</span>
+    <span class="float-url" title="${esc(peekData.url)}">${esc(peekData.url)}</span>
+    <button class="float-cta-round" id="pk-split" type="button" title="Expand into Split View" aria-label="Expand into Split View">${icon("split")}</button>
+    <button class="float-cta-primary" id="pk-keep" type="button">Keep in Space</button>
+    <button class="icon-btn" id="pk-close" type="button" title="Close Peek (Esc)" aria-label="Close Peek">${icon("close")}</button>
+  `;
+  document.getElementById("pk-split").onclick = () => post("peek_to_split");
+  document.getElementById("pk-keep").onclick = () => post("peek_keep_in_space");
+  document.getElementById("pk-close").onclick = () => post("close_peek");
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") post("close_peek");
+});
+
+on("peek_info", (d) => { peekData = { ...peekData, ...d }; render(); });
+render();

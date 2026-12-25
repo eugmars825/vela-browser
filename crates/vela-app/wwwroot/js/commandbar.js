@@ -1,0 +1,148 @@
+import { icon } from "./icons.js";
+import { applyTheme, on, post } from "./ipc.js";
+
+const input = document.getElementById("cmd-input");
+const resultsEl = document.getElementById("cmd-results");
+const iconSlot = document.getElementById("cmd-icon");
+iconSlot.innerHTML = icon("search");
+
+const QUICK_ACTIONS = [
+  { kind: "action", title: "Open Home Page", subtitle: "> home", action: "open_overlay", view: "home" },
+  { kind: "action", title: "All Tabs Across Spaces", subtitle: "> tabs", action: "open_overlay", view: "tabs" },
+  { kind: "action", title: "Compare Chrome vs Firefox Split", subtitle: "> compare cores", action: "compare_cores" },
+  { kind: "action", title: "Compare Chrome vs Firefox Parity", subtitle: "> parity", action: "run_parity_check" },
+  { kind: "action", title: "Capture Page Screenshot (Ctrl+Shift+S)", subtitle: "> screenshot", action: "capture_page" },
+  { kind: "action", title: "Swap Split View Panes", subtitle: "> swap split", action: "swap_split" },
+  { kind: "action", title: "Save Workspace Snapshot", subtitle: "> save snapshot", action: "save_snapshot" },
+  { kind: "action", title: "New Browser Window (Ctrl+N)", subtitle: "> new window", action: "new_window" },
+  { kind: "action", title: "Sleep Idle Tabs (>10m)", subtitle: "> sleep stale", action: "sleep_stale_tabs" },
+  { kind: "action", title: "Toggle Split Scroll Sync", subtitle: "> sync scroll", action: "toggle_sync_scroll" },
+  { kind: "action", title: "Clip Page to Encrypted Note", subtitle: "> clip to note", action: "clip_page_to_note" },
+  { kind: "action", title: "Distill Page to Encrypted Note", subtitle: "> distill", action: "distill_page_to_note" },
+  { kind: "action", title: "Print / Save as PDF (Ctrl+P)", subtitle: "> print", action: "print_page" },
+  { kind: "action", title: "Toggle Fullscreen (F11)", subtitle: "> fullscreen", action: "toggle_fullscreen" },
+  { kind: "action", title: "Toggle Focus Curtain (Ctrl+Shift+F)", subtitle: "> focus mode", action: "toggle_focus_mode" },
+  { kind: "action", title: "Toggle Link-to-Right Split Mode", subtitle: "> link to right", action: "toggle_link_to_right" },
+  { kind: "action", title: "Clear Site Data & Privacy X-Ray", subtitle: "> clear site data", action: "open_overlay", view: "site" },
+  { kind: "action", title: "Export Workspace Pack (.vela-pack)", subtitle: "> export pack", action: "export_workspace_pack" },
+  { kind: "action", title: "Open Developer Tools (F12)", subtitle: "> devtools", action: "open_devtools" },
+  { kind: "action", title: "Open Downloads", subtitle: "> downloads", action: "open_overlay", view: "downloads" },
+  { kind: "action", title: "Toggle Private Space", subtitle: "> private space", action: "toggle_private_space" },
+  { kind: "action", title: "Bookmark Current Page", subtitle: "> bookmark page", action: "toggle_bookmark" },
+  { kind: "action", title: "Export Encrypted Backup (.vela-vault)", subtitle: "> backup", action: "open_overlay", view: "settings" },
+  { kind: "action", title: "Site Controls & Core Routing", subtitle: "> site", action: "open_overlay", view: "site" },
+  { kind: "action", title: "Toggle Reader Mode", subtitle: "> reader", action: "toggle_reader_mode" },
+  { kind: "action", title: "Find on Page", subtitle: "> find", action: "open_find" },
+  { kind: "action", title: "Zap Page Element", subtitle: "> zap", action: "start_zap_element" },
+  { kind: "action", title: "Split View (Chrome + Firefox)", subtitle: "> split", action: "toggle_split" },
+  { kind: "action", title: "Toggle Encrypted Notes", subtitle: "> notes", action: "toggle_notes" },
+  { kind: "action", title: "Open Mini Window", subtitle: "> mini", action: "open_mini_window" },
+  { kind: "action", title: "Open Themes & Custom Builder", subtitle: "> themes", action: "open_overlay", view: "themes" },
+  { kind: "action", title: "Open Extensions Manager", subtitle: "> extensions", action: "open_overlay", view: "extensions" },
+  { kind: "action", title: "Import Old Browser Data", subtitle: "> import", action: "open_overlay", view: "migrate" },
+  { kind: "action", title: "Switch Active Tab Core", subtitle: "> switch core", action: "switch_engine" },
+  { kind: "action", title: "Hibernate Idle Tabs & Trim RAM", subtitle: "> trim", action: "trim_ram" },
+];
+
+let results = [];
+let selectedIdx = 0;
+
+function esc(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function renderResults() {
+  if (!results.length) {
+    resultsEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">Type a URL, bang (@g, @ddg, @gh, @yt, @wiki), or &gt; for quick actions.</div>`;
+    return;
+  }
+  resultsEl.innerHTML = results.map((r, i) => `
+    <button class="cmd-item ${i === selectedIdx ? "selected" : ""}" type="button" data-idx="${i}" role="option" aria-selected="${i === selectedIdx}">
+      <span style="color:var(--text-muted);">${icon(r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"))}</span>
+      <div class="cmd-item-body">
+        <div class="cmd-item-title">${esc(r.title)}</div>
+        <div class="cmd-item-sub">${esc(r.subtitle)}</div>
+      </div>
+      <span class="cmd-badge">${esc(r.kind)}</span>
+    </button>`).join("");
+  resultsEl.querySelectorAll(".cmd-item").forEach((b) => {
+    b.onclick = () => submitIndex(Number(b.dataset.idx));
+  });
+}
+
+function submitIndex(i) {
+  const item = results[i];
+  if (item && item.kind === "action") {
+    post("close_command_bar");
+    post(item.action, item.view ? { view: item.view } : {});
+    return;
+  }
+  if (item) {
+    post("cmd_submit", { url: item.url, tab_id: item.tab_id || undefined });
+  } else if (input.value.trim()) {
+    post("cmd_submit", { url: input.value.trim() });
+  }
+}
+
+input.addEventListener("input", () => {
+  const q = input.value.trim();
+  selectedIdx = 0;
+  if (q.startsWith(">")) {
+    const filter = q.slice(1).trim().toLowerCase();
+    results = QUICK_ACTIONS.filter((a) => !filter || a.title.toLowerCase().includes(filter) || a.subtitle.includes(filter));
+    renderResults();
+    return;
+  }
+  post("cmd_query", { query: q });
+});
+
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") post("close_command_bar");
+  else if (e.key === "ArrowDown") { e.preventDefault(); selectedIdx = Math.min(results.length - 1, selectedIdx + 1); renderResults(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); selectedIdx = Math.max(0, selectedIdx - 1); renderResults(); }
+  else if (e.key === "Enter" && e.altKey && input.value.trim()) {
+    e.preventDefault();
+    const q = input.value.trim();
+    post("close_command_bar");
+    post("split_search", { query: q });
+  }
+  else if (e.key === "Enter") { e.preventDefault(); submitIndex(selectedIdx); }
+});
+
+on("open", (data) => {
+  applyTheme({ theme: data.theme || "dust-slant" }, data.custom_theme);
+  document.querySelector(".cmd-input-row")?.classList.remove("hidden");
+  results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 3)];
+  selectedIdx = 0;
+  input.value = "";
+  renderResults();
+  setTimeout(() => input.focus(), 20);
+});
+
+on("omni_mode", (data) => {
+  applyTheme({ theme: data.theme || "dust-slant" }, data.custom_theme);
+  document.querySelector(".cmd-input-row")?.classList.add("hidden");
+  results = data.results || [];
+  selectedIdx = 0;
+  renderResults();
+});
+
+on("omni_nav", (data) => {
+  if (!results.length) return;
+  if (typeof data.delta === "number") {
+    selectedIdx = (selectedIdx + data.delta + results.length) % results.length;
+    renderResults();
+  } else if (data.accept) {
+    submitIndex(selectedIdx);
+  }
+});
+
+on("results", (data) => {
+  const q = input.value.trim().toLowerCase();
+  const matchedActions = q.length >= 2
+    ? QUICK_ACTIONS.filter((a) => a.title.toLowerCase().includes(q)).slice(0, 2)
+    : [];
+  results = [...matchedActions, ...(data.results || [])];
+  selectedIdx = 0;
+  renderResults();
+});

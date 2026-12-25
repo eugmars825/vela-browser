@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vela-core",
+    "crates/vela-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license-file = "LICENSE"
+description = "Arc-style ultra-low-RAM cross-platform browser with live Chrome Core and Firefox Core switching"
+repository = "https://github.com/eugmars825/vela-browser"
+readme = "README.md"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

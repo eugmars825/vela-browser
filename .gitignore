@@ -1,0 +1,32 @@
+# Rust build & packaged release outputs
+target/
+dist/
+
+# Local agent / workflow state
+.neon-crew/
+.harness2/
+
+# Local runtime databases, backups, keys, and logs
+*.db
+*.db-wal
+*.db-shm
+*.vela-vault
+*.vela-pack
+*.bak
+*.log
+*.log.*
+
+# Scratch artifacts
+scratch/
+
+# Python caches & temporary test scripts
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+tests/_tmp_*
+
+# OS metadata
+.DS_Store
+Thumbs.db

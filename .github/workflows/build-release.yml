@@ -1,0 +1,59 @@
+name: Build & Release Vela Browser (Win/macOS/Linux)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: vela-windows-x64
+            run_tests: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: vela-macos-arm64
+            run_tests: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact: vela-macos-x64
+            run_tests: false
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            artifact: vela-linux-x64
+            run_tests: true
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux GTK/WebKit2GTK deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev pkg-config
+
+      - name: Run unit tests
+        if: matrix.run_tests
+        run: cargo test --workspace --release
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }} -p vela-app
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/${{ matrix.target }}/release/vela-browser*

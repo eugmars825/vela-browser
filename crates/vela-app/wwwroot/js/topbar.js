@@ -1,0 +1,385 @@
+import { icon } from "./icons.js";
+import { applyTheme, on, post } from "./ipc.js";
+
+const root = document.getElementById("topbar");
+let state = null;
+let mounted = false;
+let lastUrl = "";
+let lastTitle = "";
+let lastLoc = "";
+let loadTimer = null;
+
+function activeTabUrl() {
+  const tab = state?.tabs?.find((t) => t.id === state.active_tab_id);
+  const u = tab?.url || "";
+  return u === "about:blank" ? "" : u;
+}
+
+function setLoading(active) {
+  const bar = document.getElementById("tb-loading-bar");
+  if (!bar) return;
+  bar.classList.toggle("loading", Boolean(active));
+  clearTimeout(loadTimer);
+  if (active) {
+    loadTimer = setTimeout(() => bar.classList.remove("loading"), 2500);
+  }
+}
+
+function isStoreUrl(u) {
+  return (
+    typeof u === "string" &&
+    (u.includes("chromewebstore.google.com/detail/") ||
+      u.includes("chrome.google.com/webstore/detail/") ||
+      u.includes("addons.mozilla.org/"))
+  );
+}
+
+function mount() {
+  const loc = state?.settings?.url_bar_location || "topbar";
+  if (mounted && loc === lastLoc) return;
+  mounted = true;
+  lastLoc = loc;
+  const inTopbar = loc !== "sidebar";
+  root.innerHTML = `
+    ${inTopbar ? `
+      <div class="tb-nav-group">
+        <button class="icon-btn" id="tb-back" type="button" title="Back (Alt+Left)" aria-label="Back">${icon("back")}</button>
+        <button class="icon-btn" id="tb-fwd" type="button" title="Forward (Alt+Right)" aria-label="Forward">${icon("forward")}</button>
+        <button class="icon-btn" id="tb-reload" type="button" title="Reload (Ctrl+R)" aria-label="Reload">${icon("reload")}</button>
+        <button class="icon-btn" id="tb-home" type="button" title="Home" aria-label="Open Home page">${icon("home")}</button>
+      </div>
+      <form class="tb-url-form" id="tb-url-form" role="search">
+        <button class="tb-site-btn" id="tb-site-btn" type="button" title="Site Controls" aria-label="Open Site Controls">${icon("globe")}</button>
+        <input id="tb-url" class="tb-url-input" type="text" placeholder="Search or enter website URL..." autocomplete="off" spellcheck="false" aria-label="Address bar" />
+        <button class="tb-url-copy tb-bm-btn" id="tb-bm-btn" type="button" title="Bookmark page (Ctrl+D)" aria-label="Bookmark page">${icon("bookmark")}</button>
+        <button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>
+        <button class="tb-url-copy" id="tb-copy" type="button" title="Copy URL (Ctrl+Shift+C)" aria-label="Copy current URL">${icon("copy")}</button>
+      </form>
+    ` : `<div class="tb-drag-spacer"></div>`}
+    <div class="tb-actions">
+      ${!inTopbar ? `<button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>` : ""}
+      <button class="tb-chip store-cta hidden" id="tb-install-ext" type="button" title="Install extension directly into Vela">${icon("extensions")}<span>Install</span></button>
+      <div class="tb-ext-pins" id="tb-ext-pins" aria-label="Pinned extensions"></div>
+      <button class="tb-chip icon-only" id="tb-downloads" type="button" title="Downloads" aria-label="Open Downloads">${icon("download")}<span class="tb-dl-badge hidden" id="tb-dl-badge">0</span></button>
+      <button class="tb-chip icon-only" id="tb-compare" type="button" title="Compare Chrome and Firefox side-by-side" aria-label="Compare Chrome and Firefox">${icon("compare")}</button>
+      <button class="tb-chip hidden" id="tb-parity" type="button" title="Inspect Chrome vs Firefox DOM and error parity" aria-label="Check parity">Parity</button>
+      <button class="tb-chip icon-only" id="tb-reader" type="button" title="Reader mode (Ctrl+Shift+R)" aria-label="Toggle Reader mode">${icon("reader")}</button>
+      <button class="tb-chip icon-only" id="tb-capture" type="button" title="Capture page PNG (Ctrl+Shift+S)" aria-label="Capture page screenshot">${icon("camera")}</button>
+      <button class="tb-chip icon-only" id="tb-peek" type="button" title="Peek preview (Shift+Click link)" aria-label="Open Peek preview">${icon("peek")}</button>
+      <button class="tb-chip" id="tb-split" type="button" title="Split View" aria-label="Toggle Split View">${icon("split")}<span>Split</span></button>
+      <button class="tb-chip hidden" id="tb-split-links" type="button" title="Open clicked links in right split pane" aria-label="Open clicked links in right pane">${icon("linkRight")}<span>Links</span></button>
+      <button class="tb-chip icon-only hidden" id="tb-split-swap" type="button" title="Swap split panes" aria-label="Swap split panes">${icon("swap")}</button>
+      <button class="tb-chip hidden" id="tb-split-sync" type="button" title="Sync scroll between split panes" aria-label="Toggle split scroll sync">Sync</button>
+      <button class="tb-chip hidden" id="tb-split-ratio" type="button" title="Cycle split ratio (50/50, 65/35, 35/65)" aria-label="Cycle split ratio">50%</button>
+      <button class="tb-chip icon-only" id="tb-focus" type="button" title="Focus Curtain (Ctrl+Shift+F)" aria-label="Toggle Focus Curtain">${icon("focus")}</button>
+      <button class="tb-chip" id="tb-notes" type="button" title="Encrypted Notes (Ctrl+Shift+N)" aria-label="Toggle Notes">${icon("notes")}<span>Notes</span></button>
+      <button class="tb-chip icon-only" id="tb-mini" type="button" title="Mini Window (Alt+N)" aria-label="Open Mini Window">${icon("miniWindow")}</button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <button class="win-btn" id="win-min" type="button" title="Minimize" aria-label="Minimize window">${icon("winMin")}</button>
+      <button class="win-btn" id="win-max" type="button" title="Maximize or restore" aria-label="Maximize or restore window">${icon("winMax")}</button>
+      <button class="win-btn close" id="win-close" type="button" title="Close" aria-label="Close window">${icon("close")}</button>
+    </div>
+    <form class="tb-find-bar hidden" id="tb-find-bar" role="search">
+      <input id="tb-find-input" class="tb-find-input" type="text" placeholder="Find on page..." aria-label="Find on page" />
+      <span class="tb-find-count" id="tb-find-count"></span>
+      <button class="icon-btn" id="tb-find-prev" type="button" title="Previous match" aria-label="Previous match">${icon("back")}</button>
+      <button class="icon-btn" id="tb-find-next" type="button" title="Next match" aria-label="Next match">${icon("forward")}</button>
+      <button class="icon-btn" id="tb-find-close" type="button" title="Close Find (Esc)" aria-label="Close Find">${icon("close")}</button>
+    </form>
+    <div class="tb-loading-bar" id="tb-loading-bar" aria-hidden="true"></div>
+  `;
+
+  if (!root.dataset.dragWired) {
+    root.dataset.dragWired = "1";
+    root.addEventListener("mousedown", (e) => {
+      if (e.button === 0 && !e.target.closest("input, button, form")) {
+        post("window_drag");
+      }
+    });
+    root.addEventListener("dblclick", (e) => {
+      if (!e.target.closest("input, button, form")) {
+        post("window_toggle_maximize");
+      }
+    });
+  }
+
+  const urlEl = document.getElementById("tb-url");
+  if (urlEl) {
+    let omniTimer = 0;
+    let omniSelected = false;
+    urlEl.addEventListener("focus", () => { omniSelected = false; setTimeout(() => urlEl.select(), 0); });
+    urlEl.addEventListener("blur", () => { omniSelected = false; setTimeout(() => post("omnibox_close"), 140); });
+    urlEl.addEventListener("input", () => {
+      omniSelected = false;
+      clearTimeout(omniTimer);
+      const q = urlEl.value.trim();
+      omniTimer = setTimeout(() => post("omnibox_query", { source: "topbar", query: q }), 65);
+    });
+    urlEl.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        omniSelected = false;
+        post("omnibox_close");
+        urlEl.value = lastUrl;
+        urlEl.blur();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        omniSelected = true;
+        post("omnibox_nav", { delta: 1 });
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        omniSelected = true;
+        post("omnibox_nav", { delta: -1 });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (omniSelected) {
+          omniSelected = false;
+          post("omnibox_nav", { accept: true });
+          urlEl.blur();
+          return;
+        }
+        const val = urlEl.value.trim();
+        if (!val) return;
+        post("omnibox_close");
+        setLoading(true);
+        post("navigate", { url: val });
+        urlEl.blur();
+      }
+    });
+    document.getElementById("tb-url-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = urlEl.value.trim();
+      if (!val) return;
+      post("omnibox_close");
+      setLoading(true);
+      post("navigate", { url: val });
+      urlEl.blur();
+    });
+    document.getElementById("tb-site-btn").onclick = () => post("open_overlay", { view: "site" });
+    document.getElementById("tb-bm-btn").onclick = () => post("toggle_bookmark");
+    document.getElementById("tb-copy").onclick = () => post("copy_active_url");
+    document.getElementById("tb-back").onclick = () => post("nav_back");
+    document.getElementById("tb-fwd").onclick = () => post("nav_forward");
+    document.getElementById("tb-reload").onclick = () => { setLoading(true); post("nav_reload"); };
+    document.getElementById("tb-home").onclick = () => post("open_overlay", { view: "home" });
+  }
+
+  document.getElementById("tb-install-ext").onclick = () => {
+    const u = lastUrl;
+    const store = u.includes("addons.mozilla.org") ? "firefox" : "chrome";
+    post("open_overlay", { view: "extensions" });
+    post("install_store_extension", { url_or_id: u, store });
+  };
+  document.getElementById("tb-downloads").onclick = () => post("open_overlay", { view: "downloads" });
+  document.getElementById("tb-compare").onclick = () => post("compare_cores");
+  const parityBtn = document.getElementById("tb-parity");
+  if (parityBtn) parityBtn.onclick = () => post("run_parity_check");
+  document.getElementById("tb-reader").onclick = () => post("toggle_reader_mode");
+  const capBtn = document.getElementById("tb-capture");
+  if (capBtn) capBtn.onclick = () => post("capture_page");
+  const zoomBtn = document.getElementById("tb-zoom-pill");
+  if (zoomBtn) {
+    zoomBtn.onclick = () => {
+      const host = lastUrl;
+      if (host) post("update_site_prefs", { host, zoom_pct: 100 });
+    };
+  }
+  document.getElementById("tb-peek").onclick = () => {
+    const tab = state?.tabs?.find((t) => t.id === state.active_tab_id);
+    const eng = tab?.engine || state?.settings?.default_engine || "chrome";
+    post("open_peek", { url: tab?.url || "https://developer.mozilla.org/", engine: eng });
+  };
+  document.getElementById("tb-split").onclick = () => post("toggle_split");
+  const linksBtn = document.getElementById("tb-split-links");
+  if (linksBtn) linksBtn.onclick = () => post("toggle_link_to_right");
+  const swapBtn = document.getElementById("tb-split-swap");
+  if (swapBtn) swapBtn.onclick = () => post("swap_split");
+  document.getElementById("tb-split-sync").onclick = () => post("toggle_sync_scroll");
+  document.getElementById("tb-split-ratio").onclick = () => {
+    const cur = Number(state?.split?.split_ratio || 0.5);
+    const next = cur < 0.55 ? 0.65 : cur > 0.6 ? 0.35 : 0.5;
+    post("resize_split", { ratio: next });
+  };
+  const focusBtn = document.getElementById("tb-focus");
+  if (focusBtn) focusBtn.onclick = () => post("toggle_focus_mode");
+  document.getElementById("tb-notes").onclick = () => post("toggle_notes");
+  document.getElementById("tb-mini").onclick = () => {
+    const tab = state?.tabs?.find((t) => t.id === state.active_tab_id);
+    const eng = tab?.engine || state?.settings?.default_engine || "chrome";
+    post("open_mini_window", { url: tab?.url || "https://developer.mozilla.org/", engine: eng });
+  };
+  document.getElementById("win-min").onclick = () => post("window_minimize");
+  document.getElementById("win-max").onclick = () => post("window_toggle_maximize");
+  document.getElementById("win-close").onclick = () => post("window_close");
+
+  const findBar = document.getElementById("tb-find-bar");
+  const findInput = document.getElementById("tb-find-input");
+  const findCount = document.getElementById("tb-find-count");
+  let findTimer = 0;
+  findBar.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (findInput.value.trim()) post("find_in_page", { query: findInput.value, backwards: false });
+  });
+  findInput.addEventListener("input", () => {
+    clearTimeout(findTimer);
+    const q = findInput.value;
+    if (!q.trim()) { if (findCount) findCount.textContent = ""; post("close_find"); return; }
+    findTimer = setTimeout(() => post("find_in_page", { query: q, backwards: false }), 120);
+  });
+  findInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); findBar.classList.add("hidden"); if (findCount) findCount.textContent = ""; post("close_find"); }
+  });
+  document.getElementById("tb-find-prev").onclick = () => {
+    if (findInput.value.trim()) post("find_in_page", { query: findInput.value, backwards: true });
+  };
+  document.getElementById("tb-find-next").onclick = () => {
+    if (findInput.value.trim()) post("find_in_page", { query: findInput.value, backwards: false });
+  };
+  document.getElementById("tb-find-close").onclick = () => { findBar.classList.add("hidden"); if (findCount) findCount.textContent = ""; post("close_find"); };
+}
+
+function update() {
+  if (!state) return;
+  mount();
+  applyTheme(state.settings, state.active_custom_theme);
+
+  const tab = state.tabs?.find((t) => t.id === state.active_tab_id);
+  const ov = state.active_overlay || null;
+  const nextUrl = activeTabUrl();
+  const nextTitle = tab?.title || "";
+  if ((nextUrl && nextUrl !== lastUrl) || (nextTitle && nextTitle !== lastTitle)) {
+    setLoading(false);
+  }
+  lastUrl = nextUrl;
+  lastTitle = nextTitle;
+
+  const displayUrl = ov ? `vela://${ov}` : lastUrl;
+  const urlEl = document.getElementById("tb-url");
+  if (urlEl && document.activeElement !== urlEl) {
+    urlEl.value = displayUrl;
+  }
+
+  const siteBtn = document.getElementById("tb-site-btn");
+  if (siteBtn) {
+    if (ov) {
+      siteBtn.className = "tb-site-btn";
+      siteBtn.title = "Internal Vela view";
+      siteBtn.innerHTML = icon("vela");
+    } else {
+      const isHttps = lastUrl.startsWith("https://");
+      siteBtn.className = isHttps ? "tb-site-btn tb-https-ok" : "tb-site-btn";
+      siteBtn.title = isHttps ? "Site Controls (Secure HTTPS)" : "Site Controls";
+      siteBtn.innerHTML = icon(isHttps ? "lock" : "globe");
+    }
+  }
+
+  const storeBtn = document.getElementById("tb-install-ext");
+  if (storeBtn) {
+    storeBtn.classList.toggle("hidden", !isStoreUrl(lastUrl));
+  }
+
+  const bmBtn = document.getElementById("tb-bm-btn");
+  if (bmBtn) {
+    const bmOn = Boolean(state.active_bookmarked);
+    bmBtn.classList.toggle("active", bmOn);
+    bmBtn.innerHTML = icon(bmOn ? "bookmarkFilled" : "bookmark");
+    bmBtn.setAttribute("aria-pressed", String(bmOn));
+  }
+
+  const dlBadge = document.getElementById("tb-dl-badge");
+  const dlCount = (state.downloads || []).length;
+  if (dlBadge) {
+    dlBadge.textContent = String(dlCount);
+    dlBadge.classList.toggle("hidden", dlCount === 0);
+  }
+
+  const extPins = document.getElementById("tb-ext-pins");
+  if (extPins) {
+    const enabledExts = (state.extensions || []).filter((x) => x.enabled).slice(0, 2);
+    extPins.innerHTML = enabledExts
+      .map((x) => {
+        const letter = String(x.name || "E").trim().charAt(0).toUpperCase() || "E";
+        return `<button class="tb-ext-pin" type="button" data-ext-id="${escTitle(x.id)}" title="${escTitle(x.name)} (${escTitle(x.browser_engine)})" aria-label="Open extension ${escTitle(x.name)}">${letter}</button>`;
+      })
+      .join("");
+    extPins.querySelectorAll("[data-ext-id]").forEach((b) => {
+      b.onclick = () => post("activate_extension", { id: b.dataset.extId });
+    });
+  }
+
+  const zoomPct = Number(state.active_zoom_pct || 100);
+  const zoomPill = document.getElementById("tb-zoom-pill");
+  if (zoomPill) {
+    zoomPill.textContent = `${zoomPct}%`;
+    zoomPill.classList.toggle("hidden", Boolean(ov) || zoomPct === 100);
+  }
+
+  const splitActive = Boolean(state.split?.active);
+  const splitLinksBtn = document.getElementById("tb-split-links");
+  const splitSwapBtn = document.getElementById("tb-split-swap");
+  const splitSyncBtn = document.getElementById("tb-split-sync");
+  const splitRatioBtn = document.getElementById("tb-split-ratio");
+  const parityBtn = document.getElementById("tb-parity");
+  if (splitLinksBtn) {
+    splitLinksBtn.classList.toggle("hidden", !splitActive);
+    splitLinksBtn.classList.toggle("active", Boolean(state.split?.link_to_right));
+    splitLinksBtn.setAttribute("aria-pressed", String(Boolean(state.split?.link_to_right)));
+  }
+  if (splitSwapBtn) splitSwapBtn.classList.toggle("hidden", !splitActive);
+  if (parityBtn) parityBtn.classList.toggle("hidden", !splitActive);
+  if (splitSyncBtn) {
+    splitSyncBtn.classList.toggle("hidden", !splitActive);
+    splitSyncBtn.classList.toggle("active", Boolean(state.split?.sync_scroll));
+  }
+  if (splitRatioBtn) {
+    splitRatioBtn.classList.toggle("hidden", !splitActive);
+    splitRatioBtn.textContent = `${Math.round(Number(state.split?.split_ratio || 0.5) * 100)}%`;
+  }
+
+  document.getElementById("tb-home")?.classList.toggle("active", state.active_overlay === "home");
+  document.getElementById("tb-downloads")?.classList.toggle("active", state.active_overlay === "downloads");
+  document.getElementById("tb-peek")?.classList.toggle("active", Boolean(state.peek_open));
+  document.getElementById("tb-split")?.classList.toggle("active", splitActive);
+  document.getElementById("tb-focus")?.classList.toggle("active", Boolean(state.focus_mode));
+  document.getElementById("tb-focus")?.setAttribute("aria-pressed", String(Boolean(state.focus_mode)));
+  document.getElementById("tb-notes")?.classList.toggle("active", Boolean(state.notes_open));
+  document.getElementById("tb-mini")?.classList.toggle("active", Boolean(state.mini_open));
+}
+
+function escTitle(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function openFind() {
+  mount();
+  const bar = document.getElementById("tb-find-bar");
+  const inp = document.getElementById("tb-find-input");
+  if (!bar || !inp) return;
+  bar.classList.remove("hidden");
+  inp.focus();
+  setTimeout(() => inp.select(), 0);
+}
+
+function focusUrl() {
+  mount();
+  const urlEl = document.getElementById("tb-url");
+  if (!urlEl) {
+    post("open_command_bar");
+    return;
+  }
+  urlEl.focus();
+  setTimeout(() => urlEl.select(), 0);
+}
+
+mount();
+on("state", (s) => { state = s; update(); });
+on("focus_url", focusUrl);
+on("open_find", openFind);
+on("find_count", (d) => {
+  const el = document.getElementById("tb-find-count");
+  if (!el) return;
+  const total = Number(d?.total || 0);
+  const cur = Number(d?.current || 0);
+  el.textContent = total > 0 ? `${cur}/${total}` : "0/0";
+});
+post("init");

@@ -1,0 +1,26 @@
+groups:
+  - name: vela_browser_ram_and_ipc
+    rules:
+      - alert: VelaTotalRamBudgetExceeded
+        expr: vela_total_ram_mb > 750
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vela Browser total RAM exceeded 750 MB budget"
+
+      - alert: VelaFirefoxIdleNotUnloaded
+        expr: vela_firefox_running == 1 and vela_firefox_awake_tabs == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Firefox Core remained resident after idle teardown window"
+
+      - alert: VelaIpcLatencyP95High
+        expr: histogram_quantile(0.95, rate(vela_ipc_latency_ms_bucket[5m])) > 150
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Vela automation/IPC p95 latency exceeded 150ms"

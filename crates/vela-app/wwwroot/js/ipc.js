@@ -1,0 +1,160 @@
+const listeners = new Map();
+
+export function post(action, payload = {}) {
+  const msg = JSON.stringify({ action, ...payload });
+  if (window.ipc && typeof window.ipc.postMessage === "function") {
+    window.ipc.postMessage(msg);
+  } else if (window.__velaMockPost) {
+    window.__velaMockPost({ action, ...payload });
+  }
+}
+
+export function on(event, cb) {
+  if (!listeners.has(event)) listeners.set(event, []);
+  listeners.get(event).push(cb);
+}
+
+function hexLuminance(hex) {
+  const clean = String(hex || "").trim().replace("#", "");
+  if (clean.length !== 6) return 0.1;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function applyTheme(settings, customTheme) {
+  const raw = (settings && settings.theme) || "dust-slant";
+  const mapped = raw === "dark" ? "dust-slant" : raw === "light" ? "warm-paper" : raw;
+  const root = document.documentElement;
+  if (mapped.startsWith("custom:") && customTheme) {
+    const isDark = hexLuminance(customTheme.canvas) < 0.5;
+    root.setAttribute("data-theme", "custom");
+    root.style.colorScheme = isDark ? "dark" : "light";
+    root.style.setProperty("--surface-base", customTheme.canvas);
+    root.style.setProperty("--surface-sidebar", customTheme.canvas);
+    root.style.setProperty("--surface-elevated", customTheme.panel);
+    root.style.setProperty("--surface-card", customTheme.panel);
+    root.style.setProperty("--surface-recessed", isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)");
+    root.style.setProperty("--surface-hover", isDark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)");
+    root.style.setProperty("--surface-active", isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.11)");
+    root.style.setProperty("--border-subtle", isDark ? "rgba(255,255,255,0.11)" : "rgba(0,0,0,0.10)");
+    root.style.setProperty("--border-strong", isDark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.19)");
+    root.style.setProperty("--card-border", isDark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.09)");
+    root.style.setProperty("--track-bg", isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)");
+    root.style.setProperty("--track-empty", isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.10)");
+    root.style.setProperty("--poster-bg", customTheme.poster);
+    root.style.setProperty("--action-primary", customTheme.primary);
+    root.style.setProperty("--action-primary-hover", customTheme.primary);
+    root.style.setProperty("--accent-peak", customTheme.accent);
+    root.style.setProperty("--poster-silhouette", customTheme.accent);
+    root.style.setProperty("--text-primary", customTheme.text);
+    root.style.setProperty("--text-secondary", customTheme.secondary);
+    root.style.setProperty("--text-muted", customTheme.secondary);
+    root.style.setProperty("--engine-chrome", customTheme.primary);
+    root.style.setProperty("--engine-firefox", customTheme.accent);
+    const primaryDark = hexLuminance(customTheme.primary) < 0.45;
+    const boneDark = hexLuminance(customTheme.text) < 0.45;
+    root.style.setProperty("--action-bone", customTheme.text);
+    root.style.setProperty("--action-bone-text", boneDark ? "rgb(246, 241, 231)" : "rgb(10, 10, 10)");
+    root.style.setProperty("--action-primary-text", primaryDark ? "rgb(246, 241, 231)" : "rgb(10, 10, 10)");
+    root.style.setProperty("--focus-ring", customTheme.primary);
+  } else {
+    root.removeAttribute("style");
+    root.setAttribute("data-theme", mapped);
+  }
+}
+
+window.__velaReceive = function (envelope) {
+  if (!envelope || !envelope.event) return;
+  const arr = listeners.get(envelope.event) || [];
+  for (const fn of arr) {
+    try {
+      fn(envelope.data);
+    } catch (e) {
+      console.error("velaReceive handler error", e);
+    }
+  }
+};
+
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+  if (e.key === "F5") {
+    e.preventDefault();
+    post("nav_reload");
+    return;
+  }
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (k === "d") {
+      e.preventDefault();
+      post("focus_url_bar");
+    } else if (e.key === "ArrowLeft" && !typing) {
+      e.preventDefault();
+      post("nav_back");
+    } else if (e.key === "ArrowRight" && !typing) {
+      e.preventDefault();
+      post("nav_forward");
+    } else if (k === "n") {
+      e.preventDefault();
+      post("open_mini_window");
+    }
+    return;
+  }
+
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (k === "l" && !e.shiftKey) {
+    e.preventDefault();
+    post("focus_url_bar");
+  } else if (k === "t" && !e.shiftKey) {
+    e.preventDefault();
+    post("new_tab_focus");
+  } else if (k === "t" && e.shiftKey) {
+    e.preventDefault();
+    post("reopen_closed_tab");
+  } else if (k === "k" && !e.shiftKey) {
+    e.preventDefault();
+    post("open_command_bar");
+  } else if (k === "w" && !e.shiftKey) {
+    e.preventDefault();
+    post("close_active_tab");
+  } else if (k === "r" && !e.shiftKey) {
+    e.preventDefault();
+    post("nav_reload");
+  } else if (k === "r" && e.shiftKey) {
+    e.preventDefault();
+    post("toggle_reader_mode");
+  } else if (k === "f" && !e.shiftKey) {
+    e.preventDefault();
+    post("open_find");
+  } else if (k === "f" && e.shiftKey) {
+    e.preventDefault();
+    post("toggle_focus_mode");
+  } else if (k === "d" && !e.shiftKey) {
+    e.preventDefault();
+    post("toggle_bookmark");
+  } else if (k === "p" && e.shiftKey) {
+    e.preventDefault();
+    post("toggle_private_space");
+  } else if (e.key === "\\" && e.shiftKey) {
+    e.preventDefault();
+    post("open_overlay", { view: "tabs" });
+  } else if (k === "s" && !e.shiftKey && !typing) {
+    e.preventDefault();
+    post("toggle_sidebar");
+  } else if (k === "e" && e.shiftKey) {
+    e.preventDefault();
+    post("switch_engine");
+  } else if (k === "n" && e.shiftKey) {
+    e.preventDefault();
+    post("toggle_notes");
+  } else if (k === "c" && e.shiftKey && !typing) {
+    e.preventDefault();
+    post("copy_active_url");
+  } else if (k === "m" && e.shiftKey) {
+    e.preventDefault();
+    post("open_overlay", { view: "migrate" });
+  }
+});

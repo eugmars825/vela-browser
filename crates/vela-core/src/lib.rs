@@ -1,0 +1,20 @@
+pub mod adblock;
+pub mod bidi;
+pub mod cdp;
+pub mod db;
+pub mod distiller;
+pub mod extensions;
+pub mod gecko;
+pub mod migration;
+pub mod models;
+pub mod ram;
+
+pub use adblock::TrackerBlocker;
+pub use bidi::FirefoxBiDiClient;
+pub use cdp::CdpChromeClient;
+pub use db::VelaDatabase;
+pub use distiller::distill_text_offline;
+pub use gecko::{GeckoProfileManager, detect_chromium_binary, detect_firefox_binary};
+pub use migration::MigrationOrchestrator;
+pub use models::*;
+pub use ram::{ProcessMemoryInspector, RamGovernor, RamGovernorAction};

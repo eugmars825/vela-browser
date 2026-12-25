@@ -1,0 +1,1209 @@
+use super::ViewportRect;
+use std::collections::HashSet;
+use std::process::Child;
+use vela_core::models::DockMode;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_ROUND, DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+};
+use windows::Win32::System::Threading::{
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, OpenProcess,
+    PROCESS_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread, STARTF_USESHOWWINDOW,
+    STARTUPINFOW, TerminateProcess,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId,
+    IsWindow, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+};
+use windows_core::{BOOL, PCWSTR, PWSTR};
+
+pub fn apply_dark_titlebar(hwnd_raw: isize, dark: bool) {
+    let hwnd = HWND(hwnd_raw as *mut _);
+    let val: i32 = if dark { 1 } else { 0 };
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &val as *const _ as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+pub fn apply_rounded_corners(hwnd_raw: isize) {
+    let hwnd = HWND(hwnd_raw as *mut _);
+    let pref: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const _,
+            std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        );
+    }
+}
+
+/// Sets the native Win32 window background brush so the 6px inset bezel around
+/// web content smoothly reflects the active Space / Light / Dark cardstock palette.
+pub fn set_window_bg_color(hwnd_raw: isize, r: u8, g: u8, b: u8) {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, InvalidateRect};
+    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
+    let hwnd = HWND(hwnd_raw as *mut _);
+    let color = COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16));
+    unsafe {
+        let brush = CreateSolidBrush(color);
+        let old = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush.0 as isize);
+        if old != 0 {
+            let _ = DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(old as *mut _));
+        }
+        let _ = InvalidateRect(Some(hwnd), None, true);
+    }
+}
+
+/// Win32 Job Object guaranteeing zero orphan child processes (`firefox.exe`) on close or crash.
+pub struct ProcessGuard {
+    job: HANDLE,
+}
+
+unsafe impl Send for ProcessGuard {}
+unsafe impl Sync for ProcessGuard {}
+
+impl ProcessGuard {
+    pub fn new() -> Option<Self> {
+        unsafe {
+            let job = CreateJobObjectW(None, None).ok()?;
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let _ = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            Some(Self { job })
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn attach(&self, child: &Child) {
+        self.attach_pid(child.id());
+    }
+
+    #[allow(dead_code)]
+    pub fn attach_pid(&self, pid: u32) {
+        unsafe {
+            if let Ok(proc_h) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid) {
+                let _ = AssignProcessToJobObject(self.job, proc_h);
+                let _ = CloseHandle(proc_h);
+            }
+        }
+    }
+
+    /// Spawns a process suspended with `SW_HIDE`, assigns it to the Job Object before its first
+    /// instruction runs, and resumes it. Prevents any unowned child window from popping up.
+    pub fn spawn_hidden_in_job(
+        &self,
+        exe: &std::path::Path,
+        args: &[String],
+        extra_env: &[(&str, &str)],
+    ) -> Result<u32, String> {
+        use std::collections::BTreeMap;
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStrExt;
+
+        let mut env_map: BTreeMap<String, (OsString, OsString)> = BTreeMap::new();
+        for (k, v) in std::env::vars_os() {
+            let key_upper = k.to_string_lossy().to_ascii_uppercase();
+            env_map.insert(key_upper, (k, v));
+        }
+        for &(k, v) in extra_env {
+            env_map.insert(
+                k.to_ascii_uppercase(),
+                (OsString::from(k), OsString::from(v)),
+            );
+        }
+        let mut env_block: Vec<u16> = Vec::new();
+        for (_, (k, v)) in env_map {
+            env_block.extend(k.encode_wide());
+            env_block.push(b'=' as u16);
+            env_block.extend(v.encode_wide());
+            env_block.push(0);
+        }
+        env_block.push(0);
+
+        let app_w: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut cmd_parts = Vec::with_capacity(args.len() + 1);
+        cmd_parts.push(quote_windows_arg(&exe.to_string_lossy()));
+        for a in args {
+            cmd_parts.push(quote_windows_arg(a));
+        }
+        let cmd_str = cmd_parts.join(" ");
+        let mut cmd_w: Vec<u16> = cmd_str.encode_utf16().chain(Some(0)).collect();
+
+        let mut si = STARTUPINFOW::default();
+        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE.0 as u16;
+        let mut pi = PROCESS_INFORMATION::default();
+
+        unsafe {
+            CreateProcessW(
+                PCWSTR(app_w.as_ptr()),
+                Some(PWSTR(cmd_w.as_mut_ptr())),
+                None,
+                None,
+                false,
+                CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+                Some(env_block.as_ptr() as *const _),
+                PCWSTR::null(),
+                &si,
+                &mut pi,
+            )
+            .map_err(|e| format!("CreateProcessW failed: {e}"))?;
+
+            if let Err(e) = AssignProcessToJobObject(self.job, pi.hProcess) {
+                let _ = TerminateProcess(pi.hProcess, 1);
+                let _ = CloseHandle(pi.hThread);
+                let _ = CloseHandle(pi.hProcess);
+                return Err(format!("AssignProcessToJobObject failed: {e}"));
+            }
+            let _ = ResumeThread(pi.hThread);
+            let _ = CloseHandle(pi.hThread);
+            let _ = CloseHandle(pi.hProcess);
+            Ok(pi.dwProcessId)
+        }
+    }
+
+    pub fn pids(&self) -> Vec<u32> {
+        #[repr(C)]
+        struct JobPidList {
+            number_of_assigned_processes: u32,
+            number_of_process_ids_in_list: u32,
+            process_id_list: [usize; 128],
+        }
+        let mut buf = JobPidList {
+            number_of_assigned_processes: 0,
+            number_of_process_ids_in_list: 0,
+            process_id_list: [0; 128],
+        };
+        let mut ret_len = 0u32;
+        let ok = unsafe {
+            QueryInformationJobObject(
+                Some(self.job),
+                JobObjectBasicProcessIdList,
+                &mut buf as *mut _ as *mut _,
+                std::mem::size_of::<JobPidList>() as u32,
+                Some(&mut ret_len),
+            )
+            .is_ok()
+        };
+        if !ok {
+            return Vec::new();
+        }
+        let count = (buf.number_of_process_ids_in_list as usize).min(buf.process_id_list.len());
+        buf.process_id_list[..count]
+            .iter()
+            .copied()
+            .filter(|&id| id != 0)
+            .map(|id| id as u32)
+            .collect()
+    }
+}
+
+impl Drop for ProcessGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.job);
+        }
+    }
+}
+
+/// Platform handle for docking a Firefox `MozillaWindowClass` HWND inside Vela's viewport.
+#[derive(Default)]
+pub struct FirefoxDock {
+    hwnd: Option<isize>,
+    embedded: bool,
+    mode: DockMode,
+}
+
+impl FirefoxDock {
+    pub fn hwnd(&self) -> Option<isize> {
+        self.hwnd
+    }
+
+    pub fn is_embedded(&self) -> bool {
+        self.embedded
+    }
+
+    pub fn reset(&mut self) {
+        self.hwnd = None;
+        self.embedded = false;
+    }
+
+    pub fn try_find_and_attach(
+        &mut self,
+        root_pids: &[u32],
+        parent_hwnd_raw: isize,
+        rect: ViewportRect,
+        mode: DockMode,
+        visible: bool,
+    ) -> bool {
+        self.mode = mode;
+        if let Some(h) = self.hwnd
+            && unsafe { IsWindow(Some(HWND(h as *mut _))).as_bool() }
+        {
+            self.sync_bounds(parent_hwnd_raw, rect, visible);
+            return true;
+        }
+        let all_pids: HashSet<u32> = vela_core::ProcessMemoryInspector::collect_descendants(root_pids)
+            .into_iter()
+            .collect();
+        if all_pids.is_empty() {
+            return false;
+        }
+        let found = find_mozilla_hwnd(&all_pids);
+        let Some(ff_hwnd_raw) = found else {
+            return false;
+        };
+        let ff_hwnd = HWND(ff_hwnd_raw as *mut _);
+        let parent_hwnd = HWND(parent_hwnd_raw as *mut _);
+
+        unsafe {
+            let mut style = GetWindowLongPtrW(ff_hwnd, GWL_STYLE);
+            let mut ex = GetWindowLongPtrW(ff_hwnd, GWL_EXSTYLE);
+            style &= !(WS_CAPTION.0 as isize
+                | WS_THICKFRAME.0 as isize
+                | WS_MINIMIZEBOX.0 as isize
+                | WS_MAXIMIZEBOX.0 as isize
+                | WS_SYSMENU.0 as isize
+                | WS_BORDER.0 as isize
+                | WS_POPUP.0 as isize
+                | WS_VISIBLE.0 as isize);
+            ex &= !(WS_EX_APPWINDOW.0 as isize);
+            ex |= WS_EX_TOOLWINDOW.0 as isize;
+
+            if mode == DockMode::Embed {
+                style |= (WS_CHILD.0 | WS_CLIPSIBLINGS.0) as isize;
+                let _ = SetWindowLongPtrW(ff_hwnd, GWL_STYLE, style);
+                let _ = SetWindowLongPtrW(ff_hwnd, GWL_EXSTYLE, ex);
+                let _ = SetParent(ff_hwnd, Some(parent_hwnd));
+                self.embedded = true;
+            } else {
+                style |= WS_POPUP.0 as isize;
+                let _ = SetWindowLongPtrW(ff_hwnd, GWL_STYLE, style);
+                let _ = SetWindowLongPtrW(ff_hwnd, GWL_EXSTYLE, ex);
+                self.embedded = false;
+            }
+        }
+
+        self.hwnd = Some(ff_hwnd_raw);
+        self.sync_bounds(parent_hwnd_raw, rect, visible);
+        true
+    }
+
+    pub fn sync_bounds(&self, parent_hwnd_raw: isize, rect: ViewportRect, visible: bool) {
+        let Some(ff_hwnd_raw) = self.hwnd else {
+            return;
+        };
+        let ff_hwnd = HWND(ff_hwnd_raw as *mut _);
+        unsafe {
+            if !IsWindow(Some(ff_hwnd)).as_bool() {
+                return;
+            }
+            let (x, y) = if self.embedded {
+                (rect.x, rect.y)
+            } else {
+                let mut pt = windows::Win32::Foundation::POINT {
+                    x: rect.x,
+                    y: rect.y,
+                };
+                let _ = ClientToScreen(HWND(parent_hwnd_raw as *mut _), &mut pt);
+                (pt.x, pt.y)
+            };
+            let w = rect.width.max(50);
+            let h = rect.height.max(50);
+            let should_show = visible && rect.width > 0 && rect.height > 0;
+            let show_flag = if should_show {
+                SWP_SHOWWINDOW
+            } else {
+                SWP_HIDEWINDOW
+            };
+            let _ = SetWindowPos(
+                ff_hwnd,
+                None,
+                x,
+                y,
+                w,
+                h,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | show_flag,
+            );
+            let _ = ShowWindow(ff_hwnd, if should_show { SW_SHOW } else { SW_HIDE });
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn set_visible(&self, visible: bool) {
+        if let Some(h) = self.hwnd {
+            unsafe {
+                let ff_hwnd = HWND(h as *mut _);
+                if IsWindow(Some(ff_hwnd)).as_bool() {
+                    let _ = ShowWindow(ff_hwnd, if visible { SW_SHOW } else { SW_HIDE });
+                }
+            }
+        }
+    }
+}
+
+struct EnumCtx {
+    pids: HashSet<u32>,
+    found: Option<isize>,
+}
+
+fn find_mozilla_hwnd(pids: &HashSet<u32>) -> Option<isize> {
+    let mut ctx = EnumCtx {
+        pids: pids.clone(),
+        found: None,
+    };
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        unsafe {
+            let ctx = &mut *(lparam.0 as *mut EnumCtx);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if !ctx.pids.contains(&pid) {
+                return BOOL(1);
+            }
+            let mut buf = [0u16; 64];
+            let len = GetClassNameW(hwnd, &mut buf);
+            let cls = String::from_utf16_lossy(&buf[..len as usize]);
+            if cls == "MozillaWindowClass" {
+                let mut rc = RECT::default();
+                if windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rc).is_ok()
+                    && (rc.right - rc.left) > 50
+                {
+                    ctx.found = Some(hwnd.0 as isize);
+                    return BOOL(0);
+                }
+            }
+            BOOL(1)
+        }
+    }
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
+    }
+    ctx.found
+}
+
+fn quote_windows_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| c == ' ' || c == '\t' || c == '"') {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat_n('\\', backslashes));
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes * 2));
+    out.push('"');
+    out
+}
+
+/// Calls WebView2 `ICoreWebView2_3::TrySuspend` for silent soft-sleeping tabs.
+/// Must NOT be called simultaneously with `MemoryUsageLevel::Low` on the same tab.
+pub fn webview_try_suspend(webview: &wry::WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    unsafe {
+        if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
+            let handler = TrySuspendCompletedHandler::create(Box::new(|_hr, _succeeded| Ok(())));
+            let _ = wv3.TrySuspend(&handler);
+        }
+    }
+}
+
+pub fn webview_resume(webview: &wry::WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    unsafe {
+        if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
+            let _ = wv3.Resume();
+        }
+    }
+}
+
+pub fn webview_set_low_memory(webview: &wry::WebView, low: bool) {
+    use wry::{MemoryUsageLevel, WebViewExtWindows};
+    let lvl = if low {
+        MemoryUsageLevel::Low
+    } else {
+        MemoryUsageLevel::Normal
+    };
+    let _ = webview.set_memory_usage_level(lvl);
+}
+
+pub fn webview_browser_pid(webview: &wry::WebView) -> Option<u32> {
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    let mut pid = 0u32;
+    unsafe {
+        if core.BrowserProcessId(&mut pid).is_ok() && pid != 0 {
+            Some(pid)
+        } else {
+            None
+        }
+    }
+}
+
+/// Hot-loads an unpacked Chrome extension folder into the active WebView2 profile.
+pub fn webview_add_extension(webview: &wry::WebView, folder_path: &str) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_13, ICoreWebView2Profile7};
+    use webview2_com::ProfileAddBrowserExtensionCompletedHandler;
+    use windows_core::{HSTRING, Interface};
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    unsafe {
+        let wv13 = core.cast::<ICoreWebView2_13>().map_err(|e| e.to_string())?;
+        let profile = wv13.Profile().map_err(|e| e.to_string())?;
+        let p7 = profile
+            .cast::<ICoreWebView2Profile7>()
+            .map_err(|e| e.to_string())?;
+        let hs = HSTRING::from(folder_path);
+        let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(())));
+        p7.AddBrowserExtension(&hs, &handler)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Instant native Win32 UTF-16 clipboard write (zero PowerShell spawn or flash).
+pub fn copy_text_native(text: &str) -> bool {
+    use windows::Win32::Foundation::GlobalFree;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    let utf16: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    let bytes = utf16.len() * std::mem::size_of::<u16>();
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, bytes) else {
+            let _ = CloseClipboard();
+            return false;
+        };
+        let ptr = GlobalLock(hmem) as *mut u16;
+        if ptr.is_null() {
+            let _ = GlobalFree(Some(hmem));
+            let _ = CloseClipboard();
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
+        let _ = GlobalUnlock(hmem);
+        let ok = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0))).is_ok();
+        if !ok {
+            let _ = GlobalFree(Some(hmem));
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+/// Reads `(is_playing_audio, is_muted)` from WebView2 `ICoreWebView2_8`.
+pub fn webview_audio_state(webview: &wry::WebView) -> (bool, bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    unsafe {
+        if let Ok(wv8) = core.cast::<ICoreWebView2_8>() {
+            let mut playing = BOOL(0);
+            let mut muted = BOOL(0);
+            let _ = wv8.IsDocumentPlayingAudio(&mut playing);
+            let _ = wv8.IsMuted(&mut muted);
+            return (playing.as_bool(), muted.as_bool());
+        }
+    }
+    (false, false)
+}
+
+/// Sets mute state via WebView2 `ICoreWebView2_8::SetIsMuted`.
+pub fn webview_set_muted(webview: &wry::WebView, muted: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    unsafe {
+        if let Ok(wv8) = core.cast::<ICoreWebView2_8>() {
+            let _ = wv8.SetIsMuted(muted);
+        }
+    }
+}
+
+fn format_combo(ctrl: bool, shift: bool, alt: bool, vk: u32) -> Option<String> {
+    let key = match vk {
+        0x70..=0x7B => format!("F{}", vk - 0x6F),
+        0x41..=0x5A => ((vk as u8) as char).to_string(),
+        0x30..=0x39 => ((vk as u8) as char).to_string(),
+        0x25 => "Left".to_string(),
+        0x27 => "Right".to_string(),
+        0xDC => "\\".to_string(),
+        0xBB | 0x6B => "+".to_string(),
+        0xBD | 0x6D => "-".to_string(),
+        _ => return None,
+    };
+    let mut parts = Vec::with_capacity(4);
+    if ctrl {
+        parts.push("Ctrl".to_string());
+    }
+    if alt {
+        parts.push("Alt".to_string());
+    }
+    if shift {
+        parts.push("Shift".to_string());
+    }
+    parts.push(key);
+    Some(parts.join("+"))
+}
+
+/// Intercepts keyboard shortcuts even when focus is inside a WebView2 webpage or chrome UI.
+pub fn webview_attach_accelerators(
+    webview: &wry::WebView,
+    fullscreen_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    custom_shortcuts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    on_shortcut: impl Fn(&str) + 'static,
+) {
+    use std::sync::atomic::Ordering;
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+    use wry::WebViewExtWindows;
+
+    let ctrl = webview.controller();
+    let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_sender, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+        let mut vk = 0u32;
+        unsafe {
+            let _ = args.KeyEventKind(&mut kind);
+            let _ = args.VirtualKey(&mut vk);
+        }
+        if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+            && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+        {
+            return Ok(());
+        }
+        let (is_ctrl, is_shift, is_alt) = unsafe {
+            (
+                (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0,
+                (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0,
+                (GetKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0,
+            )
+        };
+
+        // Esc exits manual/F11 fullscreen only when fullscreen is active.
+        if vk == 0x1B && !is_ctrl && !is_alt && !is_shift {
+            if fullscreen_flag.load(Ordering::Relaxed) {
+                unsafe {
+                    let _ = args.SetHandled(true);
+                }
+                on_shortcut("exit_fullscreen");
+            }
+            return Ok(());
+        }
+
+        // User-remapped shortcuts take precedence over built-in defaults.
+        if let Some(combo) = format_combo(is_ctrl, is_shift, is_alt, vk)
+            && let Ok(map) = custom_shortcuts.lock()
+            && let Some((action, _)) = map
+                .iter()
+                .find(|(_, v)| v.trim().eq_ignore_ascii_case(&combo))
+        {
+            let act = action.clone();
+            drop(map);
+            unsafe {
+                let _ = args.SetHandled(true);
+            }
+            on_shortcut(&act);
+            return Ok(());
+        }
+
+        let mapped: Option<&str> = if vk == 0x74 && !is_alt {
+            Some("reload") // F5
+        } else if vk == 0x7A && !is_alt {
+            Some("toggle_fullscreen") // F11
+        } else if vk == 0x7B && !is_alt {
+            Some("devtools") // F12
+        } else if is_alt && !is_ctrl {
+            match vk {
+                0x25 => Some("nav_back"),    // Alt+Left
+                0x27 => Some("nav_forward"), // Alt+Right
+                0x44 => Some("focus_url"),   // Alt+D
+                0x4E => Some("open_mini"),   // Alt+N
+                _ => None,
+            }
+        } else if is_ctrl && !is_alt {
+            match (is_shift, vk) {
+                (false, 0x4C) => Some("focus_url"),            // Ctrl+L
+                (false, 0x4E) => Some("new_window"),           // Ctrl+N
+                (false, 0x54) => Some("new_tab"),              // Ctrl+T
+                (true, 0x54) => Some("reopen_closed"),         // Ctrl+Shift+T
+                (false, 0x57) => Some("close_tab"),            // Ctrl+W
+                (false, 0x4B) => Some("command_bar"),          // Ctrl+K
+                (false, 0x46) => Some("open_find"),            // Ctrl+F
+                (true, 0x46) => Some("focus_mode"),            // Ctrl+Shift+F
+                (false, 0x44) => Some("toggle_bookmark"),      // Ctrl+D
+                (false, 0x42) => Some("toggle_sidebar"),       // Ctrl+B
+                (false, 0x50) => Some("print_page"),           // Ctrl+P
+                (false, 0x52) => Some("reload"),               // Ctrl+R
+                (true, 0x52) => Some("reader_mode"),           // Ctrl+Shift+R
+                (true, 0x53) => Some("capture_page"),          // Ctrl+Shift+S
+                (true, 0x45) => Some("switch_engine"),         // Ctrl+Shift+E
+                (true, 0x49) => Some("devtools"),              // Ctrl+Shift+I
+                (true, 0x4E) => Some("toggle_notes"),          // Ctrl+Shift+N
+                (true, 0x50) => Some("toggle_private_space"),  // Ctrl+Shift+P
+                (true, 0x43) => Some("copy_url"),              // Ctrl+Shift+C
+                (true, 0xDC) => Some("all_tabs"),              // Ctrl+Shift+\
+                (false, 0x09) => Some("tab_next"),             // Ctrl+Tab
+                (true, 0x09) => Some("tab_prev"),              // Ctrl+Shift+Tab
+                (false, 0x31) => Some("tab_1"),
+                (false, 0x32) => Some("tab_2"),
+                (false, 0x33) => Some("tab_3"),
+                (false, 0x34) => Some("tab_4"),
+                (false, 0x35) => Some("tab_5"),
+                (false, 0x36) => Some("tab_6"),
+                (false, 0x37) => Some("tab_7"),
+                (false, 0x38) => Some("tab_8"),
+                (false, 0x39) => Some("tab_9"),
+                (_, 0xBB) | (_, 0x6B) => Some("zoom_in"),      // Ctrl++ / Numpad+
+                (_, 0xBD) | (_, 0x6D) => Some("zoom_out"),     // Ctrl+- / Numpad-
+                (false, 0x30) | (false, 0x60) => Some("zoom_reset"), // Ctrl+0
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        if let Some(cmd) = mapped {
+            unsafe {
+                let _ = args.SetHandled(true);
+            }
+            on_shortcut(cmd);
+        }
+        Ok(())
+    }));
+    unsafe {
+        let mut token = 0i64;
+        let _ = ctrl.add_AcceleratorKeyPressed(&handler, &mut token);
+    }
+}
+
+/// Opens native Chromium DevTools window for the given WebView2 instance.
+pub fn webview_open_devtools(webview: &wry::WebView) {
+    use wry::WebViewExtWindows;
+    unsafe {
+        let _ = webview.webview().OpenDevToolsWindow();
+    }
+}
+
+/// Tracks HTML5 fullscreen transitions (`video`, `document.documentElement.requestFullscreen`).
+pub fn webview_attach_fullscreen_handler(
+    webview: &wry::WebView,
+    on_change: impl Fn(bool) + 'static,
+) {
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(
+        move |sender, _args| {
+            if let Some(wv) = sender {
+                let mut fs = BOOL(0);
+                unsafe {
+                    let _ = wv.ContainsFullScreenElement(&mut fs);
+                }
+                on_change(fs.as_bool());
+            }
+            Ok(())
+        },
+    ));
+    unsafe {
+        let mut token = 0i64;
+        let _ = core.add_ContainsFullScreenElementChanged(&handler, &mut token);
+    }
+}
+
+/// Opens WebView2's native Print / Save as PDF dialog (`Ctrl+P`).
+pub fn webview_print(webview: &wry::WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER, ICoreWebView2_16,
+    };
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let core = webview.webview();
+    let shown = unsafe {
+        if let Ok(wv16) = core.cast::<ICoreWebView2_16>() {
+            wv16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER)
+                .is_ok()
+        } else {
+            false
+        }
+    };
+    if !shown {
+        let _ = webview.evaluate_script("window.print()");
+    }
+}
+
+/// Adds Vela-native items to WebView2's right-click webpage context menu.
+pub fn webview_attach_context_menu(
+    webview: &wry::WebView,
+    spaces: Vec<(String, String)>,
+    on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR, ICoreWebView2_11,
+        ICoreWebView2Environment9,
+    };
+    use webview2_com::{ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, take_pwstr};
+    use windows_core::{HSTRING, Interface, PWSTR};
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let Ok(wv11) = core.cast::<ICoreWebView2_11>() else {
+        return;
+    };
+    let Ok(env9) = webview.environment().cast::<ICoreWebView2Environment9>() else {
+        return;
+    };
+
+    let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_sender, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let (target, items) = unsafe {
+            let Ok(t) = args.ContextMenuTarget() else {
+                return Ok(());
+            };
+            let Ok(m) = args.MenuItems() else {
+                return Ok(());
+            };
+            (t, m)
+        };
+
+        let mut has_link = BOOL(0);
+        let mut has_sel = BOOL(0);
+        let mut link_ptr = PWSTR::null();
+        let mut sel_ptr = PWSTR::null();
+        let mut page_ptr = PWSTR::null();
+        unsafe {
+            let _ = target.HasLinkUri(&mut has_link);
+            let _ = target.HasSelection(&mut has_sel);
+            if has_link.as_bool() {
+                let _ = target.LinkUri(&mut link_ptr);
+            }
+            if has_sel.as_bool() {
+                let _ = target.SelectionText(&mut sel_ptr);
+            }
+            let _ = target.PageUri(&mut page_ptr);
+        }
+        let link_uri = if !link_ptr.is_null() {
+            take_pwstr(link_ptr)
+        } else {
+            String::new()
+        };
+        let sel_text = if !sel_ptr.is_null() {
+            take_pwstr(sel_ptr)
+        } else {
+            String::new()
+        };
+        let page_uri = if !page_ptr.is_null() {
+            take_pwstr(page_ptr)
+        } else {
+            String::new()
+        };
+
+        let mut insert_idx = 0u32;
+        let is_http_link = has_link.as_bool()
+            && (link_uri.starts_with("http://") || link_uri.starts_with("https://"));
+
+        let push_cmd = |idx: &mut u32,
+                        label: &str,
+                        action: super::ContextMenuAction,
+                        cb: &(dyn Fn(super::ContextMenuAction) + 'static)| {
+            let _ = cb;
+            unsafe {
+                if let Ok(item) = env9.CreateContextMenuItem(
+                    &HSTRING::from(label),
+                    None::<&windows::Win32::System::Com::IStream>,
+                    COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                ) {
+                    let on_act = on_action.clone();
+                    let act = action;
+                    let sel_h = CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                        on_act(act.clone());
+                        Ok(())
+                    }));
+                    let mut tk = 0i64;
+                    let _ = item.add_CustomItemSelected(&sel_h, &mut tk);
+                    if items.InsertValueAtIndex(*idx, &item).is_ok() {
+                        *idx += 1;
+                    }
+                }
+            }
+        };
+
+        if is_http_link {
+            let noop = |_a: super::ContextMenuAction| {};
+            push_cmd(
+                &mut insert_idx,
+                "Vela: Open Link in Firefox Core",
+                super::ContextMenuAction::OpenLinkInFirefox(link_uri.clone()),
+                &noop,
+            );
+            push_cmd(
+                &mut insert_idx,
+                "Vela: Peek Preview",
+                super::ContextMenuAction::OpenLinkInPeek(link_uri.clone()),
+                &noop,
+            );
+            for (sp_id, sp_name) in spaces.iter().take(2) {
+                push_cmd(
+                    &mut insert_idx,
+                    &format!("Vela: Open in {sp_name}"),
+                    super::ContextMenuAction::OpenLinkInSpace {
+                        url: link_uri.clone(),
+                        space_id: sp_id.clone(),
+                    },
+                    &noop,
+                );
+            }
+        }
+
+        if has_sel.as_bool() && !sel_text.trim().is_empty() {
+            let noop = |_a: super::ContextMenuAction| {};
+            push_cmd(
+                &mut insert_idx,
+                "Vela: Clip Selection to Encrypted Note",
+                super::ContextMenuAction::ClipSelectionToNote {
+                    selection: sel_text.chars().take(3000).collect(),
+                    page_url: page_uri,
+                },
+                &noop,
+            );
+        }
+
+        if insert_idx > 0 {
+            unsafe {
+                if let Ok(sep) = env9.CreateContextMenuItem(
+                    &HSTRING::from(""),
+                    None::<&windows::Win32::System::Com::IStream>,
+                    COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
+                ) {
+                    let _ = items.InsertValueAtIndex(insert_idx, &sep);
+                }
+            }
+        }
+        Ok(())
+    }));
+
+    unsafe {
+        let mut token = 0i64;
+        let _ = wv11.add_ContextMenuRequested(&handler, &mut token);
+    }
+}
+
+fn reg_set_sz(subkey: &str, name: Option<&str>, value: &str) -> Result<(), String> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+        RegCreateKeyExW, RegSetValueExW,
+    };
+    use windows_core::HSTRING;
+    let sk = HSTRING::from(subkey);
+    let mut hkey = HKEY::default();
+    let status = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            &sk,
+            None,
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hkey,
+            None,
+        )
+    };
+    if status.is_err() {
+        return Err(format!("RegCreateKeyExW failed for {subkey}: {status:?}"));
+    }
+    let val_w: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
+    let bytes = unsafe {
+        std::slice::from_raw_parts(val_w.as_ptr() as *const u8, val_w.len() * std::mem::size_of::<u16>())
+    };
+    let name_hs = name.map(HSTRING::from);
+    let res = unsafe {
+        RegSetValueExW(
+            hkey,
+            name_hs.as_ref().map(|h| PCWSTR(h.as_ptr())).unwrap_or(PCWSTR::null()),
+            None,
+            REG_SZ,
+            Some(bytes),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    if res.is_err() {
+        return Err(format!("RegSetValueExW failed for {subkey}: {res:?}"));
+    }
+    Ok(())
+}
+
+/// Registers Vela Browser under HKCU (zero UAC admin prompt) so Windows lists it
+/// in Default Apps for http, https, .html, and .htm links.
+pub fn register_default_browser(
+    exe_path: &std::path::Path,
+    open_os_settings: bool,
+) -> Result<String, String> {
+    let exe_str = exe_path.to_string_lossy();
+    let cmd = format!("\"{exe_str}\" \"%1\"");
+    let cap_key = r"Software\Clients\StartMenuInternet\VelaBrowser\Capabilities";
+    reg_set_sz(r"Software\Clients\StartMenuInternet\VelaBrowser", None, "Vela Browser")?;
+    reg_set_sz(cap_key, Some("ApplicationName"), "Vela Browser")?;
+    reg_set_sz(
+        cap_key,
+        Some("ApplicationDescription"),
+        "Dual-core Chrome + Firefox desktop browser with low RAM governor.",
+    )?;
+    reg_set_sz(&format!(r"{cap_key}\URLAssociations"), Some("http"), "VelaBrowserURL")?;
+    reg_set_sz(&format!(r"{cap_key}\URLAssociations"), Some("https"), "VelaBrowserURL")?;
+    reg_set_sz(&format!(r"{cap_key}\FileAssociations"), Some(".html"), "VelaBrowserHTML")?;
+    reg_set_sz(&format!(r"{cap_key}\FileAssociations"), Some(".htm"), "VelaBrowserHTML")?;
+    reg_set_sz(r"Software\RegisteredApplications", Some("VelaBrowser"), cap_key)?;
+    reg_set_sz(r"Software\Classes\VelaBrowserURL\shell\open\command", None, &cmd)?;
+    reg_set_sz(r"Software\Classes\VelaBrowserHTML\shell\open\command", None, &cmd)?;
+
+    if open_os_settings {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg("ms-settings:defaultapps")
+            .spawn();
+    }
+    Ok("Registered Vela Browser in Windows Default Apps".to_string())
+}
+
+pub fn is_default_browser_registered() -> bool {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW,
+        RegOpenKeyExW,
+    };
+    use windows_core::HSTRING;
+    let mut hkey = HKEY::default();
+    let sk = HSTRING::from(r"Software\RegisteredApplications");
+    let open = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &sk, None, KEY_READ, &mut hkey) };
+    if open.is_err() {
+        return false;
+    }
+    let val_name = HSTRING::from("VelaBrowser");
+    let mut size = 0u32;
+    let st = unsafe { RegGetValueW(hkey, None, &val_name, RRF_RT_REG_SZ, None, None, Some(&mut size)) };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    st.is_ok() && size > 0
+}
+
+pub fn focus_window_native(hwnd_raw: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_RESTORE, SetForegroundWindow};
+    let hwnd = HWND(hwnd_raw as *mut _);
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// Shows an overlay popup window (e.g. inline omnibox dropdown) without stealing keyboard focus.
+pub fn show_window_no_activate(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
+    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SW_SHOWNOACTIVATE};
+    let hwnd = HWND(hwnd_raw as *mut _);
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+}
+
+/// Enforces saved per-origin site permissions (`camera`, `microphone`, `geolocation`, `notifications`, `clipboard`).
+pub fn webview_attach_permission_handler(
+    webview: &wry::WebView,
+    perms: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(String, String), String>>>,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        COREWEBVIEW2_PERMISSION_STATE_DEFAULT, COREWEBVIEW2_PERMISSION_STATE_DENY,
+    };
+    use webview2_com::{PermissionRequestedEventHandler, take_pwstr};
+    use windows_core::PWSTR;
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let handler = PermissionRequestedEventHandler::create(Box::new(move |_sender, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut uri_ptr = PWSTR::null();
+        let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+        unsafe {
+            let _ = args.Uri(&mut uri_ptr);
+            let _ = args.PermissionKind(&mut kind);
+        }
+        let uri = if !uri_ptr.is_null() {
+            take_pwstr(uri_ptr)
+        } else {
+            String::new()
+        };
+        let perm_name = match kind {
+            COREWEBVIEW2_PERMISSION_KIND_CAMERA => "camera",
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => "microphone",
+            COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => "geolocation",
+            COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => "notifications",
+            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => "clipboard",
+            _ => return Ok(()),
+        };
+        let host = vela_core::adblock::normalize_host(&uri);
+        if let Ok(map) = perms.lock()
+            && let Some(setting) = map.get(&(host, perm_name.to_string()))
+        {
+            let state = match setting.as_str() {
+                "allow" => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                "deny" => COREWEBVIEW2_PERMISSION_STATE_DENY,
+                _ => COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+            };
+            unsafe {
+                let _ = args.SetState(state);
+            }
+        }
+        Ok(())
+    }));
+    unsafe {
+        let mut token = 0i64;
+        let _ = core.add_PermissionRequested(&handler, &mut token);
+    }
+}
+
+/// Captures a PNG screenshot of a WebView2 page into `dest_path` using `CapturePreview` + `IStream`.
+pub fn webview_capture_png(
+    webview: &wry::WebView,
+    dest_path: std::path::PathBuf,
+    on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
+) {
+    use std::cell::RefCell;
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::Com::StructuredStorage::{
+        CreateStreamOnHGlobal, GetHGlobalFromStream,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    use wry::WebViewExtWindows;
+
+    let stream = match unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) } {
+        Ok(s) => s,
+        Err(e) => {
+            on_done(Err(format!("CreateStreamOnHGlobal failed: {e}")));
+            return;
+        }
+    };
+    let stream_cb = stream.clone();
+    let cb_slot = RefCell::new(Some(on_done));
+    let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
+        let Some(cb) = cb_slot.borrow_mut().take() else {
+            return Ok(());
+        };
+        if let Err(e) = hr {
+            cb(Err(format!("CapturePreview failed: {e}")));
+            return Ok(());
+        }
+        let result: Result<std::path::PathBuf, String> = (|| {
+            let hglobal = unsafe { GetHGlobalFromStream(&stream_cb) }
+                .map_err(|e| format!("GetHGlobalFromStream failed: {e}"))?;
+            let sz = unsafe { GlobalSize(hglobal) };
+            if sz == 0 {
+                return Err("Captured PNG buffer was empty".to_string());
+            }
+            let ptr = unsafe { GlobalLock(hglobal) } as *const u8;
+            if ptr.is_null() {
+                return Err("GlobalLock failed".to_string());
+            }
+            let bytes = unsafe { std::slice::from_raw_parts(ptr, sz) }.to_vec();
+            let _ = unsafe { GlobalUnlock(hglobal) };
+            if let Some(parent) = dest_path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            std::fs::write(&dest_path, &bytes)
+                .map_err(|e| format!("Failed writing capture PNG: {e}"))?;
+            Ok(dest_path)
+        })();
+        cb(result);
+        Ok(())
+    }));
+
+    let core = webview.webview();
+    if let Err(e) = unsafe {
+        core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            &stream,
+            &handler,
+        )
+    } {
+        // Handler won't fire if synchronous invocation fails.
+        let _ = e;
+    }
+}

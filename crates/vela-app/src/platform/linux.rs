@@ -1,0 +1,150 @@
+use super::ViewportRect;
+use std::process::Child;
+use vela_core::models::DockMode;
+
+pub fn apply_dark_titlebar(_window_handle: isize, _dark: bool) {}
+pub fn apply_rounded_corners(_window_handle: isize) {}
+pub fn set_window_bg_color(_window_handle: isize, _r: u8, _g: u8, _b: u8) {}
+
+pub struct ProcessGuard {
+    pids: std::sync::Mutex<Vec<u32>>,
+}
+
+impl ProcessGuard {
+    pub fn new() -> Option<Self> {
+        Some(Self {
+            pids: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    pub fn attach(&self, child: &Child) {
+        if let Ok(mut g) = self.pids.lock() {
+            g.push(child.id());
+        }
+    }
+
+    pub fn pids(&self) -> Vec<u32> {
+        self.pids.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+impl Drop for ProcessGuard {
+    fn drop(&mut self) {
+        if let Ok(g) = self.pids.lock() {
+            for &pid in g.iter() {
+                unsafe {
+                    let _ = libc::kill(-(pid as i32), libc::SIGTERM);
+                    let _ = libc::kill(pid as i32, libc::SIGTERM);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct FirefoxDock {
+    attached: bool,
+}
+
+impl FirefoxDock {
+    pub fn hwnd(&self) -> Option<isize> {
+        None
+    }
+
+    pub fn is_embedded(&self) -> bool {
+        false
+    }
+
+    pub fn reset(&mut self) {
+        self.attached = false;
+    }
+
+    pub fn try_find_and_attach(
+        &mut self,
+        _root_pids: &[u32],
+        _parent_handle: isize,
+        rect: ViewportRect,
+        _mode: DockMode,
+        visible: bool,
+    ) -> bool {
+        self.attached = true;
+        self.sync_bounds(_parent_handle, rect, visible);
+        true
+    }
+
+    pub fn sync_bounds(&self, _parent_handle: isize, rect: ViewportRect, visible: bool) {
+        if !visible {
+            return;
+        }
+        // Best-effort X11 geometry sync when running on X11 with wmctrl installed
+        let _ = std::process::Command::new("wmctrl")
+            .args([
+                "-r",
+                "Mozilla Firefox",
+                "-e",
+                &format!("0,{},{},{},{}", rect.x, rect.y, rect.width, rect.height),
+            ])
+            .spawn();
+    }
+
+    pub fn set_visible(&self, _visible: bool) {}
+}
+
+pub fn webview_try_suspend(_webview: &wry::WebView) {}
+pub fn webview_resume(_webview: &wry::WebView) {}
+pub fn webview_set_low_memory(_webview: &wry::WebView, _low: bool) {}
+pub fn webview_browser_pid(_webview: &wry::WebView) -> Option<u32> {
+    None
+}
+
+pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Result<(), String> {
+    Ok(())
+}
+
+pub fn copy_text_native(_text: &str) -> bool {
+    false
+}
+
+pub fn webview_audio_state(_webview: &wry::WebView) -> (bool, bool) {
+    (false, false)
+}
+
+pub fn webview_set_muted(_webview: &wry::WebView, _muted: bool) {}
+pub fn webview_attach_accelerators(
+    _webview: &wry::WebView,
+    _fullscreen_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    _custom_shortcuts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    _on_shortcut: impl Fn(&str) + 'static,
+) {
+}
+pub fn webview_open_devtools(_webview: &wry::WebView) {}
+pub fn webview_attach_fullscreen_handler(_webview: &wry::WebView, _on_change: impl Fn(bool) + 'static) {}
+pub fn webview_print(webview: &wry::WebView) {
+    let _ = webview.evaluate_script("window.print()");
+}
+pub fn webview_attach_context_menu(
+    _webview: &wry::WebView,
+    _spaces: Vec<(String, String)>,
+    _on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
+) {
+}
+pub fn register_default_browser(_exe_path: &std::path::Path, _open_os_settings: bool) -> Result<String, String> {
+    Ok("Set Vela Browser via xdg-settings set default-web-browser vela-browser.desktop.".to_string())
+}
+pub fn is_default_browser_registered() -> bool {
+    false
+}
+pub fn focus_window_native(_hwnd_raw: isize) {}
+pub fn show_window_no_activate(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
+pub fn webview_attach_permission_handler(
+    _webview: &wry::WebView,
+    _perms: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(String, String), String>>>,
+) {
+}
+pub fn webview_capture_png(
+    _webview: &wry::WebView,
+    _dest_path: std::path::PathBuf,
+    on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
+) {
+    on_done(Err("Native WebView PNG capture is available on Windows Chrome Core and Firefox Core.".to_string()));
+}

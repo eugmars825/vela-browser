@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-theme="dust-slant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vela Command Bar</title>
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/shell.css" />
+</head>
+<body style="background:transparent;">
+  <div id="cmd" class="cmd-shell animate-in">
+    <div class="cmd-input-row">
+      <span id="cmd-icon"></span>
+      <input id="cmd-input" class="cmd-input" type="text" placeholder="Search tabs, bookmarks, history, or enter URL..." autocomplete="off" spellcheck="false" aria-label="Command bar search" />
+    </div>
+    <div id="cmd-results" class="cmd-results" role="listbox"></div>
+  </div>
+  <script type="module" src="./js/commandbar.js"></script>
+</body>
+</html>

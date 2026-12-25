@@ -1,0 +1,1840 @@
+import { faviconHtml, icon, runnerSilhouettesSvg } from "./icons.js";
+import { applyTheme, on, post } from "./ipc.js";
+
+const ov = document.getElementById("ov");
+let state = null;
+let currentView = "home";
+let lastRenderedView = "";
+let initializedView = false;
+let homeSearchDraft = "";
+let detectedProfiles = [];
+let selectedProfile = null;
+let previewData = null;
+let migrationResult = null;
+let vaultItems = [];
+let historyItems = [];
+let bookmarkItems = [];
+let archivedItems = [];
+let extItems = [];
+let userScripts = [];
+let feedbackMsg = "";
+let extError = "";
+let extBusy = false;
+let migBusy = false;
+let tabsFilter = "";
+let histFilter = "";
+let histSearchTimer = null;
+let bundleFeedback = "";
+let bundleError = "";
+let packFeedback = "";
+let packError = "";
+let homeOmniItems = [];
+let homeOmniIdx = -1;
+
+function switchHtml(id, checked, label) {
+  return `<button class="toggle-switch" id="${id}" type="button" role="switch" aria-checked="${Boolean(checked)}" aria-label="${esc(label)}"></button>`;
+}
+
+function spaceContainerLabel(spaceId) {
+  if (spaceId === "space-private") return "Ephemeral 0-Disk";
+  if (spaceId === "space-personal") return "Default Profile";
+  return "Isolated Session";
+}
+
+function hexToRgb(hex) {
+  const s = String(hex || "").trim().replace("#", "");
+  if (s.length !== 6) return [16, 16, 16];
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+}
+
+function isDarkHex(hex) {
+  const [r, g, b] = hexToRgb(hex);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+}
+
+function blendHex(a, b, ratio) {
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const ch = (x, y) => Math.round(x * ratio + y * (1 - ratio)).toString(16).padStart(2, "0");
+  return String.fromCharCode(35) + ch(r1, r2) + ch(g1, g2) + ch(b1, b2);
+}
+
+function hostFromUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      return u.hostname.replace(/^www\./, "");
+    }
+  } catch { /* ignore */ }
+  return "";
+}
+
+function esc(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function cleanHost(url) {
+  if (!url || url === "about:blank") return "New Tab";
+  try {
+    return new URL(url).hostname.replace(/^www\./, "") || url;
+  } catch {
+    return String(url).replace(/^https?:\/\//, "").split("/")[0] || url;
+  }
+}
+
+function greetingLabel() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function renderNav() {
+  const tabs = [
+    ["home", "Home"],
+    ["tabs", "Tabs"],
+    ["downloads", "Downloads"],
+    ["themes", "Themes"],
+    ["extensions", "Extensions"],
+    ["ram", "RAM"],
+    ["history", "History"],
+    ["settings", "Settings"],
+  ];
+  return `
+    <nav class="ov-nav" aria-label="Workspace navigation">
+      <div class="ov-tabs" role="tablist">
+        ${tabs.map(([id, label]) => `
+          <button class="ov-tab ${currentView === id ? "active" : ""}" type="button" data-ov-tab="${id}" role="tab" aria-selected="${currentView === id}">${label}</button>`).join("")}
+      </div>
+      <button class="btn-secondary" id="ov-close" type="button">${icon("close")}<span>Close</span></button>
+    </nav>`;
+}
+
+function renderDownloads() {
+  const list = state?.downloads || [];
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Downloads</h1>
+      <div class="ov-sub">Files downloaded inside Vela Browser.</div>
+      <div class="card">
+        <div class="row-between" style="margin-bottom:10px;">
+          <strong>Recent Downloads (${list.length})</strong>
+          ${list.length ? `<button class="btn-secondary" id="dl-clear" type="button">Clear List</button>` : ""}
+        </div>
+        ${list.length === 0
+          ? `<div class="muted-copy">No downloads yet. Any file saved from a website will appear here with progress and reveal controls.</div>`
+          : list.map((d) => `
+              <div class="data-row">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.filename)}</div>
+                  <div class="muted-copy" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.url)}</div>
+                </div>
+                <span class="pill-tag ${d.status === "completed" ? "chrome" : ""}">${esc(d.status)}</span>
+                <button class="btn-secondary" type="button" data-dl-open="${esc(d.path)}">Open</button>
+                <button class="btn-secondary" type="button" data-dl-reveal="${esc(d.path)}">Folder</button>
+              </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function renderAllTabs() {
+  const q = tabsFilter.trim().toLowerCase();
+  const defEng = state?.settings?.default_engine || "chrome";
+  const spaces = state?.spaces || [];
+  const allTabs = state?.tabs || [];
+  const groups = spaces.map((sp) => {
+    const list = allTabs.filter((t) =>
+      t.space_id === sp.id &&
+      (!q || (t.title || "").toLowerCase().includes(q) || (t.url || "").toLowerCase().includes(q))
+    );
+    return { sp, list };
+  }).filter((g) => g.list.length > 0 || !q);
+
+  const snaps = state?.snapshots || [];
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">All Tabs</h1>
+      <div class="ov-sub">Every open and hibernated tab across your Spaces in one searchable grid.</div>
+      <div class="card">
+        <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+          <strong class="card-title" style="margin-bottom:0;">${icon("layers")} Workspace Snapshots (${snaps.length})</strong>
+          <div class="row-gap">
+            <input id="snap-name" class="field-input" style="width:190px;" type="text" placeholder="Snapshot name..." aria-label="Snapshot name" />
+            <button class="btn-primary" id="snap-save-btn" type="button">Save Current Space</button>
+          </div>
+        </div>
+        ${snaps.length === 0
+          ? `<div class="muted-copy">Save this Space's tabs to restore later at 0 MB standby.</div>`
+          : snaps.map((sn) => `
+              <div class="data-row">
+                <div style="min-width:0;flex:1;">
+                  <strong>${esc(sn.name)}</strong>
+                  <span class="pill-tag tabular" style="margin-left:6px;">${(sn.tabs || []).length} tab${(sn.tabs || []).length === 1 ? "" : "s"}</span>
+                </div>
+                <div class="row-gap">
+                  <button class="btn-secondary" type="button" data-snap-restore="${esc(sn.id)}">Restore</button>
+                  <button class="btn-secondary btn-danger" type="button" data-snap-del="${esc(sn.id)}">Delete</button>
+                </div>
+              </div>`).join("")}
+      </div>
+      <div class="card">
+        <strong class="card-title">${icon("exportBox")} Shareable Workspace Pack (.vela-pack)</strong>
+        <p class="muted-copy" style="margin-bottom:8px;">Export or import this Space with folders, tabs (0 MB standby), Site Boosts, and optional custom theme. Strictly zero passwords, cookies, or history.</p>
+        <div class="row-gap" style="flex-wrap:wrap;">
+          <input id="pack-path" class="field-input" style="flex:1;min-width:220px;" type="text" placeholder="File path (blank saves to Downloads)" aria-label="Workspace pack file path" />
+          <button class="btn-primary" id="pack-export-btn" type="button">${icon("exportBox")}<span>Export .vela-pack</span></button>
+          <button class="btn-secondary" id="pack-import-btn" type="button">${icon("download")}<span>Import .vela-pack</span></button>
+        </div>
+        ${packFeedback ? `<div class="ok-box">${esc(packFeedback)}</div>` : ""}
+        ${packError ? `<div class="err-box">${esc(packError)}</div>` : ""}
+      </div>
+      <div class="card">
+        <label class="field-label" for="tabs-filter">Filter Tabs</label>
+        <input id="tabs-filter" class="field-input" type="search" value="${esc(tabsFilter)}" placeholder="Filter by title or domain..." />
+      </div>
+      ${groups.map(({ sp, list }) => `
+        <div class="card">
+          <div class="row-between" style="margin-bottom:10px;">
+            <strong>${esc(sp.name)}</strong>
+            <span class="pill-tag tabular">${list.length} tab${list.length === 1 ? "" : "s"}</span>
+          </div>
+          ${list.length === 0
+            ? `<div class="muted-copy">No tabs in this Space yet.</div>`
+            : `<div class="all-tabs-grid">
+                ${list.map((t) => `
+                  <button class="all-tab-card ${t.id === state?.active_tab_id ? "active" : ""}" type="button" data-all-tab="${esc(t.id)}">
+                    ${faviconHtml(t.url, t.engine, defEng, t.title)}
+                    <div class="all-tab-body">
+                      <div class="home-dial-title">${esc(t.title || cleanHost(t.url))}</div>
+                      <div class="home-dial-host">${esc(cleanHost(t.url))}</div>
+                    </div>
+                    <span class="pill-tag ${esc(t.engine)}">${t.sleep_state === "hibernated" ? "0 MB" : esc(t.engine)}</span>
+                  </button>`).join("")}
+              </div>`}
+        </div>`).join("")}
+    </div>`;
+}
+
+function renderSiteControls() {
+  const tab = (state?.tabs || []).find((t) => t.id === state?.active_tab_id);
+  const host = tab ? hostFromUrl(tab.url) : "";
+  if (!tab || !host) {
+    return `
+      <div class="animate-in">
+        <h1 class="ov-title">Site Controls</h1>
+        <div class="card">
+          <strong class="card-title">No web page active</strong>
+          <p class="muted-copy">Open any HTTP or HTTPS site first to configure per-site core routing, zoom, dark page, cookie auto-reject, element zapping, or compatibility mode.</p>
+          <div class="row-gap" style="margin-top:12px;">
+            <button class="btn-primary" id="site-go-home" type="button">Back to Home</button>
+            <button class="btn-secondary" id="site-open-settings" type="button">Traffic Rules</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  const prefs = (state?.site_prefs || []).find((p) => p.host === host) || {
+    host, zoom_pct: 100, dark_page: false, compat_mode: false, cookie_reject: true, zapped_selectors: []
+  };
+  const allowlisted = (state?.adblock_allowlist || []).includes(host);
+  const matchedRule = (state?.domain_routes || []).find((r) => r.enabled && (r.pattern === host || r.pattern === `*.${host}`));
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Site Controls</h1>
+      <div class="ov-sub">${esc(host)} (${esc(tab.engine === "firefox" ? "Firefox Core" : "Chrome Core")}) <span class="container-badge">${esc(spaceContainerLabel(state?.active_space_id))}</span></div>
+      <div class="card">
+        <div class="data-row">
+          <div><strong>Browser Engine</strong><div class="muted-copy">Switch this tab live between Chrome Core and Firefox Core with cookies carried over.</div></div>
+          <div class="row-gap">
+            <button class="btn-primary" id="site-switch-core" type="button">Switch to ${tab.engine === "firefox" ? "Chrome" : "Firefox"}</button>
+            <button class="btn-secondary" id="site-compare-cores" type="button">${icon("compare")}<span>Compare Both</span></button>
+            <button class="btn-secondary" id="site-always-ff" type="button">${icon("route")}<span>Always Firefox</span></button>
+            <button class="btn-secondary" id="site-always-chrome" type="button">${icon("route")}<span>Always Chrome</span></button>
+          </div>
+        </div>
+        ${matchedRule ? `<div class="ok-box">Active routing rule: <strong>${esc(matchedRule.pattern)}</strong> opens in <strong>${esc(matchedRule.engine)}</strong>.</div>` : ""}
+        <div class="data-row">
+          <div><strong>Tracker Shield</strong><div class="muted-copy">Block ad and telemetry requests for ${esc(host)}.</div></div>
+          ${switchHtml("site-shield-toggle", !allowlisted, "Tracker Shield for site")}
+        </div>
+        <div class="data-row">
+          <div><strong>Cookie Banner Auto-Reject</strong><div class="muted-copy">Automatically clicks Reject or Necessary Only inside consent pop-ups.</div></div>
+          ${switchHtml("site-cookie-toggle", prefs.cookie_reject, "Cookie banner auto-reject")}
+        </div>
+        <div class="data-row">
+          <div><strong>Dark Page</strong><div class="muted-copy">Invert bright sites while preserving images and video.</div></div>
+          ${switchHtml("site-dark-toggle", prefs.dark_page, "Dark page")}
+        </div>
+        <div class="data-row">
+          <div><strong>Page Zoom</strong><div class="muted-copy">Remembered per host across restarts.</div></div>
+          <div class="row-gap">
+            <button class="btn-secondary" id="site-zoom-out" type="button">-</button>
+            <span class="pill-tag tabular">${prefs.zoom_pct || 100}%</span>
+            <button class="btn-secondary" id="site-zoom-in" type="button">+</button>
+            <button class="btn-secondary" id="site-zoom-reset" type="button">Reset</button>
+          </div>
+        </div>
+        <div class="data-row">
+          <div><strong>Boosts &amp; Element Zapper</strong><div class="muted-copy">Click any clutter banner on the page to hide it, or save persistent CSS selectors.</div></div>
+          <div class="row-gap">
+            <button class="btn-secondary" id="site-zap-live" type="button">${icon("zap")}<span>Zap Element</span></button>
+            ${prefs.zapped_selectors?.length ? `<button class="btn-secondary btn-danger" id="site-zap-clear" type="button">Clear (${prefs.zapped_selectors.length})</button>` : ""}
+          </div>
+        </div>
+        <div class="row-gap" style="margin-top:8px;">
+          <input id="site-zap-sel" class="field-input" style="flex:1;min-width:180px;" type="text" placeholder="CSS selector to hide (e.g. .newsletter-banner)" aria-label="CSS selector to hide" />
+          <button class="btn-secondary" id="site-zap-add" type="button">Save Selector</button>
+        </div>
+        <div class="data-row" style="margin-top:8px;">
+          <div><strong>Compatibility Mode</strong><div class="muted-copy">Temporarily turns off Shield, cookie auto-reject, dark page, and zaps if a site breaks.</div></div>
+          ${switchHtml("site-compat-toggle", prefs.compat_mode, "Compatibility mode")}
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">${icon("boost")} Site Boost (Font, Tint &amp; CSS)</strong>
+        <p class="muted-copy" style="margin-bottom:10px;">Persistent per-host appearance tweaks applied live on both Chrome Core and Firefox Core.</p>
+        <div class="data-row">
+          <strong>Font Override</strong>
+          <div class="row-gap" role="group" aria-label="Font override">
+            ${[["", "Default"], ["sans", "Sans"], ["serif", "Serif"], ["mono", "Mono"], ["dyslexic", "Wide"]].map(([fv, fl]) => `
+              <button class="slant-chip ${(prefs.font_override || "") === fv ? "active" : ""}" type="button" data-boost-font="${fv}" aria-pressed="${(prefs.font_override || "") === fv}">${fl}</button>`).join("")}
+          </div>
+        </div>
+        <div class="data-row">
+          <strong>Page Tint</strong>
+          <div class="row-gap" role="group" aria-label="Page tint">
+            ${[["", "None"], ["warm", "Warm"], ["dim", "Dim"], ["high-contrast", "Contrast"]].map(([tv, tl]) => `
+              <button class="slant-chip ${(prefs.page_tint || "") === tv ? "active" : ""}" type="button" data-boost-tint="${tv}" aria-pressed="${(prefs.page_tint || "") === tv}">${tl}</button>`).join("")}
+          </div>
+        </div>
+        <label class="field-label" for="site-boost-css" style="margin-top:8px;">Custom CSS</label>
+        <textarea id="site-boost-css" class="field-input" rows="3" placeholder="article { max-width: 720px; margin: 0 auto; }">${esc(prefs.custom_css || "")}</textarea>
+        <div class="row-gap" style="margin-top:8px;">
+          <button class="btn-primary" id="site-boost-apply" type="button">Apply Boost</button>
+          <button class="btn-secondary" id="site-boost-reset" type="button">Reset Boost</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">${icon("shield")} Privacy &amp; RAM X-Ray (Site Receipt)</strong>
+        <p class="muted-copy" style="margin-bottom:10px;">Per-host tracker receipt, memory policy, and single-site cleanup for ${esc(host)}.</p>
+        <div class="data-row" style="align-items:flex-start;">
+          <div style="min-width:0;flex:1;">
+            <strong>Blocked Trackers (${(state?.blocked_by_site?.[host] || []).length})</strong>
+            <div class="row-gap" style="margin-top:6px;">
+              ${(state?.blocked_by_site?.[host] || []).length === 0
+                ? `<span class="muted-copy">No tracker domains blocked on ${esc(host)} yet.</span>`
+                : (state?.blocked_by_site?.[host] || []).slice(0, 20).map((d) => `<span class="pill-tag tabular">${esc(d)}</span>`).join("")}
+            </div>
+          </div>
+          <button class="btn-secondary btn-danger" id="site-clear-data" type="button">${icon("trash")}<span>Clear Site Data</span></button>
+        </div>
+        <div class="data-row">
+          <div><strong>Memory Policy</strong><div class="muted-copy">Override how aggressively Vela sleeps tabs on ${esc(host)}.</div></div>
+          <div class="row-gap" role="group" aria-label="Memory policy for host">
+            ${[["default", "Default"], ["never_sleep", "Never Sleep"], ["sleep_fast", "Sleep Fast (30s)"]].map(([pv, pl]) => {
+              const curP = prefs.ram_policy || "default";
+              return `<button class="slant-chip ${curP === pv ? "active" : ""}" type="button" data-ram-policy="${pv}" aria-pressed="${curP === pv}">${pl}</button>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">${icon("lock")} Site Permissions</strong>
+        <p class="muted-copy" style="margin-bottom:8px;">Saved per-origin rules enforced live on Chrome Core.</p>
+        ${[["camera", "Camera"], ["microphone", "Microphone"], ["geolocation", "Location"], ["notifications", "Notifications"], ["clipboard", "Clipboard"]].map(([pk, plabel]) => {
+          const cur = (state?.site_permissions || []).find((p) => p.origin === host && p.permission === pk)?.setting || "ask";
+          return `
+            <div class="data-row">
+              <strong>${plabel}</strong>
+              <select class="field-input" style="width:130px;" data-perm-kind="${pk}" aria-label="${plabel} permission for ${esc(host)}">
+                <option value="ask" ${cur === "ask" ? "selected" : ""}>Ask</option>
+                <option value="allow" ${cur === "allow" ? "selected" : ""}>Allow</option>
+                <option value="deny" ${cur === "deny" ? "selected" : ""}>Block</option>
+              </select>
+            </div>`;
+        }).join("")}
+      </div>
+    </div>`;
+}
+
+function renderHomeRecentHtml() {
+  const todayTabs = (state?.tabs || []).filter((t) => t.space_id === state?.active_space_id && t.group_kind === "today").slice(0, 4);
+  const recentHist = historyItems.slice(0, 5);
+  if (!todayTabs.length && !recentHist.length) {
+    return `<div style="color:var(--text-muted);font-size:12px;">Your recent tabs and visited sites will appear here.</div>`;
+  }
+  return `
+    ${todayTabs.map((t) => `
+      <button class="data-row clickable" type="button" data-home-tab="${esc(t.id)}">
+        <span class="tab-dot ${esc(t.engine)}">${icon(t.engine)}</span>
+        <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.title || t.url)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(cleanHost(t.url))}</div></div>
+        <span class="pill-tag">${t.sleep_state === "hibernated" ? "0 MB" : "open"}</span>
+      </button>`).join("")}
+    ${recentHist.map((h) => `
+      <button class="data-row clickable" type="button" data-open-url="${esc(h.url)}">
+        <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.title || h.url)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.url)}</div></div>
+        <span class="pill-tag tabular">${h.visit_count}x</span>
+      </button>`).join("")}`;
+}
+
+function renderHomeBookmarksHtml() {
+  const bms = bookmarkItems.slice(0, 5);
+  if (!bms.length) {
+    return `<div class="card" style="margin-bottom:0;"><div class="muted-copy" style="margin-bottom:10px;">No bookmarks saved yet. Press Ctrl+D on any page or import from your previous browser.</div><button class="btn-secondary" id="home-bm-import" type="button">${icon("migrate")}<span>Import Bookmarks</span></button></div>`;
+  }
+  return bms.map((b) => `
+    <button class="data-row clickable" type="button" data-open-url="${esc(b.url)}">
+      <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(cleanHost(b.url))}</div></div>
+      <span class="pill-tag">${esc(b.folder_path || "Root")}</span>
+    </button>`).join("");
+}
+
+function renderHome() {
+  const space = state?.spaces?.find((s) => s.id === state?.active_space_id) || state?.spaces?.[0];
+  const spaceTabs = (state?.tabs || []).filter((t) => t.space_id === state?.active_space_id);
+  const essentials = (state?.tabs || []).filter((t) => t.group_kind === "essential");
+  const pinned = spaceTabs.filter((t) => t.group_kind === "pinned");
+  const seen = new Set();
+  const dialTabs = [];
+  for (const t of [...essentials, ...pinned]) {
+    if (!seen.has(t.id)) {
+      seen.add(t.id);
+      dialTabs.push(t);
+    }
+    if (dialTabs.length >= 8) break;
+  }
+  const curEng = state?.settings?.default_engine || "chrome";
+  const bangs = ["@g", "@ddg", "@yt", "@gh", "@wiki"];
+
+  return `
+    <div class="animate-in">
+      <div class="home-hero">
+        <div class="home-hero-accent" aria-hidden="true"></div>
+        <div class="home-hero-top">
+          <div class="row-gap">
+            <span class="slant-chip space-badge">${esc(space?.name || "Personal")}</span>
+            <span class="container-badge">${esc(spaceContainerLabel(space?.id))}</span>
+          </div>
+          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng)}<span>${curEng === "firefox" ? "Firefox Core" : "Chrome Core"}</span></button>
+        </div>
+        <h1 class="home-greeting">${greetingLabel()}</h1>
+        <div class="omni-wrap">
+          <form class="home-search-form" id="home-search-form" role="search">
+            ${icon("search")}
+            <input id="home-search" class="home-search-input" type="text" value="${esc(homeSearchDraft)}" placeholder="Search the web or enter a URL..." autocomplete="off" spellcheck="false" aria-label="Home search or URL" />
+            <button class="btn-secondary home-search-split" id="home-split-search" type="button" title="Search two engines side-by-side (Alt+Enter)" aria-label="Split search">${icon("compare")}<span>Split</span></button>
+            <button class="slant-btn-primary home-search-go" id="home-search-go" type="submit">Go</button>
+          </form>
+          <div class="omni-dropdown hidden" id="home-omni-drop" role="listbox" aria-label="Suggestions"></div>
+        </div>
+        <div class="home-bangs" role="group" aria-label="Search shortcuts">
+          ${bangs.map((b) => `<button class="slant-chip home-bang-btn" type="button" data-home-bang="${b}">${b}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="home-section">
+        <div class="stat-label" style="margin-bottom:10px;">Quick Access</div>
+        <div class="home-dial-grid">
+          ${dialTabs.map((t) => `
+            <button class="home-dial-tile" type="button" data-home-tab="${esc(t.id)}" title="${esc(t.url)}">
+              ${faviconHtml(t.url, t.engine, curEng, t.title)}
+              <span class="home-dial-title">${esc(t.title || cleanHost(t.url))}</span>
+              <span class="home-dial-host">${esc(cleanHost(t.url))}</span>
+            </button>`).join("")}
+          <button class="home-dial-tile home-dial-add" id="home-dial-add-btn" type="button" aria-label="Open new tab">
+            ${icon("plus")}
+            <span class="home-dial-title">New Tab</span>
+            <span class="home-dial-host">Type URL</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="home-section">
+        <div class="grid-2" style="align-items:stretch;">
+          <div class="card" style="margin-bottom:0;">
+            <div class="stat-label" style="margin-bottom:8px;">Continue &amp; Recent</div>
+            <div id="home-recent-list">${renderHomeRecentHtml()}</div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <div class="stat-label" style="margin-bottom:8px;">Bookmarks</div>
+            <div id="home-bm-list">${renderHomeBookmarksHtml()}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-mem-strip">
+        <span class="muted-copy">${esc(spaceContainerLabel(space?.id))}: cookies and sessions isolated per Space</span>
+        <div class="row-gap">
+          <button class="btn-secondary" id="home-go-import" type="button">${icon("migrate")}<span>Import Data</span></button>
+          <button class="btn-secondary" id="home-go-backup" type="button">${icon("exportBox")}<span>Backup (.vela-vault)</span></button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderWelcome() {
+  const ram = state?.ram || {};
+  const total = Number(ram.total_ram_mb || 0);
+  const host = Number(ram.host_ram_mb || 0);
+  const chrome = Number(ram.chrome_ram_mb || 0);
+  const ff = Number(ram.firefox_ram_mb || 0);
+  const maxVal = Math.max(host, chrome, ff, 60);
+  const hPct = Math.max(10, Math.round((host / maxVal) * 100));
+  const cPct = Math.max(10, Math.round((chrome / maxVal) * 100));
+  const fPct = ff > 0 ? Math.max(12, Math.round((ff / maxVal) * 100)) : 8;
+
+  return `
+    <div class="animate-in">
+      <div class="poster-sheet">
+        <div class="poster-streak" style="left:6%;"></div>
+        <div class="poster-streak" style="left:28%;width:92px;"></div>
+        <div class="poster-streak" style="left:52%;width:44px;"></div>
+        <div class="poster-streak" style="left:72%;width:80px;"></div>
+        <div class="poster-streak" style="left:90%;width:52px;"></div>
+        ${runnerSilhouettesSvg()}
+        <div class="poster-top">
+          <button class="poster-well" id="w-themes-well" type="button" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
+          <span class="poster-wordmark">VELA BROWSER</span>
+          <div class="row-gap">
+            <button class="poster-well" id="w-ext-well" type="button" title="Extensions" aria-label="Open Extensions">${icon("extensions")}</button>
+            <button class="poster-well" id="ov-close" type="button" title="Close Welcome" aria-label="Close Welcome">${icon("close")}</button>
+          </div>
+        </div>
+        <div class="poster-center">
+          <h1 class="poster-slogan">Switch Cores.<br/>Drop The Bloat.</h1>
+          <div class="poster-sub">Chrome Core + Firefox Core, encrypted notes, Peek, Mini Window, and full old-browser migration.</div>
+        </div>
+        <div class="poster-cta-row">
+          <button class="poster-well" id="w-settings-well" type="button" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
+          <button class="start-disc" id="w-launch" type="button">Start</button>
+          <button class="poster-well" id="w-mig-well" type="button" title="Import old browser" aria-label="Import old browser">${icon("migrate")}</button>
+        </div>
+      </div>
+
+      <div class="ov-inner">
+        <div class="grid-2" style="align-items:stretch;">
+          <div class="card">
+            <div class="stat-label">Live Memory Breakdown</div>
+            <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-top:8px;">
+              <div>
+                <div class="stat-val tabular">${total.toFixed(0)}<span class="unit">MB</span></div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">Firefox Core: ${ram.firefox_running ? `${ff.toFixed(0)} MB` : "0 MB standby"}</div>
+              </div>
+              <div class="slant-bars" style="width:150px;">
+                <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${hPct}%"></div><span class="slant-bar-lbl">Host</span></div>
+                <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${cPct}%"></div><span class="slant-bar-lbl">Chr</span></div>
+                <div class="slant-bar-col"><div class="slant-bar-fill ${ff > 0 ? "peak" : ""}" style="height:${fPct}%"></div><span class="slant-bar-lbl">FF</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="stat-label">Browser Core &amp; Quick Setup</div>
+              <p style="font-size:12px;color:var(--text-secondary);margin-top:6px;">Choose your browser engine here or anytime in Settings. Firefox stays at 0 MB when idle.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;" role="group" aria-label="Default browser core">
+                <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>Chrome Core</span></button>
+                <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="w-core-firefox" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>Firefox Core</span></button>
+              </div>
+            </div>
+            <div class="slant-pair">
+              <button class="slant-btn-primary" id="w-open-tab" type="button"><span>Open Home</span></button>
+              <button class="slant-btn-secondary" id="w-migrate" type="button">${icon("migrate")}<span>Import Data</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderThemes() {
+  const cur = state?.settings?.theme || "dust-slant";
+  const customs = state?.custom_themes || [];
+  const builtins = [
+    { id: "dust-slant", name: "Dust Slant", desc: "Blazing orange poster, magenta peaks, bone on ink.", sw: ["sw-ds-canvas", "sw-ds-panel", "sw-ds-poster", "sw-ds-accent"] },
+    { id: "night-sky", name: "Night Sky", desc: "Deep charcoal navy cardstock with soft indigo accent.", sw: ["sw-ns-canvas", "sw-ns-panel", "sw-ns-primary", "sw-ns-accent"] },
+    { id: "warm-paper", name: "Warm Paper", desc: "Off-white daylight paper with slate sidebar.", sw: ["sw-wp-canvas", "sw-wp-panel", "sw-wp-primary", "sw-wp-accent"] },
+  ];
+  const tok = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const defCanvas = tok("--surface-base");
+  const defPanel = tok("--surface-card");
+  const defPrimary = tok("--action-primary");
+  const defAccent = tok("--accent-peak");
+  const defText = tok("--text-primary");
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Themes</h1>
+      <div class="ov-sub">Dust Slant is the main theme. Switch anytime or build your own palette below.</div>
+      <div class="grid-3">
+        ${builtins.map((t) => `
+          <button class="theme-preview-card ${cur === t.id ? "active" : ""}" type="button" data-pick-theme="${t.id}" style="text-align:left;">
+            <div class="theme-swatch-bar">${t.sw.map((c) => `<span class="${c}"></span>`).join("")}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <strong>${t.name}</strong>
+              ${cur === t.id ? `<span class="slant-chip active">Active</span>` : ""}
+            </div>
+            <span style="font-size:11px;color:var(--text-muted);">${t.desc}</span>
+          </button>`).join("")}
+      </div>
+
+      ${customs.length ? `
+        <div class="card" style="margin-top:14px;">
+          <strong style="display:block;margin-bottom:8px;">Your Custom Themes</strong>
+          ${customs.map((c) => `
+            <div class="data-row">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <div style="display:flex;width:64px;height:20px;border-radius:6px;overflow:hidden;">
+                  <span style="flex:1;background:${esc(c.canvas)};"></span>
+                  <span style="flex:1;background:${esc(c.panel)};"></span>
+                  <span style="flex:1;background:${esc(c.primary)};"></span>
+                  <span style="flex:1;background:${esc(c.accent)};"></span>
+                </div>
+                <strong>${esc(c.name)}</strong>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn-${cur === `custom:${c.id}` ? "primary" : "secondary"}" type="button" data-pick-theme="custom:${esc(c.id)}">${cur === `custom:${c.id}` ? "Active" : "Apply"}</button>
+                <button class="btn-secondary btn-danger" type="button" data-del-theme="${esc(c.id)}">Delete</button>
+              </div>
+            </div>`).join("")}
+        </div>` : ""}
+
+      <div class="card" style="margin-top:14px;">
+        <strong style="display:block;margin-bottom:10px;">Create Custom Theme</strong>
+        <div class="grid-3">
+          <div><label class="field-label" for="ct-name">Theme Name</label><input id="ct-name" class="field-input" type="text" placeholder="My Theme" /></div>
+          <div><label class="field-label" for="ct-canvas">Canvas</label><div class="color-picker-row"><input id="ct-canvas" class="color-input" type="color" value="${esc(defCanvas)}" /><span>Background</span></div></div>
+          <div><label class="field-label" for="ct-panel">Panel</label><div class="color-picker-row"><input id="ct-panel" class="color-input" type="color" value="${esc(defPanel)}" /><span>Card surface</span></div></div>
+          <div><label class="field-label" for="ct-primary">Primary</label><div class="color-picker-row"><input id="ct-primary" class="color-input" type="color" value="${esc(defPrimary)}" /><span>Active accent</span></div></div>
+          <div><label class="field-label" for="ct-accent">Peak Accent</label><div class="color-picker-row"><input id="ct-accent" class="color-input" type="color" value="${esc(defAccent)}" /><span>Secondary mark</span></div></div>
+          <div><label class="field-label" for="ct-text">Primary Text</label><div class="color-picker-row"><input id="ct-text" class="color-input" type="color" value="${esc(defText)}" /><span>Ink color</span></div></div>
+        </div>
+        <div style="margin-top:12px;">
+          <button class="btn-primary" id="ct-save" type="button">Save & Apply Theme</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderExtensions() {
+  const curated = [
+    { name: "uBlock Origin", store: "firefox", ref: "ublock-origin", desc: "Full MV2 ad & tracker blocker on Firefox Core." },
+    { name: "Dark Reader", store: "chrome", ref: "eimadpbcbfnmbkopoojfekhnkhdbieeh", desc: "Adaptive dark themes on Chrome Core." },
+    { name: "Bitwarden", store: "chrome", ref: "nngceckbapebfimnlniiiahkandclblb", desc: "Open-source password manager." },
+    { name: "Privacy Badger", store: "firefox", ref: "privacy-badger17", desc: "Automatic tracker learning on Firefox Core." },
+  ];
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Extensions</h1>
+      <div class="ov-sub">Install directly from Chrome Web Store or Firefox Add-ons, load local folders/.xpi files, or write custom JS/CSS boosts.</div>
+      ${extBusy ? `<div class="loading-bar" aria-label="Installing extension"></div>` : ""}
+      ${feedbackMsg ? `<div class="ok-box" style="margin-bottom:12px;">${esc(feedbackMsg)}</div>` : ""}
+      ${extError ? `<div class="err-box" style="margin-bottom:12px;">${esc(extError)}</div>` : ""}
+
+      <div class="card">
+        <strong class="card-title">1-Click Store Install</strong>
+        <p class="muted-copy" style="margin-bottom:8px;">Paste any Chrome Web Store URL / 32-character ID or Firefox Add-ons URL / slug.</p>
+        <div class="row-gap">
+          <input id="ext-store-url" class="field-input" style="flex:1;min-width:220px;" type="text" placeholder="https://chromewebstore.google.com/detail/... or ublock-origin" aria-label="Extension store URL or ID" />
+          <button class="btn-primary" id="ext-store-chrome-btn" type="button" ${extBusy ? "disabled" : ""}>${icon("chrome")}<span>Install Chrome</span></button>
+          <button class="btn-secondary" id="ext-store-ff-btn" type="button" ${extBusy ? "disabled" : ""}>${icon("firefox")}<span>Install Firefox</span></button>
+        </div>
+        <div class="all-tabs-grid" style="margin-top:12px;">
+          ${curated.map((c) => `
+            <div class="all-tab-card ext-curated-card">
+              <div class="row-between" style="width:100%;">
+                <strong>${esc(c.name)}</strong>
+                <span class="pill-tag ${esc(c.store)}">${esc(c.store)}</span>
+              </div>
+              <div class="muted-copy">${esc(c.desc)}</div>
+              <button class="btn-secondary" type="button" data-curated-store="${esc(c.store)}" data-curated-ref="${esc(c.ref)}" ${extBusy ? "disabled" : ""}>${icon("download")}<span>Install</span></button>
+            </div>`).join("")}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <strong style="display:block;margin-bottom:6px;">Install Chrome Unpacked Extension</strong>
+          <p style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">Point to a folder containing manifest.json. Hot-loads into WebView2 Chrome Core.</p>
+          <input id="ext-chrome-path" class="field-input" type="text" placeholder="C:\\path\\to\\extension-folder" aria-label="Chrome unpacked extension folder path" />
+          <div style="margin-top:8px;"><button class="btn-secondary" id="ext-chrome-btn" type="button">${icon("chrome")}<span>Install Folder</span></button></div>
+        </div>
+        <div class="card">
+          <strong style="display:block;margin-bottom:6px;">Install Firefox Add-on (.xpi)</strong>
+          <p style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">Copied into your Firefox Core profile and loaded live via BiDi when Firefox is active.</p>
+          <input id="ext-ff-path" class="field-input" type="text" placeholder="C:\\path\\to\\addon.xpi" aria-label="Firefox XPI add-on file path" />
+          <div style="margin-top:8px;"><button class="btn-secondary" id="ext-ff-btn" type="button">${icon("firefox")}<span>Install .xpi</span></button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Add Custom Userscript / CSS Boost</strong>
+        <div class="grid-2">
+          <div><label class="field-label" for="us-name">Name</label><input id="us-name" class="field-input" type="text" placeholder="Clean Reader CSS" /></div>
+          <div><label class="field-label" for="us-pat">URL Match Pattern</label><input id="us-pat" class="field-input" type="text" placeholder="*.example.com or *" /></div>
+        </div>
+        <div class="grid-2" style="margin-top:8px;">
+          <div><label class="field-label" for="us-css">Custom CSS</label><textarea id="us-css" class="field-input" rows="3" placeholder="body { max-width: 900px; }"></textarea></div>
+          <div><label class="field-label" for="us-js">Custom JS</label><textarea id="us-js" class="field-input" rows="3" placeholder="// runs on matching pages"></textarea></div>
+        </div>
+        <div style="margin-top:8px;"><button class="btn-primary" id="us-save-btn" type="button">Save Userscript</button></div>
+      </div>
+
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Installed Extensions (${extItems.length})</strong>
+        ${extItems.length === 0
+          ? `<div style="font-size:12px;color:var(--text-muted);">No extensions installed yet. Add a folder, .xpi, or import from an old browser.</div>`
+          : extItems.map((x) => `
+              <div class="data-row">
+                <div>
+                  <div style="font-weight:700;">${esc(x.name)} <span class="pill-tag ${esc(x.browser_engine)}">${esc(x.browser_engine)}</span></div>
+                  <div style="font-size:11px;color:var(--text-muted);">v${esc(x.version)} : ${esc(x.source_browser)}</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn-secondary" type="button" data-ext-toggle="${esc(x.id)}" data-ext-next="${x.enabled ? "0" : "1"}">${x.enabled ? "Enabled" : "Disabled"}</button>
+                  <button class="btn-secondary btn-danger" type="button" data-ext-del="${esc(x.id)}">Remove</button>
+                </div>
+              </div>`).join("")}
+      </div>
+
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Custom Userscripts (${userScripts.length})</strong>
+        ${userScripts.length === 0
+          ? `<div style="font-size:12px;color:var(--text-muted);">No custom userscripts saved yet.</div>`
+          : userScripts.map((u) => `
+              <div class="data-row">
+                <div><div style="font-weight:700;">${esc(u.name)}</div><div style="font-size:11px;color:var(--text-muted);">Match: ${esc(u.match_pattern)}</div></div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn-secondary" type="button" data-us-toggle="${esc(u.id)}" data-us-next="${u.enabled ? "0" : "1"}">${u.enabled ? "On" : "Off"}</button>
+                  <button class="btn-secondary btn-danger" type="button" data-us-del="${esc(u.id)}">Delete</button>
+                </div>
+              </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function renderMigrate() {
+  const c = previewData?.counts;
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Import Data</h1>
+      <div class="ov-sub">Shadow-copies open browser profiles safely without locking them. Includes pre-import backup and 1-click Undo.</div>
+      ${migBusy ? `<div class="loading-bar" aria-label="Scanning or importing browser profile"></div>` : ""}
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+          <strong>Detected Old Browsers</strong>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-secondary" id="mig-scan" type="button">${icon("reload")}<span>Rescan</span></button>
+            ${state?.can_undo_migration ? `<button class="btn-secondary" id="mig-undo" type="button">Undo Last Import</button>` : ""}
+          </div>
+        </div>
+        ${detectedProfiles.length === 0
+          ? `<div style="font-size:12px;color:var(--text-muted);padding:10px 0;">No auto-detected profiles yet. Click Rescan or enter a custom profile folder below.</div>`
+          : detectedProfiles.map((p) => `
+              <button type="button" class="profile-card ${selectedProfile?.profile_path === p.profile_path ? "selected" : ""}" data-prof="${esc(p.profile_path)}">
+                <div>
+                  <div style="font-weight:700;">${esc(p.browser_name)} <span class="pill-tag">${esc(p.profile_name)}</span> ${p.has_arc_sidebar ? `<span class="pill-tag chrome">Arc Spaces</span>` : ""}</div>
+                  <div class="muted-copy" style="margin-top:2px;">${esc(p.profile_path)}</div>
+                </div>
+                <span class="pill-tag">${esc(p.engine_family)}</span>
+              </button>`).join("")}
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <input class="field-input" id="mig-custom-path" type="text" placeholder="Custom profile folder (Chrome, Edge, Arc, Firefox, Safari)" aria-label="Custom browser profile folder path" />
+          <button class="btn-secondary" id="mig-preview-custom" type="button">Preview</button>
+        </div>
+      </div>
+
+      ${previewData ? `
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:8px;">Preview: ${esc(previewData.browser_name)}</div>
+          <div class="grid-3">
+            <div class="stat-card"><div class="stat-label">Bookmarks / Spaces</div><div class="stat-val tabular">${c.bookmarks} / ${c.spaces}</div></div>
+            <div class="stat-card"><div class="stat-label">History / Tabs</div><div class="stat-val tabular">${c.history} / ${c.open_tabs}</div></div>
+            <div class="stat-card"><div class="stat-label">Cookies / Logins</div><div class="stat-val tabular">${c.cookies} / ${c.passwords}</div></div>
+          </div>
+          <div class="chk-grid">
+            <label class="chk-row"><input type="checkbox" id="opt-bm" checked /> Bookmarks, Folders & Arc Spaces</label>
+            <label class="chk-row"><input type="checkbox" id="opt-hist" checked /> History & Visit Counts</label>
+            <label class="chk-row"><input type="checkbox" id="opt-tabs" checked /> Open Tabs (0 MB hibernated)</label>
+            <label class="chk-row"><input type="checkbox" id="opt-cookies" checked /> Cookies (both cores)</label>
+            <label class="chk-row"><input type="checkbox" id="opt-pw" checked /> Saved Passwords (encrypted)</label>
+            <label class="chk-row"><input type="checkbox" id="opt-ext" checked /> Extensions Inventory (+ .xpi)</label>
+            <label class="chk-row"><input type="checkbox" id="opt-search" checked /> Search Engine Bangs</label>
+            <label class="chk-row"><input type="checkbox" id="opt-perm" checked /> Site Permissions</label>
+          </div>
+          ${(previewData.warnings || []).map((w) => `<div class="warn-box">${esc(w)}</div>`).join("")}
+          <div style="margin-top:12px;"><button class="btn-primary" id="mig-run" type="button">${icon("migrate")}<span>Import Selected Data</span></button></div>
+        </div>` : ""}
+
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">Universal File Import</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input class="field-input" id="mig-file-path" type="text" placeholder="Path to bookmarks.html, passwords.csv, or cookies.txt" style="flex:1;min-width:220px;" aria-label="Universal import file path" />
+          <select id="mig-file-kind" class="field-input" style="width:165px;" aria-label="Import file format">
+            <option value="bookmarks_html">bookmarks.html</option>
+            <option value="passwords_csv">passwords.csv</option>
+            <option value="cookies_txt">cookies.txt</option>
+          </select>
+          <button class="btn-secondary" id="mig-file-btn" type="button">Import File</button>
+        </div>
+      </div>
+
+      ${migrationResult ? `
+        <div class="ok-box">
+          <strong>Migration Complete.</strong> Imported ${migrationResult.imported.bookmarks} bookmarks, ${migrationResult.imported.spaces} spaces, ${migrationResult.imported.history} history entries, ${migrationResult.imported.open_tabs} hibernated tabs, ${migrationResult.imported.cookies} cookies, ${migrationResult.imported.passwords} logins, ${migrationResult.imported.extensions} extensions.
+          ${migrationResult.backup_created ? " Pre-import backup saved for Undo." : ""}
+        </div>` : ""}
+    </div>`;
+}
+
+function renderRam() {
+  const ram = state?.ram || {};
+  const s = state?.settings || {};
+  const ffActive = Boolean(ram.firefox_running && Number(ram.firefox_ram_mb || 0) > 0);
+  const peak = Math.max(Number(state?.ram_peak_mb ?? ram.peak_ram_mb ?? ram.total_ram_mb ?? 0), 1);
+  const cur = Number(ram.total_ram_mb || 0);
+  const reclaimed = Math.max(0, peak - cur);
+  const curPct = Math.max(4, Math.min(100, Math.round((cur / peak) * 100)));
+  const recPct = Math.max(0, Math.min(100 - curPct, Math.round((reclaimed / peak) * 100)));
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Memory</h1>
+      <div class="ov-sub">Inactive tabs sleep automatically to keep your laptop fast and quiet. Firefox uses 0 MB until you open a Firefox tab.</div>
+      <div class="grid-3">
+        <div class="stat-card"><div class="stat-label">App Shell</div><div class="stat-val tabular">${Number(ram.host_ram_mb || 0).toFixed(1)}<span class="unit">MB</span></div></div>
+        <div class="stat-card"><div class="stat-label">Chrome Core (${ram.chrome_process_count || 0})</div><div class="stat-val tabular">${Number(ram.chrome_ram_mb || 0).toFixed(1)}<span class="unit">MB</span></div></div>
+        <div class="stat-card"><div class="stat-label">Firefox Core (${ram.firefox_process_count || 0})</div><div class="stat-val ${ffActive ? "peak" : ""} tabular">${ffActive ? Number(ram.firefox_ram_mb).toFixed(1) : "0.0"}<span class="unit">MB</span></div></div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <div class="row-between" style="margin-bottom:10px;">
+          <div>
+            <strong>Session Peak vs Current</strong>
+            <div class="muted-copy">Live memory saved by sleeping background tabs this session.</div>
+          </div>
+          <div class="row-gap tabular">
+            <span class="pill-tag">Peak ${peak.toFixed(1)} MB</span>
+            <span class="pill-tag chrome">Reclaimed ${reclaimed.toFixed(1)} MB</span>
+          </div>
+        </div>
+        <div class="ram-bar" role="presentation" style="height:10px;gap:4px;">
+          <div class="ram-seg-current" style="width:${curPct}%"></div>
+          <div class="ram-seg-reclaimed" style="width:${recPct}%"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+          <div>
+            <strong>Memory Preset</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">Active: ${esc(s.preset || "ultra-low")}, cap ${s.max_total_ram_mb || 550} MB, sleep after ${s.soft_sleep_sec || 30}s, hibernate after ${s.deep_hibernate_sec || 120}s</div>
+          </div>
+          <div class="slant-pair" role="group" aria-label="Memory preset">
+            <button class="slant-chip ${s.preset === "ultra-low" ? "active" : ""}" data-preset="ultra-low" type="button">Ultra-Low</button>
+            <button class="slant-chip ${s.preset === "balanced" ? "active" : ""}" data-preset="balanced" type="button">Balanced</button>
+            <button class="slant-chip ${s.preset === "performance" ? "active" : ""}" data-preset="performance" type="button">Performance</button>
+          </div>
+        </div>
+        <div class="slant-pair" style="margin-top:14px;">
+          <button class="slant-btn-secondary" id="ram-trim-all" type="button">${icon("ramTrim")}<span>Hibernate Idle & Trim Now</span></button>
+          <button class="btn-secondary" id="ram-sleep-stale" type="button">${icon("sleep")}<span>Sleep Idle (&gt;10m)</span></button>
+          <button class="btn-secondary" id="ram-unload-ff" type="button">${icon("firefox")}<span>Unload Firefox Core (0 MB)</span></button>
+        </div>
+      </div>
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Tabs (${ram.awake_tabs || 0} awake, ${ram.suspended_tabs || 0} resting, ${ram.hibernated_tabs || 0} hibernated)</strong>
+        ${(state?.tabs || []).map((t) => {
+          const ageMin = Math.max(0, Math.floor((Date.now() - Number(t.last_active_ms || Date.now())) / 60000));
+          const ageLbl = t.id === state?.active_tab_id ? "Active now" : ageMin >= 60 ? `Idle ${Math.floor(ageMin / 60)}h` : `Idle ${ageMin}m`;
+          return `
+          <div class="data-row">
+            <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.title)}</div><div class="muted-copy" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.url)} : ${ageLbl}</div></div>
+            <div class="ram-tab-badges">
+              <span class="pill-tag ${esc(t.engine)}">${esc(t.engine)}</span>
+              <span class="pill-tag">${esc(t.sleep_state)}</span>
+            </div>
+            <div class="row-gap">
+              <button class="btn-secondary" data-ram-switch="${esc(t.id)}" type="button">Switch</button>
+              ${t.sleep_state !== "hibernated" ? `<button class="btn-secondary" data-ram-sleep="${esc(t.id)}" type="button">Sleep</button>` : `<button class="btn-secondary" data-ram-wake="${esc(t.id)}" type="button">Wake</button>`}
+            </div>
+          </div>`;
+        }).join("")}
+      </div>
+    </div>`;
+}
+
+function renderVault() {
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Password Vault</h1>
+      <div class="ov-sub">Encrypted at rest (${state?.os_name === "Windows" ? "Windows DPAPI + AES-256-GCM" : "0600 key + AES-256-GCM"}). Plaintext passwords are never logged.</div>
+      ${feedbackMsg ? `<div class="ok-box" style="margin-bottom:12px;">${esc(feedbackMsg)}</div>` : ""}
+      <div class="card">
+        <strong style="display:block;margin-bottom:10px;">Add Login</strong>
+        <div class="grid-3">
+          <div><label class="field-label" for="v-origin">Website URL</label><input id="v-origin" class="field-input" type="text" placeholder="https://example.com" /></div>
+          <div><label class="field-label" for="v-user">Username / Email</label><input id="v-user" class="field-input" type="text" placeholder="you@example.com" /></div>
+          <div><label class="field-label" for="v-pass">Password</label><input id="v-pass" class="field-input" type="password" placeholder="Enter password" /></div>
+        </div>
+        <div style="margin-top:10px;">
+          <button class="btn-primary" id="v-save" type="button">${icon("lock")}<span>Save Encrypted Login</span></button>
+        </div>
+      </div>
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Saved Logins (${vaultItems.length})</strong>
+        ${vaultItems.length === 0
+          ? `<div style="color:var(--text-muted);font-size:12px;">No saved logins yet. Add one above or import from your old browser.</div>`
+          : vaultItems.map((l) => `
+              <div class="data-row">
+                <div style="min-width:0;flex:1;"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;">${esc(l.origin_url)}</div><div style="font-size:11px;color:var(--text-muted);">${esc(l.username)}</div></div>
+                <span class="pill-tag">${esc(l.source_browser || "Vela")}</span>
+                <button class="btn-secondary" type="button" data-vault-copy="${esc(l.id)}">${icon("copy")}<span>Copy</span></button>
+                <button class="btn-secondary btn-danger" type="button" data-vault-del="${esc(l.id)}" aria-label="Delete login">${icon("trash")}</button>
+              </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function renderHistory() {
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">History & Archive</h1>
+      <div class="ov-sub">Auto-archived Today tabs, browsing history, and bookmarks across both cores. Click any item to open it.</div>
+      <div class="card">
+        <label class="field-label" for="hist-search">Filter History &amp; Bookmarks</label>
+        <input id="hist-search" class="field-input" type="search" value="${esc(histFilter)}" placeholder="Search by title or URL..." />
+      </div>
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <strong>Archived Tabs (${archivedItems.length})</strong>
+          ${archivedItems.length ? `<button class="btn-secondary" id="hist-clear-arch" type="button">Clear Archive</button>` : ""}
+        </div>
+        ${archivedItems.length === 0
+          ? `<div style="color:var(--text-muted);font-size:12px;">No archived tabs yet.</div>`
+          : archivedItems.slice(0, 40).map((a) => `
+              <div class="data-row">
+                <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.title)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.url)}</div></div>
+                <span class="pill-tag">${esc(a.reason)}</span>
+                <button class="btn-secondary" data-arch-restore="${esc(a.id)}" type="button">Restore</button>
+              </div>`).join("")}
+      </div>
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Recent History (${historyItems.length})</strong>
+        ${historyItems.length === 0
+          ? `<div style="color:var(--text-muted);font-size:12px;">No browsing history matches.</div>`
+          : historyItems.slice(0, 40).map((h) => `
+              <button class="data-row clickable" type="button" data-open-url="${esc(h.url)}">
+                <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.title || h.url)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.url)}</div></div>
+                <span class="pill-tag tabular">${h.visit_count}x</span>
+              </button>`).join("")}
+      </div>
+      <div class="card">
+        <strong style="display:block;margin-bottom:8px;">Bookmarks (${bookmarkItems.length})</strong>
+        ${bookmarkItems.length === 0
+          ? `<div style="color:var(--text-muted);font-size:12px;">No bookmarks match.</div>`
+          : bookmarkItems.slice(0, 40).map((b) => `
+              <div class="data-row">
+                <button class="clickable" type="button" data-open-url="${esc(b.url)}" style="min-width:0;flex:1;text-align:left;">
+                  <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div>
+                  <div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.url)}</div>
+                </button>
+                <span class="pill-tag">${esc(b.folder_path || "Root")}</span>
+                <button class="btn-secondary btn-danger" type="button" data-bm-del="${esc(b.id)}" aria-label="Delete bookmark ${esc(b.title)}">Remove</button>
+              </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function renderSettings() {
+  const s = state?.settings || {};
+  const routes = state?.domain_routes || [];
+  const spaces = state?.spaces || [];
+  const mcpPort = s.mcp_port || 3847;
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Settings</h1>
+      <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. Firefox Core: ${state?.firefox_available ? "Detected" : "Not installed"}. Chrome Core: ${state?.chrome_available ? "Ready" : "Not detected"}.</div>
+      <div class="card">
+        <div class="data-row">
+          <div><strong>Browser Core</strong><div class="muted-copy">Choose the engine used for new tabs. Hidden from the top bar for a cleaner workspace.</div></div>
+          <div class="row-gap">
+            <button class="slant-chip ${(s.default_engine || "chrome") === "chrome" ? "active" : ""}" id="set-core-chrome" type="button" aria-pressed="${(s.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>Chrome</span></button>
+            <button class="slant-chip ${(s.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="set-core-firefox" type="button" aria-pressed="${(s.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>Firefox</span></button>
+          </div>
+        </div>
+        <div class="data-row">
+          <div><strong>Address Bar Placement</strong><div class="muted-copy">Single clean address surface with zero duplication.</div></div>
+          <select id="set-url-loc" class="field-input" style="width:155px;" aria-label="Address bar placement">
+            <option value="topbar" ${(s.url_bar_location || "topbar") !== "sidebar" ? "selected" : ""}>Top Bar</option>
+            <option value="sidebar" ${s.url_bar_location === "sidebar" ? "selected" : ""}>Sidebar</option>
+          </select>
+        </div>
+        <div class="data-row">
+          <div><strong>Switch Active Tab Core</strong><div style="font-size:11px;color:var(--text-muted);">Moves the currently open tab between Chrome Core and Firefox Core with cookies carried over.</div></div>
+          <button class="btn-secondary" id="set-switch-active-core" type="button">Switch Active Tab</button>
+        </div>
+        <div class="data-row">
+          <div><strong>Auto-Archive Today Tabs</strong><div style="font-size:11px;color:var(--text-muted);">Moves stale unpinned tabs into History Pocket. Pinned tabs stay intact.</div></div>
+          <select id="set-archive" class="field-input" style="width:155px;" aria-label="Auto-archive Today tabs delay">
+            <option value="0" ${s.auto_archive_hours === 0 ? "selected" : ""}>Off</option>
+            <option value="12" ${(s.auto_archive_hours ?? 12) === 12 ? "selected" : ""}>After 12h</option>
+            <option value="24" ${s.auto_archive_hours === 24 ? "selected" : ""}>After 24h</option>
+            <option value="168" ${s.auto_archive_hours === 168 ? "selected" : ""}>After 7 days</option>
+          </select>
+        </div>
+        <div class="data-row">
+          <div><strong>Firefox Docking Mode</strong><div style="font-size:11px;color:var(--text-muted);">Embed inside window or Synced Overlay fallback.</div></div>
+          <select id="set-dock-mode" class="field-input" style="width:155px;" aria-label="Firefox docking mode">
+            <option value="embed" ${s.dock_mode !== "overlay" ? "selected" : ""}>Embed</option>
+            <option value="overlay" ${s.dock_mode === "overlay" ? "selected" : ""}>Synced Overlay</option>
+          </select>
+        </div>
+        <div class="data-row">
+          <div><strong>Default Browser &amp; External Links</strong><div class="muted-copy">Register Vela so links clicked in Slack, Discord, VS Code, or email open inside your existing window.</div></div>
+          <button class="btn-${state?.default_browser_registered ? "secondary" : "primary"}" id="set-default-browser" type="button">${state?.default_browser_registered ? "Registered (Open Default Apps)" : "Register & Set Default"}</button>
+        </div>
+        <div class="data-row">
+          <div><strong>Built-in Tracker Shield</strong><div class="muted-copy">${state?.filter_rule_count || 0} active domain rules, ${state?.ram?.blocked_requests || 0} blocked.</div></div>
+          <div class="row-gap">
+            <button class="btn-secondary" id="set-update-filters" type="button">Update Lists</button>
+            ${switchHtml("set-adblock", s.adblock_enabled, "Built-in Tracker Shield")}
+          </div>
+        </div>
+        <div class="data-row">
+          <div><strong>Auto-Reject Cookie Banners</strong><div class="muted-copy">Clicks Reject or Necessary Only inside consent pop-ups (never Accept).</div></div>
+          ${switchHtml("set-cookie-reject", s.cookie_reject_enabled !== false, "Auto-reject cookie banners")}
+        </div>
+        <div class="data-row">
+          <div><strong>Protect Audio Tabs</strong><div class="muted-copy">Uses Low-Memory mode instead of full suspend while audio plays.</div></div>
+          ${switchHtml("set-audio", s.protect_audio_tabs, "Protect audio tabs")}
+        </div>
+        <div class="data-row">
+          <div><strong>Auto-Heal Broken Sites</strong><div class="muted-copy">Offers a 1-click switch to the opposite core if a page hits 3 or more script errors.</div></div>
+          ${switchHtml("set-auto-heal", s.auto_heal_enabled !== false, "Auto-heal broken sites")}
+        </div>
+        <div class="data-row" style="align-items:flex-start;">
+          <div style="flex:1;min-width:220px;">
+            <strong>Focus Curtain Blocked Domains</strong>
+            <div class="muted-copy" style="margin-bottom:6px;">Comma-separated hosts blocked while Focus Curtain (Ctrl+Shift+F) is active.</div>
+            <div class="row-gap">
+              <input id="set-focus-domains" class="field-input" style="flex:1;min-width:180px;" type="text" value="${esc((s.focus_blocked_domains || []).join(", "))}" placeholder="x.com, reddit.com, youtube.com" aria-label="Focus mode blocked domains" />
+              <button class="btn-secondary" id="set-focus-domains-save" type="button">Save</button>
+              <button class="btn-primary" id="set-focus-enter" type="button">${icon("focus")}<span>Enter Focus Mode</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="data-row">
+          <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari.</div></div>
+          <div class="row-gap">
+            <button class="btn-secondary" id="set-open-vault" type="button">${icon("lock")}<span>Password Vault</span></button>
+            <button class="btn-secondary" id="set-open-import" type="button">${icon("migrate")}<span>Import Data</span></button>
+          </div>
+        </div>
+        <div class="data-row">
+          <div><strong>Startup &amp; Home Page</strong><div class="muted-copy">Current startup view: ${state?.onboarding_completed ? "Home Page" : "Welcome (first start)"}.</div></div>
+          <div class="row-gap">
+            <button class="btn-secondary" id="set-open-welcome" type="button">Open Welcome</button>
+            <button class="btn-secondary" id="set-reset-welcome" type="button">Show Welcome Next Start</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">${icon("route")} Core Traffic Control</strong>
+        <p class="muted-copy" style="margin-bottom:10px;">Automatically open matching domains in Chrome Core or Firefox Core and optionally route them into a Space.</p>
+        <div class="row-gap" style="margin-bottom:10px;">
+          <input id="tc-pattern" class="field-input" style="flex:1;min-width:160px;" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
+          <select id="tc-engine" class="field-input" style="width:130px;" aria-label="Target browser core">
+            <option value="firefox">Firefox Core</option>
+            <option value="chrome">Chrome Core</option>
+          </select>
+          <select id="tc-space" class="field-input" style="width:130px;" aria-label="Target Space">
+            <option value="">Current Space</option>
+            ${spaces.map((sp) => `<option value="${esc(sp.id)}">${esc(sp.name)}</option>`).join("")}
+          </select>
+          <button class="btn-primary" id="tc-add" type="button">Add Rule</button>
+        </div>
+        ${routes.length === 0
+          ? `<div class="muted-copy">No routing rules yet. Add one above or from Site Controls.</div>`
+          : routes.map((r) => `
+              <div class="data-row">
+                <div><strong>${esc(r.pattern)}</strong> <span class="pill-tag ${esc(r.engine)}">${esc(r.engine)}</span></div>
+                <button class="btn-secondary btn-danger" type="button" data-tc-del="${esc(r.id)}">Remove</button>
+              </div>`).join("")}
+      </div>
+
+      <div class="card">
+        <strong class="card-title">Search Engines &amp; @Bangs</strong>
+        <p class="muted-copy" style="margin-bottom:10px;">Pick your default search engine or add custom @bang shortcuts for the URL bar and Command Bar.</p>
+        ${(state?.search_engines || []).map((se) => `
+          <div class="data-row">
+            <div><strong>${esc(se.name)}</strong> <span class="pill-tag">${esc(se.keyword)}</span></div>
+            <div class="row-gap">
+              <button class="btn-${se.is_default ? "primary" : "secondary"}" type="button" data-se-default="${esc(se.id)}">${se.is_default ? "Default" : "Set Default"}</button>
+              ${(state?.search_engines || []).length > 1 ? `<button class="btn-secondary btn-danger" type="button" data-se-del="${esc(se.id)}">Remove</button>` : ""}
+            </div>
+          </div>`).join("")}
+        <div class="grid-3" style="margin-top:10px;">
+          <div><label class="field-label" for="se-name">Name</label><input id="se-name" class="field-input" type="text" placeholder="Crates.io" /></div>
+          <div><label class="field-label" for="se-kw">Keyword</label><input id="se-kw" class="field-input" type="text" placeholder="@crates" /></div>
+          <div><label class="field-label" for="se-tpl">URL Template</label><input id="se-tpl" class="field-input" type="text" placeholder="https://crates.io/search?q={q}" /></div>
+        </div>
+        <div style="margin-top:8px;">
+          <button class="btn-primary" id="se-add" type="button">Add Search Engine</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">Clear Browsing Data</strong>
+        <p class="muted-copy" style="margin-bottom:8px;">Remove selected local browsing records from Vela's database.</p>
+        <div class="chk-grid">
+          <label class="chk-row"><input type="checkbox" id="clr-history" checked /> Browsing History</label>
+          <label class="chk-row"><input type="checkbox" id="clr-archived" /> Archived Tabs</label>
+          <label class="chk-row"><input type="checkbox" id="clr-prefs" /> Site Controls &amp; Zaps</label>
+          <label class="chk-row"><input type="checkbox" id="clr-cookies" /> Stored Cookies</label>
+        </div>
+        <button class="btn-secondary btn-danger" id="clr-data-btn" type="button">Clear Selected Data</button>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">${icon("exportBox")} Portable Encrypted Backup (.vela-vault)</strong>
+        <p class="muted-copy" style="margin-bottom:10px;">Export or import Spaces, Bookmarks, Notes, Traffic Rules, Search Engines, Themes, and optional Vault passwords as one PBKDF2 + AES-256-GCM encrypted file with zero cloud account.</p>
+        <div class="grid-2">
+          <div><label class="field-label" for="vb-path">File Path (blank saves to Downloads)</label><input id="vb-path" class="field-input" type="text" placeholder="C:\\path\\to\\backup.vela-vault" /></div>
+          <div><label class="field-label" for="vb-pass">Passphrase (6+ chars)</label><input id="vb-pass" class="field-input" type="password" placeholder="Enter backup passphrase" /></div>
+        </div>
+        <label class="chk-inline"><input type="checkbox" id="vb-include-vault" /> Include encrypted Password Vault entries</label>
+        <div class="row-gap">
+          <button class="btn-primary" id="vb-export-btn" type="button">${icon("exportBox")}<span>Export .vela-vault</span></button>
+          <button class="btn-secondary" id="vb-import-btn" type="button">${icon("download")}<span>Import .vela-vault</span></button>
+        </div>
+        ${bundleFeedback ? `<div class="ok-box">${esc(bundleFeedback)}</div>` : ""}
+        ${bundleError ? `<div class="err-box">${esc(bundleError)}</div>` : ""}
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom:8px;">
+          <div>
+            <strong class="card-title" style="margin-bottom:2px;">${icon("distill")} Page-to-Note Distiller (Local / BYOK)</strong>
+            <div class="muted-copy">Summarize open articles into structured takeaways and checklists inside Encrypted Notes. Zero telemetry; offline extractive mode works with no network or API key.</div>
+          </div>
+          <div class="row-gap">
+            <span class="pill-tag">${s.distiller_enabled ? "External On" : "Offline Only"}</span>
+            ${switchHtml("set-distiller-enabled", s.distiller_enabled, "Enable external AI distiller")}
+          </div>
+        </div>
+        <div class="grid-3">
+          <div>
+            <label class="field-label" for="set-distiller-provider">Provider</label>
+            <select id="set-distiller-provider" class="field-input">
+              <option value="offline" ${(s.distiller_provider || "offline") === "offline" ? "selected" : ""}>Offline (Zero Network)</option>
+              <option value="ollama" ${s.distiller_provider === "ollama" ? "selected" : ""}>Local Ollama</option>
+              <option value="openai_compat" ${s.distiller_provider === "openai_compat" ? "selected" : ""}>OpenAI-Compatible BYOK</option>
+            </select>
+          </div>
+          <div><label class="field-label" for="set-distiller-endpoint">Endpoint URL</label><input id="set-distiller-endpoint" class="field-input" type="text" value="${esc(s.distiller_endpoint || "http://127.0.0.1:11434/api/chat")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
+          <div><label class="field-label" for="set-distiller-model">Model</label><input id="set-distiller-model" class="field-input" type="text" value="${esc(s.distiller_model || "llama3.2")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
+        </div>
+        <div class="row-gap" style="margin-top:8px;">
+          <input id="set-distiller-key" class="field-input" style="flex:1;min-width:180px;" type="password" placeholder="${state?.distiller_has_key ? "API key saved encrypted (type to replace)" : "Optional Bearer API key (stored encrypted)"}" aria-label="Optional distiller API key" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} />
+          <button class="btn-secondary" id="set-distiller-save" type="button">Save Config</button>
+          ${state?.distiller_has_key ? `<button class="btn-secondary btn-danger" id="set-distiller-clear-key" type="button">Clear Key</button>` : ""}
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">${icon("settings")} Keyboard Shortcuts</strong>
+        <p class="muted-copy" style="margin-bottom:8px;">Customize combos (e.g. Ctrl+Shift+B, Alt+S, F9). Leave blank to use default.</p>
+        <div class="grid-2">
+          ${[
+            ["toggle_sidebar", "Mini Sidebar", "Ctrl+B"],
+            ["focus_url", "Focus URL Bar", "Ctrl+L"],
+            ["new_tab", "New Tab", "Ctrl+T"],
+            ["new_window", "New Window", "Ctrl+N"],
+            ["command_bar", "Command Bar", "Ctrl+K"],
+            ["toggle_notes", "Toggle Notes", "Ctrl+Shift+N"],
+            ["switch_engine", "Switch Core", "Ctrl+Shift+E"],
+            ["toggle_fullscreen", "Fullscreen", "F11"],
+            ["focus_mode", "Focus Curtain", "Ctrl+Shift+F"],
+            ["print_page", "Print / PDF", "Ctrl+P"],
+            ["reader_mode", "Reader Mode", "Ctrl+Shift+R"],
+            ["capture_page", "Page Capture", "Ctrl+Shift+S"],
+          ].map(([act, lbl, def]) => `
+            <div>
+              <label class="field-label" for="sc-${act}">${lbl} (default ${def})</label>
+              <input id="sc-${act}" class="field-input" data-sc-action="${act}" type="text" value="${esc(s.shortcuts?.[act] || "")}" placeholder="${def}" />
+            </div>`).join("")}
+        </div>
+        <div class="row-gap" style="margin-top:10px;">
+          <button class="btn-secondary" id="sc-save-btn" type="button">Save Shortcuts</button>
+          <button class="btn-secondary" id="sc-reset-btn" type="button">Reset Defaults</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <strong class="card-title" style="margin-bottom:2px;">${icon("plug")} Local MCP Server (Opt-In)</strong>
+            <div class="muted-copy">Off by default. Lets coding agents list, open, navigate, and switch tabs over loopback 127.0.0.1:${mcpPort}/mcp. Never exposes Vault or Notes.</div>
+          </div>
+          <div class="row-gap">
+            <button class="btn-secondary" id="set-mcp-copy" type="button">Copy Endpoint</button>
+            <span class="pill-tag" id="set-mcp-state">${state?.mcp_running ? "Running" : "Off"}</span>
+            <button class="toggle-switch" id="set-mcp-toggle" type="button" role="switch" aria-checked="${Boolean(state?.mcp_running)}" aria-label="Toggle local MCP server"><span style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;color:${state?.mcp_running ? "var(--action-primary-text)" : "var(--text-primary)"};">${state?.mcp_running ? "Running" : "Off"}</span></button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderParity() {
+  const rep = state?.parity_report;
+  const col = (m, label) => m ? `
+    <div class="card">
+      <div class="row-between" style="margin-bottom:8px;">
+        <strong>${label}</strong>
+        <span class="pill-tag ${m.engine}">${esc(m.engine)}</span>
+      </div>
+      <div class="data-row"><span class="muted-copy">Title</span><strong style="overflow:hidden;text-overflow:ellipsis;max-width:260px;white-space:nowrap;">${esc(m.title || "(none)")}</strong></div>
+      <div class="data-row"><span class="muted-copy">Viewport</span><span class="tabular">${m.viewport_w}x${m.viewport_h}</span></div>
+      <div class="data-row"><span class="muted-copy">Scroll Height</span><span class="tabular">${m.scroll_h} px</span></div>
+      <div class="data-row"><span class="muted-copy">DOM Nodes</span><span class="tabular">${m.dom_nodes}</span></div>
+      <div class="data-row"><span class="muted-copy">Images (Broken / Total)</span><span class="tabular">${m.images_broken} / ${m.images_total}</span></div>
+      <div class="data-row"><span class="muted-copy">Console Errors</span><span class="tabular">${m.console_errors}</span></div>
+    </div>` : `<div class="card"><strong class="card-title">${label}</strong><div class="muted-copy">Open this URL in ${label} (use Compare Cores Split) to inspect parity side-by-side.</div></div>`;
+  return `
+    <div class="animate-in">
+      <h1 class="ov-title">Dual-Core Parity</h1>
+      <div class="ov-sub">Compare real Chrome Core and Firefox Core rendering metrics side-by-side for QA and web dev verification.</div>
+      <div class="row-gap" style="margin-bottom:14px;">
+        <button class="btn-primary" id="parity-rerun" type="button">${icon("reload")}<span>Re-run Inspection</span></button>
+        <button class="btn-secondary" id="parity-save-note" type="button" ${rep ? "" : "disabled"}>${icon("notes")}<span>Save Report to Note</span></button>
+      </div>
+      <div class="grid-2">
+        ${col(rep?.chrome, "Chrome Core")}
+        ${col(rep?.firefox, "Firefox Core")}
+      </div>
+    </div>`;
+}
+
+function render() {
+  if (state) applyTheme(state.settings, state.active_custom_theme);
+  const prevScroll = ov.querySelector(".ov-body")?.scrollTop || 0;
+  let body = "";
+  let fullBleed = false;
+  if (currentView === "home") { body = renderHome(); fullBleed = false; }
+  else if (currentView === "tabs") body = renderAllTabs();
+  else if (currentView === "downloads") body = renderDownloads();
+  else if (currentView === "site") body = renderSiteControls();
+  else if (currentView === "migrate") body = renderMigrate();
+  else if (currentView === "themes") body = renderThemes();
+  else if (currentView === "extensions") body = renderExtensions();
+  else if (currentView === "ram") body = renderRam();
+  else if (currentView === "vault") body = renderVault();
+  else if (currentView === "history") body = renderHistory();
+  else if (currentView === "settings") body = renderSettings();
+  else if (currentView === "parity") body = renderParity();
+  else { body = renderWelcome(); fullBleed = true; }
+
+  ov.innerHTML = `${currentView === "welcome" ? "" : renderNav()}<main class="ov-body ${fullBleed ? "full-bleed" : ""}">${body}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
+
+  document.getElementById("ov-close").onclick = () => post("close_overlay");
+  ov.querySelectorAll("[data-ov-tab]").forEach((b) => {
+    b.onclick = () => switchView(b.dataset.ovTab);
+  });
+
+  if (currentView === "home") {
+    const hs = document.getElementById("home-search");
+    const hf = document.getElementById("home-search-form");
+    let homeOmniTimer = 0;
+    if (hs) {
+      hs.oninput = (e) => {
+        homeSearchDraft = e.target.value;
+        homeOmniIdx = -1;
+        clearTimeout(homeOmniTimer);
+        const q = homeSearchDraft.trim();
+        homeOmniTimer = setTimeout(() => post("omnibox_query", { source: "home", query: q }), 65);
+      };
+      hs.onkeydown = (e) => {
+        const drop = document.getElementById("home-omni-drop");
+        if (e.key === "ArrowDown" && homeOmniItems.length && drop && !drop.classList.contains("hidden")) {
+          e.preventDefault();
+          homeOmniIdx = (homeOmniIdx + 1) % homeOmniItems.length;
+          drop.querySelectorAll(".omni-item").forEach((el, idx) => el.classList.toggle("selected", idx === homeOmniIdx));
+        } else if (e.key === "ArrowUp" && homeOmniItems.length && drop && !drop.classList.contains("hidden")) {
+          e.preventDefault();
+          homeOmniIdx = (homeOmniIdx - 1 + homeOmniItems.length) % homeOmniItems.length;
+          drop.querySelectorAll(".omni-item").forEach((el, idx) => el.classList.toggle("selected", idx === homeOmniIdx));
+        } else if (e.key === "Enter" && e.altKey && hs.value.trim()) {
+          e.preventDefault();
+          const q = hs.value.trim();
+          homeSearchDraft = "";
+          drop?.classList.add("hidden");
+          post("split_search", { query: q });
+        } else if (e.key === "Enter" && homeOmniIdx >= 0 && homeOmniItems[homeOmniIdx]) {
+          e.preventDefault();
+          const pick = homeOmniItems[homeOmniIdx];
+          homeOmniIdx = -1;
+          homeSearchDraft = "";
+          drop?.classList.add("hidden");
+          if (pick.tab_id) post("activate_tab", { tab_id: pick.tab_id });
+          else post("navigate", { url: pick.url });
+        } else if (e.key === "Escape") {
+          homeOmniIdx = -1;
+          drop?.classList.add("hidden");
+        }
+      };
+      hs.onblur = () => {
+        homeOmniIdx = -1;
+        setTimeout(() => document.getElementById("home-omni-drop")?.classList.add("hidden"), 160);
+      };
+    }
+    const splitSearchBtn = document.getElementById("home-split-search");
+    if (splitSearchBtn && hs) {
+      splitSearchBtn.onclick = () => {
+        const val = hs.value.trim();
+        if (!val) { hs.focus(); return; }
+        homeSearchDraft = "";
+        document.getElementById("home-omni-drop")?.classList.add("hidden");
+        post("split_search", { query: val });
+      };
+    }
+    if (hf && hs) {
+      hf.onsubmit = (e) => {
+        e.preventDefault();
+        const val = hs.value.trim();
+        if (!val) return;
+        homeSearchDraft = "";
+        document.getElementById("home-omni-drop")?.classList.add("hidden");
+        post("navigate", { url: val });
+      };
+    }
+    ov.querySelectorAll("[data-home-bang]").forEach((b) => {
+      b.onclick = () => {
+        const prefix = `${b.dataset.homeBang} `;
+        homeSearchDraft = prefix;
+        if (hs) {
+          hs.value = prefix;
+          hs.focus();
+          hs.setSelectionRange(prefix.length, prefix.length);
+        }
+      };
+    });
+    ov.querySelectorAll("[data-home-tab]").forEach((b) => {
+      b.onclick = () => post("activate_tab", { tab_id: b.dataset.homeTab });
+    });
+    ov.querySelectorAll("[data-open-url]").forEach((b) => {
+      b.onclick = () => post("new_tab", { url: b.dataset.openUrl });
+    });
+    const newTabFn = () => post("new_tab_focus");
+    const ntBtn = document.getElementById("home-new-tab");
+    if (ntBtn) ntBtn.onclick = newTabFn;
+    const dialAdd = document.getElementById("home-dial-add-btn");
+    if (dialAdd) dialAdd.onclick = newTabFn;
+    const bmImport = document.getElementById("home-bm-import");
+    if (bmImport) bmImport.onclick = () => switchView("migrate");
+    const coreChip = document.getElementById("home-core-chip");
+    if (coreChip) coreChip.onclick = () => switchView("settings");
+    const goImport = document.getElementById("home-go-import");
+    if (goImport) goImport.onclick = () => switchView("migrate");
+    const goBackup = document.getElementById("home-go-backup");
+    if (goBackup) goBackup.onclick = () => switchView("settings");
+  } else if (currentView === "tabs") {
+    const tf = document.getElementById("tabs-filter");
+    if (tf) {
+      tf.oninput = (e) => {
+        tabsFilter = e.target.value;
+        const pos = tf.selectionStart;
+        render();
+        const next = document.getElementById("tabs-filter");
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      };
+    }
+    const snapSave = document.getElementById("snap-save-btn");
+    if (snapSave) {
+      snapSave.onclick = () => {
+        const name = document.getElementById("snap-name")?.value.trim() || "";
+        post("save_snapshot", { name });
+      };
+    }
+    ov.querySelectorAll("[data-snap-restore]").forEach((b) => {
+      b.onclick = () => post("restore_snapshot", { id: b.dataset.snapRestore });
+    });
+    ov.querySelectorAll("[data-snap-del]").forEach((b) => {
+      b.onclick = () => post("delete_snapshot", { id: b.dataset.snapDel });
+    });
+    const pkExp = document.getElementById("pack-export-btn");
+    if (pkExp) pkExp.onclick = () => {
+      packFeedback = ""; packError = "";
+      post("export_workspace_pack", { path: document.getElementById("pack-path")?.value.trim() || "" });
+    };
+    const pkImp = document.getElementById("pack-import-btn");
+    if (pkImp) pkImp.onclick = () => {
+      packFeedback = ""; packError = "";
+      post("import_workspace_pack", { path: document.getElementById("pack-path")?.value.trim() || "" });
+    };
+    ov.querySelectorAll("[data-all-tab]").forEach((b) => {
+      b.onclick = () => post("activate_tab", { tab_id: b.dataset.allTab });
+    });
+  } else if (currentView === "downloads") {
+    const clr = document.getElementById("dl-clear");
+    if (clr) clr.onclick = () => post("clear_downloads");
+    ov.querySelectorAll("[data-dl-open]").forEach((b) => {
+      b.onclick = () => post("open_download", { path: b.dataset.dlOpen, reveal: false });
+    });
+    ov.querySelectorAll("[data-dl-reveal]").forEach((b) => {
+      b.onclick = () => post("open_download", { path: b.dataset.dlReveal, reveal: true });
+    });
+  } else if (currentView === "site") {
+    const tab = (state?.tabs || []).find((t) => t.id === state?.active_tab_id);
+    const host = tab ? hostFromUrl(tab.url) : "";
+    const goHome = document.getElementById("site-go-home");
+    if (goHome) goHome.onclick = () => switchView("home");
+    const goSet = document.getElementById("site-open-settings");
+    if (goSet) goSet.onclick = () => switchView("settings");
+    if (tab && host) {
+      const prefs = (state?.site_prefs || []).find((p) => p.host === host) || {
+        host, zoom_pct: 100, dark_page: false, compat_mode: false, cookie_reject: true, zapped_selectors: []
+      };
+      document.getElementById("site-switch-core").onclick = () => post("switch_engine", { tab_id: tab.id, carry_cookies: true });
+      const cmp = document.getElementById("site-compare-cores");
+      if (cmp) cmp.onclick = () => post("compare_cores", { url: tab.url });
+      document.getElementById("site-always-ff").onclick = () => post("save_domain_route", { pattern: host, engine: "firefox" });
+      document.getElementById("site-always-chrome").onclick = () => post("save_domain_route", { pattern: host, engine: "chrome" });
+      document.getElementById("site-shield-toggle").onclick = () => post("toggle_site_shield", { host });
+      document.getElementById("site-cookie-toggle").onclick = () => post("update_site_prefs", { host, cookie_reject: !prefs.cookie_reject });
+      document.getElementById("site-dark-toggle").onclick = () => post("update_site_prefs", { host, dark_page: !prefs.dark_page });
+      document.getElementById("site-zoom-out").onclick = () => post("update_site_prefs", { host, zoom_pct: Math.max(50, (prefs.zoom_pct || 100) - 10) });
+      document.getElementById("site-zoom-in").onclick = () => post("update_site_prefs", { host, zoom_pct: Math.min(200, (prefs.zoom_pct || 100) + 10) });
+      document.getElementById("site-zoom-reset").onclick = () => post("update_site_prefs", { host, zoom_pct: 100 });
+      document.getElementById("site-zap-live").onclick = () => post("start_zap_element");
+      const zc = document.getElementById("site-zap-clear");
+      if (zc) zc.onclick = () => post("update_site_prefs", { host, clear_zaps: true });
+      document.getElementById("site-zap-add").onclick = () => {
+        const sel = document.getElementById("site-zap-sel").value.trim();
+        if (sel) post("update_site_prefs", { host, add_zap: sel });
+      };
+      document.getElementById("site-compat-toggle").onclick = () => post("update_site_prefs", { host, compat_mode: !prefs.compat_mode });
+      ov.querySelectorAll("[data-boost-font]").forEach((b) => {
+        b.onclick = () => post("update_site_prefs", { host, font_override: b.dataset.boostFont });
+      });
+      ov.querySelectorAll("[data-boost-tint]").forEach((b) => {
+        b.onclick = () => post("update_site_prefs", { host, page_tint: b.dataset.boostTint });
+      });
+      const bApply = document.getElementById("site-boost-apply");
+      if (bApply) {
+        bApply.onclick = () => post("update_site_prefs", { host, custom_css: document.getElementById("site-boost-css")?.value || "" });
+      }
+      const bReset = document.getElementById("site-boost-reset");
+      if (bReset) {
+        bReset.onclick = () => post("update_site_prefs", { host, reset_boost: true });
+      }
+      ov.querySelectorAll("[data-ram-policy]").forEach((b) => {
+        b.onclick = () => post("update_site_prefs", { host, ram_policy: b.dataset.ramPolicy });
+      });
+      const clrSite = document.getElementById("site-clear-data");
+      if (clrSite) clrSite.onclick = () => post("clear_site_data", { host });
+      ov.querySelectorAll("[data-perm-kind]").forEach((sel) => {
+        sel.onchange = () => post("set_site_permission", { host, permission: sel.dataset.permKind, setting: sel.value });
+      });
+    }
+  } else if (currentView === "welcome") {
+    document.getElementById("w-launch").onclick = () => post("complete_onboarding");
+    document.getElementById("w-settings-well").onclick = () => switchView("settings");
+    document.getElementById("w-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
+    document.getElementById("w-core-firefox").onclick = () => post("update_settings", { default_engine: "firefox" });
+    document.getElementById("w-open-tab").onclick = () => post("complete_onboarding");
+    document.getElementById("w-migrate").onclick = () => switchView("migrate");
+    document.getElementById("w-mig-well").onclick = () => switchView("migrate");
+    document.getElementById("w-themes-well").onclick = () => switchView("themes");
+    document.getElementById("w-ext-well").onclick = () => switchView("extensions");
+  } else if (currentView === "themes") {
+    ov.querySelectorAll("[data-pick-theme]").forEach((b) => {
+      b.onclick = () => post("set_theme", { theme: b.dataset.pickTheme });
+    });
+    ov.querySelectorAll("[data-del-theme]").forEach((b) => {
+      b.onclick = () => post("delete_custom_theme", { id: b.dataset.delTheme });
+    });
+    document.getElementById("ct-save").onclick = () => {
+      const name = document.getElementById("ct-name").value.trim() || "Custom Theme";
+      const canvas = document.getElementById("ct-canvas").value;
+      const text = document.getElementById("ct-text").value;
+      const dark = isDarkHex(canvas);
+      post("save_custom_theme", {
+        name,
+        canvas,
+        panel: document.getElementById("ct-panel").value,
+        poster: document.getElementById("ct-primary").value,
+        primary: document.getElementById("ct-primary").value,
+        accent: document.getElementById("ct-accent").value,
+        text,
+        secondary: blendHex(text, canvas, dark ? 0.72 : 0.78),
+        is_dark: dark,
+      });
+    };
+  } else if (currentView === "extensions") {
+    const scBtn = document.getElementById("ext-store-chrome-btn");
+    const sfBtn = document.getElementById("ext-store-ff-btn");
+    const runStore = (store, ref) => {
+      if (!ref) return;
+      extError = "";
+      extBusy = true;
+      render();
+      post("install_store_extension", { url_or_id: ref, store });
+    };
+    if (scBtn) scBtn.onclick = () => runStore("chrome", document.getElementById("ext-store-url").value.trim());
+    if (sfBtn) sfBtn.onclick = () => runStore("firefox", document.getElementById("ext-store-url").value.trim());
+    ov.querySelectorAll("[data-curated-store]").forEach((b) => {
+      b.onclick = () => runStore(b.dataset.curatedStore, b.dataset.curatedRef);
+    });
+    document.getElementById("ext-chrome-btn").onclick = () => {
+      const path = document.getElementById("ext-chrome-path").value.trim();
+      if (path) post("install_chrome_extension", { path });
+    };
+    document.getElementById("ext-ff-btn").onclick = () => {
+      const path = document.getElementById("ext-ff-path").value.trim();
+      if (path) post("install_firefox_xpi", { path });
+    };
+    document.getElementById("us-save-btn").onclick = () => {
+      const name = document.getElementById("us-name").value.trim() || "Custom Script";
+      const match_pattern = document.getElementById("us-pat").value.trim() || "*";
+      const css_code = document.getElementById("us-css").value;
+      const js_code = document.getElementById("us-js").value;
+      post("save_user_script", { name, match_pattern, css_code, js_code, enabled: true });
+    };
+    ov.querySelectorAll("[data-ext-toggle]").forEach((b) => {
+      b.onclick = () => post("toggle_extension", { id: b.dataset.extToggle, enabled: b.dataset.extNext === "1" });
+    });
+    ov.querySelectorAll("[data-ext-del]").forEach((b) => {
+      b.onclick = () => post("remove_extension", { id: b.dataset.extDel });
+    });
+    ov.querySelectorAll("[data-us-toggle]").forEach((b) => {
+      b.onclick = () => post("toggle_user_script", { id: b.dataset.usToggle, enabled: b.dataset.usNext === "1" });
+    });
+    ov.querySelectorAll("[data-us-del]").forEach((b) => {
+      b.onclick = () => post("delete_user_script", { id: b.dataset.usDel });
+    });
+  } else if (currentView === "migrate") {
+    document.getElementById("mig-scan").onclick = () => { migBusy = true; render(); post("migration_detect"); };
+    const undo = document.getElementById("mig-undo");
+    if (undo) undo.onclick = () => post("migration_undo");
+    ov.querySelectorAll("[data-prof]").forEach((el) => {
+      el.onclick = () => {
+        selectedProfile = detectedProfiles.find((p) => p.profile_path === el.dataset.prof);
+        migrationResult = null;
+        post("migration_preview", { profile_path: el.dataset.prof });
+        render();
+      };
+    });
+    document.getElementById("mig-preview-custom").onclick = () => {
+      const path = document.getElementById("mig-custom-path").value.trim();
+      if (path) post("migration_preview", { profile_path: path });
+    };
+    const runBtn = document.getElementById("mig-run");
+    if (runBtn && previewData) {
+      runBtn.onclick = () => {
+        post("migration_run", {
+          profile_path: previewData.profile_path,
+          browser_name: previewData.browser_name,
+          engine_family: selectedProfile?.engine_family || "chromium",
+          user_data_root: selectedProfile?.user_data_root || undefined,
+          import_spaces_and_bookmarks: document.getElementById("opt-bm").checked,
+          import_history: document.getElementById("opt-hist").checked,
+          import_open_tabs: document.getElementById("opt-tabs").checked,
+          import_cookies: document.getElementById("opt-cookies").checked,
+          import_passwords: document.getElementById("opt-pw").checked,
+          import_autofill: true,
+          import_search_engines: document.getElementById("opt-search").checked,
+          import_extensions: document.getElementById("opt-ext").checked,
+          import_permissions: document.getElementById("opt-perm").checked,
+          copy_firefox_profile_data: true,
+        });
+      };
+    }
+    document.getElementById("mig-file-btn").onclick = () => {
+      const fpath = document.getElementById("mig-file-path").value.trim();
+      const kind = document.getElementById("mig-file-kind").value;
+      if (fpath) post("migration_import_file", { file_path: fpath, kind });
+    };
+  } else if (currentView === "ram") {
+    ov.querySelectorAll("[data-preset]").forEach((b) => {
+      b.onclick = () => post("update_settings", { preset: b.dataset.preset });
+    });
+    document.getElementById("ram-trim-all").onclick = () => post("trim_ram");
+    const sleepStale = document.getElementById("ram-sleep-stale");
+    if (sleepStale) sleepStale.onclick = () => post("sleep_stale_tabs", { idle_minutes: 10 });
+    document.getElementById("ram-unload-ff").onclick = () => post("unload_firefox");
+    ov.querySelectorAll("[data-ram-sleep]").forEach((b) => { b.onclick = () => post("sleep_tab", { tab_id: b.dataset.ramSleep }); });
+    ov.querySelectorAll("[data-ram-wake]").forEach((b) => { b.onclick = () => post("activate_tab", { tab_id: b.dataset.ramWake }); });
+    ov.querySelectorAll("[data-ram-switch]").forEach((b) => { b.onclick = () => post("switch_engine", { tab_id: b.dataset.ramSwitch }); });
+  } else if (currentView === "vault") {
+    document.getElementById("v-save").onclick = () => {
+      const origin_url = document.getElementById("v-origin").value.trim();
+      const username = document.getElementById("v-user").value.trim();
+      const password = document.getElementById("v-pass").value;
+      if (origin_url && username && password) {
+        post("save_vault_login", { origin_url, username, password });
+      }
+    };
+    ov.querySelectorAll("[data-vault-copy]").forEach((b) => {
+      b.onclick = () => post("copy_vault_password", { id: b.dataset.vaultCopy });
+    });
+    ov.querySelectorAll("[data-vault-del]").forEach((b) => {
+      b.onclick = () => post("delete_vault_login", { id: b.dataset.vaultDel });
+    });
+  } else if (currentView === "history") {
+    const hs = document.getElementById("hist-search");
+    if (hs) {
+      hs.oninput = (e) => {
+        histFilter = e.target.value;
+        clearTimeout(histSearchTimer);
+        histSearchTimer = setTimeout(() => {
+          post("get_history", { query: histFilter });
+          post("get_bookmarks", { query: histFilter });
+        }, 160);
+      };
+    }
+    const clr = document.getElementById("hist-clear-arch");
+    if (clr) clr.onclick = () => post("clear_archived");
+    ov.querySelectorAll("[data-arch-restore]").forEach((b) => { b.onclick = () => post("restore_archived", { id: b.dataset.archRestore }); });
+    ov.querySelectorAll("[data-bm-del]").forEach((b) => { b.onclick = () => post("delete_bookmark", { id: b.dataset.bmDel }); });
+    ov.querySelectorAll("[data-open-url]").forEach((b) => { b.onclick = () => post("new_tab", { url: b.dataset.openUrl }); });
+  } else if (currentView === "settings") {
+    document.getElementById("set-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
+    document.getElementById("set-core-firefox").onclick = () => post("update_settings", { default_engine: "firefox" });
+    document.getElementById("set-switch-active-core").onclick = () => post("switch_engine", { carry_cookies: true });
+    document.getElementById("set-url-loc").onchange = (e) => post("update_settings", { url_bar_location: e.target.value });
+    const openVault = document.getElementById("set-open-vault");
+    if (openVault) openVault.onclick = () => switchView("vault");
+    const openImp = document.getElementById("set-open-import");
+    if (openImp) openImp.onclick = () => switchView("migrate");
+    document.getElementById("set-archive").onchange = (e) => post("update_settings", { auto_archive_hours: Number(e.target.value) });
+    document.getElementById("set-dock-mode").onchange = (e) => post("update_settings", { dock_mode: e.target.value });
+    document.getElementById("set-adblock").onclick = () => post("toggle_adblock");
+    document.getElementById("set-update-filters").onclick = () => post("update_filter_lists");
+    document.getElementById("set-cookie-reject").onclick = () => post("update_settings", { cookie_reject_enabled: state?.settings?.cookie_reject_enabled === false });
+    document.getElementById("set-audio").onclick = () => post("update_settings", { protect_audio_tabs: !state?.settings?.protect_audio_tabs });
+    const ahTog = document.getElementById("set-auto-heal");
+    if (ahTog) ahTog.onclick = () => post("update_settings", { auto_heal_enabled: state?.settings?.auto_heal_enabled === false });
+    const fdSave = document.getElementById("set-focus-domains-save");
+    if (fdSave) fdSave.onclick = () => {
+      post("update_settings", { focus_blocked_domains: document.getElementById("set-focus-domains")?.value || "" });
+    };
+    const fdEnter = document.getElementById("set-focus-enter");
+    if (fdEnter) fdEnter.onclick = () => post("toggle_focus_mode", { active: true });
+    document.getElementById("tc-add").onclick = () => {
+      const pattern = document.getElementById("tc-pattern").value.trim();
+      if (!pattern) return;
+      post("save_domain_route", {
+        pattern,
+        engine: document.getElementById("tc-engine").value,
+        space_id: document.getElementById("tc-space").value || undefined,
+      });
+    };
+    ov.querySelectorAll("[data-tc-del]").forEach((b) => {
+      b.onclick = () => post("delete_domain_route", { id: b.dataset.tcDel });
+    });
+    document.getElementById("set-mcp-toggle").onclick = () => post("toggle_mcp", { enabled: !state?.mcp_running });
+    document.getElementById("set-mcp-copy").onclick = () => post("copy_active_url", { url: `http://127.0.0.1:${state?.settings?.mcp_port || 3847}/mcp` });
+    const seAdd = document.getElementById("se-add");
+    if (seAdd) seAdd.onclick = () => {
+      const name = document.getElementById("se-name").value.trim();
+      const keyword = document.getElementById("se-kw").value.trim();
+      const url_template = document.getElementById("se-tpl").value.trim();
+      if (name && keyword && url_template) {
+        post("save_search_engine", { name, keyword, url_template });
+      }
+    };
+    ov.querySelectorAll("[data-se-default]").forEach((b) => {
+      b.onclick = () => post("set_default_search_engine", { id: b.dataset.seDefault });
+    });
+    ov.querySelectorAll("[data-se-del]").forEach((b) => {
+      b.onclick = () => post("delete_search_engine", { id: b.dataset.seDel });
+    });
+    const clrBtn = document.getElementById("clr-data-btn");
+    if (clrBtn) clrBtn.onclick = () => {
+      post("clear_browsing_data", {
+        history: document.getElementById("clr-history").checked,
+        archived: document.getElementById("clr-archived").checked,
+        site_prefs: document.getElementById("clr-prefs").checked,
+        cookies: document.getElementById("clr-cookies").checked,
+      });
+    };
+    const openW = document.getElementById("set-open-welcome");
+    if (openW) openW.onclick = () => switchView("welcome");
+    const resetW = document.getElementById("set-reset-welcome");
+    if (resetW) resetW.onclick = () => post("reset_onboarding");
+    const defBr = document.getElementById("set-default-browser");
+    if (defBr) defBr.onclick = () => post("register_default_browser", { open_settings: true });
+    const vbExp = document.getElementById("vb-export-btn");
+    if (vbExp) vbExp.onclick = () => {
+      bundleFeedback = ""; bundleError = "";
+      post("export_profile_bundle", {
+        path: document.getElementById("vb-path").value.trim(),
+        passphrase: document.getElementById("vb-pass").value,
+        include_vault: document.getElementById("vb-include-vault").checked,
+      });
+    };
+    const vbImp = document.getElementById("vb-import-btn");
+    if (vbImp) vbImp.onclick = () => {
+      bundleFeedback = ""; bundleError = "";
+      post("import_profile_bundle", {
+        path: document.getElementById("vb-path").value.trim(),
+        passphrase: document.getElementById("vb-pass").value,
+      });
+    };
+    const distTog = document.getElementById("set-distiller-enabled");
+    if (distTog) distTog.onclick = () => post("update_settings", { distiller_enabled: !state?.settings?.distiller_enabled });
+    const distSave = document.getElementById("set-distiller-save");
+    if (distSave) distSave.onclick = () => {
+      const payload = {
+        distiller_provider: document.getElementById("set-distiller-provider").value,
+        distiller_endpoint: document.getElementById("set-distiller-endpoint").value.trim(),
+        distiller_model: document.getElementById("set-distiller-model").value.trim(),
+      };
+      const k = document.getElementById("set-distiller-key").value;
+      if (k.trim()) payload.distiller_api_key = k;
+      post("update_settings", payload);
+    };
+    const distClr = document.getElementById("set-distiller-clear-key");
+    if (distClr) distClr.onclick = () => post("save_distiller_key", { api_key: "" });
+    const scSave = document.getElementById("sc-save-btn");
+    if (scSave) scSave.onclick = () => {
+      const shortcuts = {};
+      ov.querySelectorAll("[data-sc-action]").forEach((inp) => {
+        shortcuts[inp.dataset.scAction] = inp.value.trim();
+      });
+      post("update_settings", { shortcuts });
+    };
+    const scReset = document.getElementById("sc-reset-btn");
+    if (scReset) scReset.onclick = () => post("update_settings", { reset_shortcuts: true });
+  } else if (currentView === "parity") {
+    const rr = document.getElementById("parity-rerun");
+    if (rr) rr.onclick = () => post("run_parity_check");
+    const sn = document.getElementById("parity-save-note");
+    if (sn) sn.onclick = () => post("save_parity_to_note");
+  }
+  const bodyEl = ov.querySelector(".ov-body");
+  if (bodyEl) {
+    if (currentView === lastRenderedView && prevScroll > 0) bodyEl.scrollTop = prevScroll;
+    else bodyEl.scrollTop = 0;
+  }
+  lastRenderedView = currentView;
+}
+
+function switchView(v) {
+  currentView = v;
+  feedbackMsg = "";
+  if (v === "home") { post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
+  if (v === "migrate") post("migration_detect");
+  if (v === "vault") post("get_vault");
+  if (v === "extensions") { post("get_extensions"); post("get_user_scripts"); }
+  if (v === "history") { post("get_archived"); post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
+  render();
+  if (v === "home") {
+    setTimeout(() => document.getElementById("home-search")?.focus(), 0);
+  }
+}
+
+on("view", (d) => {
+  initializedView = true;
+  if (d.snapshot) state = d.snapshot;
+  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"));
+});
+on("state", (snap) => {
+  state = snap;
+  if (!initializedView) {
+    initializedView = true;
+    currentView = snap.active_overlay || (snap.onboarding_completed ? "home" : "welcome");
+    if (currentView === "home") {
+      post("get_history", { query: "" });
+      post("get_bookmarks", { query: "" });
+    }
+  }
+  const active = document.activeElement;
+  if (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
+    applyTheme(state.settings, state.active_custom_theme);
+    return;
+  }
+  render();
+});
+on("migration_profiles", (d) => { migBusy = false; detectedProfiles = d.profiles || []; render(); });
+on("migration_preview", (d) => { migBusy = false; previewData = d.preview; render(); });
+on("migration_done", (d) => { migBusy = false; migrationResult = d.result; render(); });
+on("vault_data", (d) => { vaultItems = d.items || []; render(); });
+on("ext_error", (d) => { extBusy = false; extError = d?.message || "Extension install failed."; render(); });
+on("history_data", (d) => {
+  historyItems = d.items || [];
+  if (currentView === "home" && document.activeElement?.id === "home-search") {
+    const el = document.getElementById("home-recent-list");
+    if (el) {
+      el.innerHTML = renderHomeRecentHtml();
+      el.querySelectorAll("[data-home-tab]").forEach((b) => { b.onclick = () => post("activate_tab", { tab_id: b.dataset.homeTab }); });
+      el.querySelectorAll("[data-open-url]").forEach((b) => { b.onclick = () => post("new_tab", { url: b.dataset.openUrl }); });
+    }
+    return;
+  }
+  render();
+});
+on("bookmarks_data", (d) => {
+  bookmarkItems = d.items || [];
+  if (currentView === "home" && document.activeElement?.id === "home-search") {
+    const el = document.getElementById("home-bm-list");
+    if (el) {
+      el.innerHTML = renderHomeBookmarksHtml();
+      el.querySelectorAll("[data-open-url]").forEach((b) => { b.onclick = () => post("new_tab", { url: b.dataset.openUrl }); });
+    }
+    return;
+  }
+  render();
+});
+on("archived_data", (d) => { archivedItems = d.items || []; render(); });
+on("extensions_data", (d) => { extBusy = false; extItems = d.items || []; render(); });
+on("user_scripts_data", (d) => { userScripts = d.items || []; render(); });
+on("bundle_result", (d) => {
+  if (d?.ok) { bundleFeedback = d.message || "Backup operation complete."; bundleError = ""; }
+  else { bundleError = d?.error || "Backup operation failed."; bundleFeedback = ""; }
+  render();
+});
+on("pack_result", (d) => {
+  if (d?.ok) { packFeedback = d.message || "Workspace pack operation complete."; packError = ""; }
+  else { packError = d?.error || "Workspace pack operation failed."; packFeedback = ""; }
+  render();
+});
+on("omnibox_results", (d) => {
+  const drop = document.getElementById("home-omni-drop");
+  if (!drop) return;
+  const items = d?.results || [];
+  homeOmniItems = items;
+  homeOmniIdx = -1;
+  if (!items.length) { drop.classList.add("hidden"); drop.innerHTML = ""; return; }
+  drop.innerHTML = items.map((r) => `
+    <button class="omni-item" type="button" data-omni-url="${esc(r.url)}" data-omni-tab="${esc(r.tab_id || "")}">
+      <div class="omni-item-body">
+        <div class="omni-item-title">${esc(r.title)}</div>
+        <div class="omni-item-sub">${esc(r.subtitle)}</div>
+      </div>
+      <span class="pill-tag">${esc(r.kind)}</span>
+    </button>`).join("");
+  drop.classList.remove("hidden");
+  drop.querySelectorAll(".omni-item").forEach((b) => {
+    b.onmousedown = (e) => {
+      e.preventDefault();
+      homeOmniIdx = -1;
+      drop.classList.add("hidden");
+      if (b.dataset.omniTab) post("activate_tab", { tab_id: b.dataset.omniTab });
+      else post("navigate", { url: b.dataset.omniUrl });
+    };
+  });
+});
+on("toast", (d) => { feedbackMsg = d?.message || ""; render(); });
+
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const active = document.activeElement;
+  if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
+    active.blur();
+  } else {
+    post("close_overlay");
+  }
+});
+
+post("init");

@@ -1,0 +1,267 @@
+/* Vela Browser centralized theme tokens. Zero raw hex outside this file. */
+
+:root {
+  --font-display: "Segoe UI Variable Display", "Bahnschrift", "SF Pro Compressed", "Arial Narrow", system-ui, sans-serif;
+  --font-condensed: "SF Pro Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-ui: "SF Pro", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Code", "SF Mono", ui-monospace, monospace;
+
+  --radius-poster-bottom: 38px;
+  --radius-hero-card: 26px;
+  --radius-card: 22px;
+  --radius-md: 12px;
+  --radius-sm: 6px;
+  --radius-pill: 999px;
+  --hig-hit-min: 44px;
+  --hig-safe-top: env(safe-area-inset-top, 0px);
+  --hig-safe-right: env(safe-area-inset-right, 0px);
+  --hig-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --hig-safe-left: env(safe-area-inset-left, 0px);
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-mid: 210ms;
+
+  --folder-slate: #7e8da6;
+  --folder-lavender: #a992f5;
+  --folder-butter: #e7bf5c;
+  --folder-sage: #67b99a;
+  --folder-terracotta: #e38667;
+  --folder-indigo: #6e8ef5;
+  --folder-teal: #4ab2c9;
+  --folder-rose: #e382a3;
+}
+
+/* Primary Main Theme: Dust Slant */
+:root,
+[data-theme="dust-slant"] {
+  color-scheme: dark;
+  --surface-base: #0a0a0a;
+  --surface-sidebar: #0a0a0a;
+  --surface-elevated: #171614;
+  --surface-card: #171614;
+  --surface-recessed: #1f1e1c;
+  --surface-hover: #252422;
+  --surface-active: #2e2c29;
+  --surface-overlay: rgba(10, 10, 10, 0.80);
+
+  --poster-bg: #cc3700;
+  --poster-streak: rgba(255, 106, 31, 0.36);
+  --poster-burn: rgba(112, 24, 0, 0.62);
+  --poster-silhouette: #ff2e93;
+  --poster-ink: #0a0a0a;
+  --poster-well: rgba(10, 10, 10, 0.45);
+  --poster-pill-bg: rgba(10, 10, 10, 0.72);
+  --poster-bone: #f6f1e7;
+
+  --border-subtle: rgba(246, 241, 231, 0.12);
+  --border-strong: rgba(246, 241, 231, 0.22);
+  --card-border: transparent;
+  --highlight-inner: none;
+  --shadow-card: none;
+  --shadow-elevated: none;
+  --track-bg: #2b2a28;
+  --track-empty: rgba(246, 241, 231, 0.14);
+
+  --text-primary: #f6f1e7;
+  --text-secondary: rgba(246, 241, 231, 0.72);
+  --text-muted: #9e9b94;
+  --text-tertiary: #5e5c58;
+
+  --action-primary: #ff4b0a;
+  --action-primary-hover: #ff6a1f;
+  --action-primary-active: #d93c00;
+  --action-primary-text: #0a0a0a;
+  --action-bone: #f6f1e7;
+  --action-bone-text: #0a0a0a;
+  --action-soft: rgba(255, 75, 10, 0.18);
+
+  --accent-peak: #ff2e93;
+  --accent-warm: #ff4b0a;
+  --accent-warm-soft: rgba(255, 75, 10, 0.16);
+
+  --engine-chrome: #ff8250;
+  --engine-chrome-bg: rgba(255, 75, 10, 0.18);
+  --engine-firefox: #ff7ab8;
+  --engine-firefox-bg: rgba(255, 46, 147, 0.18);
+
+  --status-success: #46c28e;
+  --status-success-bg: rgba(70, 194, 142, 0.14);
+  --status-warning: #eab64d;
+  --status-warning-bg: rgba(234, 182, 77, 0.14);
+  --status-error: #ef6f68;
+  --status-error-bg: rgba(239, 111, 104, 0.16);
+
+  --https-ok: #f6f1e7;
+  --slant-chip-idle: #262421;
+  --toggle-track: #2b2a28;
+  --toggle-thumb: #f6f1e7;
+  --container-badge-bg: rgba(246, 241, 231, 0.08);
+  --hero-space-bg: #f6f1e7;
+  --hero-space-text: #0a0a0a;
+
+  --focus-ring: #f6f1e7;
+  --space-tint: rgba(255, 75, 10, 0.08);
+  --tint-slate: rgba(126, 141, 166, 0.10);
+  --tint-lavender: rgba(169, 146, 245, 0.10);
+  --tint-butter: rgba(231, 191, 92, 0.10);
+  --tint-sage: rgba(103, 185, 154, 0.10);
+  --tint-terracotta: rgba(255, 75, 10, 0.12);
+  --tint-indigo: rgba(110, 142, 245, 0.10);
+  --tint-teal: rgba(74, 178, 201, 0.10);
+  --tint-rose: rgba(255, 46, 147, 0.12);
+
+  --swatch-ds-canvas: #0a0a0a;
+  --swatch-ds-panel: #171614;
+  --swatch-ds-poster: #ff4b0a;
+  --swatch-ds-accent: #ff2e93;
+  --swatch-ns-canvas: #10131c;
+  --swatch-ns-panel: #1a1f2e;
+  --swatch-ns-primary: #728ef8;
+  --swatch-ns-accent: #eab64d;
+  --swatch-wp-canvas: #f7f4ee;
+  --swatch-wp-panel: #fffdf9;
+  --swatch-wp-primary: #2d4ad4;
+  --swatch-wp-accent: #c58b18;
+}
+
+/* Switchable Theme: Night Sky (Dark Cardstock) */
+[data-theme="night-sky"] {
+  color-scheme: dark;
+  --surface-base: #10131c;
+  --surface-sidebar: #141824;
+  --surface-elevated: #1a1f2e;
+  --surface-card: #1d2334;
+  --surface-recessed: #20273b;
+  --surface-hover: #262f46;
+  --surface-active: #2e3854;
+  --surface-overlay: rgba(8, 10, 16, 0.76);
+
+  --poster-bg: #1d2334;
+  --poster-streak: rgba(114, 142, 248, 0.18);
+  --poster-burn: rgba(8, 10, 16, 0.50);
+  --poster-silhouette: #728ef8;
+  --poster-ink: #10131c;
+  --poster-well: rgba(16, 19, 28, 0.52);
+  --poster-pill-bg: rgba(10, 12, 20, 0.72);
+  --poster-bone: #f1f3f8;
+
+  --border-subtle: rgba(232, 236, 245, 0.08);
+  --border-strong: rgba(232, 236, 245, 0.16);
+  --card-border: rgba(232, 236, 245, 0.08);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-card: 0 2px 10px -2px rgba(4, 6, 12, 0.36);
+  --shadow-elevated: 0 20px 48px -12px rgba(4, 6, 12, 0.70);
+  --track-bg: #232a3d;
+  --track-empty: rgba(232, 236, 245, 0.12);
+
+  --text-primary: #f1f3f8;
+  --text-secondary: #adb6c8;
+  --text-muted: #939eb6;
+  --text-tertiary: #667085;
+
+  --action-primary: #728ef8;
+  --action-primary-hover: #8aa2fa;
+  --action-primary-active: #5a78f2;
+  --action-primary-text: #0d1018;
+  --action-bone: #728ef8;
+  --action-bone-text: #0d1018;
+  --action-soft: rgba(114, 142, 248, 0.16);
+
+  --accent-peak: #eab64d;
+  --accent-warm: #eab64d;
+  --accent-warm-soft: rgba(234, 182, 77, 0.15);
+
+  --engine-chrome: #93a9ff;
+  --engine-chrome-bg: rgba(114, 142, 248, 0.16);
+  --engine-firefox: #f5a35e;
+  --engine-firefox-bg: rgba(236, 146, 74, 0.14);
+
+  --status-success: #46c28e;
+  --status-success-bg: rgba(70, 194, 142, 0.14);
+  --status-warning: #eab64d;
+  --status-warning-bg: rgba(234, 182, 77, 0.14);
+  --status-error: #ef6f68;
+  --status-error-bg: rgba(239, 111, 104, 0.14);
+
+  --https-ok: #adb6c8;
+  --slant-chip-idle: #232a3d;
+  --toggle-track: #252c40;
+  --toggle-thumb: #f1f3f8;
+  --container-badge-bg: rgba(232, 236, 245, 0.08);
+  --hero-space-bg: #252e45;
+  --hero-space-text: #f1f3f8;
+
+  --focus-ring: #9bb1fb;
+  --space-tint: rgba(114, 142, 248, 0.08);
+}
+
+/* Switchable Theme: Warm Paper (Daylight Cardstock) */
+[data-theme="warm-paper"] {
+  color-scheme: light;
+  --surface-base: #f7f4ee;
+  --surface-sidebar: #efeae0;
+  --surface-elevated: #fffdf9;
+  --surface-card: #fffdf9;
+  --surface-recessed: #e6dfd3;
+  --surface-hover: #e2dacd;
+  --surface-active: #d7cebe;
+  --surface-overlay: rgba(26, 32, 44, 0.36);
+
+  --poster-bg: #263142;
+  --poster-streak: rgba(214, 158, 46, 0.24);
+  --poster-burn: rgba(15, 23, 42, 0.45);
+  --poster-silhouette: #d69e2e;
+  --poster-ink: #1a202c;
+  --poster-well: rgba(26, 32, 44, 0.45);
+  --poster-pill-bg: rgba(18, 24, 38, 0.74);
+  --poster-bone: #fffdf9;
+
+  --border-subtle: rgba(26, 32, 44, 0.10);
+  --border-strong: rgba(26, 32, 44, 0.18);
+  --card-border: rgba(26, 32, 44, 0.10);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-card: 0 2px 8px -2px rgba(26, 32, 44, 0.08);
+  --shadow-elevated: 0 18px 42px -12px rgba(26, 32, 44, 0.18);
+  --track-bg: #d9d1c3;
+  --track-empty: rgba(26, 32, 44, 0.12);
+
+  --text-primary: #1a202c;
+  --text-secondary: #3f4a5c;
+  --text-muted: #4b5563;
+  --text-tertiary: #64748b;
+
+  --action-primary: #2d4ad4;
+  --action-primary-hover: #243cb3;
+  --action-primary-active: #1c3094;
+  --action-primary-text: #ffffff;
+  --action-bone: #1a202c;
+  --action-bone-text: #fffdf9;
+  --action-soft: rgba(45, 74, 212, 0.10);
+
+  --accent-peak: #c58b18;
+  --accent-warm: #c58b18;
+  --accent-warm-soft: rgba(214, 158, 46, 0.15);
+
+  --engine-chrome: #2d4ad4;
+  --engine-chrome-bg: rgba(45, 74, 212, 0.11);
+  --engine-firefox: #944308;
+  --engine-firefox-bg: rgba(184, 88, 14, 0.11);
+
+  --status-success: #167a50;
+  --status-success-bg: rgba(22, 122, 80, 0.10);
+  --status-warning: #9a6200;
+  --status-warning-bg: rgba(154, 98, 0, 0.12);
+  --status-error: #a82621;
+  --status-error-bg: rgba(168, 38, 33, 0.10);
+
+  --https-ok: #167a50;
+  --slant-chip-idle: #e6dfd3;
+  --toggle-track: #cfc7b8;
+  --toggle-thumb: #ffffff;
+  --container-badge-bg: rgba(26, 32, 44, 0.07);
+  --hero-space-bg: #1a202c;
+  --hero-space-text: #fffdf9;
+
+  --focus-ring: #2d4ad4;
+  --space-tint: rgba(45, 74, 212, 0.06);
+}
