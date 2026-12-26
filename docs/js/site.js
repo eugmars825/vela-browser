@@ -17,7 +17,7 @@ const RAM_STATES = {
     chrome: 184.2,
     ff: 0.0,
     desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.",
-    meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5",
+    meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5 | Live E2E startup: 193.15 MB (Win32 frameless, 0 leaks)",
   },
   "five-tabs": {
     total: "346.9",
@@ -35,81 +35,81 @@ const RAM_STATES = {
     desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 69.5 MB.",
     meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 69.5 MB",
   },
-  "e2e-standby": {
-    total: "193.15",
-    host: 6.96,
-    chrome: 186.19,
-    ff: 0.0,
-    desc: "Live desktop E2E startup inside frameless Win32 shell (caption=1px, visible_toplevel_leaks=0, supports_native_glass=true).",
-    meta: "Source: tests/verify_live_browser.py | Standby Firefox: 0.0 MB",
-  },
 };
 
-const SHOTS = [
-  {
-    src: "./assets/02_home_split_zoom.png",
-    w: 1280,
-    h: 820,
-    title: "Home with Split View, Link-to-Right & Focus Curtain",
-    desc: "Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, Focus icon, and pinned RAM HUD.",
-    alt: "Vela Browser Home view showing active Split View, Link-to-Right toggle, Focus Curtain icon, Zoom pill, and live RAM HUD",
-  },
-  {
-    src: "./assets/05_site_boost_studio.png",
-    w: 1024,
-    h: 960,
-    title: "Site Boost Studio & Privacy / RAM X-Ray (Site Receipt)",
-    desc: "Font Override, Page Tint, Custom CSS, blocked tracker pills, Memory Policy chips, and 1-click Clear Site Data.",
-    alt: "Vela Browser Site Controls showing Site Boost Studio, blocked tracker receipt pills, Memory Policy chips, and Clear Site Data button",
-  },
-  {
-    src: "./assets/06_workspace_snapshots.png",
-    w: 1024,
-    h: 820,
-    title: "All Tabs, Workspace Snapshots & .vela-pack",
-    desc: "Save and restore Space tab sets at 0 MB standby or share zero-secret .vela-pack workspace bundles.",
-    alt: "Vela Browser All Tabs view showing Workspace Snapshots, Shareable Workspace Pack card, and 0 MB standby badges",
-  },
-  {
-    src: "./assets/07_sidebar_220_notes.png",
-    w: 1280,
-    h: 820,
-    title: "220px Sidebar URL Mode & Encrypted Notes",
-    desc: "Scheme-stripped URL input, 6-column nav strip, Space container badge, and AES-256-GCM side-by-side Notes.",
-    alt: "Vela Browser 220px sidebar URL mode paired with side-by-side Encrypted Notes checklist",
-  },
-  {
-    src: "./assets/09_dual_core_parity.png",
-    w: 1280,
-    h: 820,
-    title: "Dual-Core Parity Inspector",
-    desc: "Side-by-side Chrome Core vs Firefox Core metrics: viewport, scroll height, DOM nodes, broken images, and errors.",
-    alt: "Vela Browser Dual-Core Parity inspector comparing Chrome Core and Firefox Core rendering metrics",
-  },
-  {
-    src: "./assets/03_warm_paper_home.png",
-    w: 1280,
-    h: 820,
-    title: "Warm Paper Daylight Theme",
-    desc: "Tokenized daylight cardstock palette with cobalt primary accent and WCAG AA contrast across all views.",
-    alt: "Vela Browser Home view styled in the Warm Paper daylight theme",
-  },
-  {
-    src: "./assets/04_night_sky_home.png",
-    w: 1280,
-    h: 820,
-    title: "Night Sky Dark Cardstock Theme",
-    desc: "Deep slate cardstock cards with periwinkle primary accent and restrained contrast for long sessions.",
-    alt: "Vela Browser Home view styled in the Night Sky dark theme",
-  },
-  {
-    src: "./assets/11_live_dual_core_split.png",
-    w: 1280,
-    h: 820,
-    title: "Live Compiled Dual-Core Split Reference",
-    desc: "WebView2 Chrome Core and chromeless Mozilla Firefox running side-by-side inside Vela on Windows 11.",
-    alt: "Live compiled Vela Browser running Chrome Core and Firefox Core side-by-side",
-  },
+const SHOT_GROUPS = [
+  [
+    {
+      src: "./assets/02_home_split_zoom.png",
+      w: 1280,
+      h: 820,
+      title: "Dust Slant Home & Split View",
+      desc: "Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, Focus icon, and pinned RAM HUD.",
+      alt: "Vela Browser Home view showing active Split View, Link-to-Right toggle, Focus Curtain icon, Zoom pill, and live RAM HUD",
+    },
+    {
+      src: "./assets/11_live_dual_core_split.png",
+      w: 1280,
+      h: 820,
+      title: "Live Compiled Dual-Core Split",
+      desc: "WebView2 Chrome Core and chromeless Mozilla Firefox running side-by-side inside Vela on Windows 11.",
+      alt: "Live compiled Vela Browser running Chrome Core and Firefox Core side-by-side",
+    },
+  ],
+  [
+    {
+      src: "./assets/05_site_boost_studio.png",
+      w: 1024,
+      h: 960,
+      title: "Site Boost Studio & Site Receipt",
+      desc: "Font Override, Page Tint, Custom CSS, blocked tracker pills, Memory Policy chips, and 1-click Clear Site Data.",
+      alt: "Vela Browser Site Controls showing Site Boost Studio, blocked tracker receipt pills, Memory Policy chips, and Clear Site Data button",
+    },
+    {
+      src: "./assets/06_workspace_snapshots.png",
+      w: 1024,
+      h: 820,
+      title: "All Tabs, Snapshots & .vela-pack",
+      desc: "Save and restore Space tab sets at 0 MB standby or share zero-secret .vela-pack workspace bundles.",
+      alt: "Vela Browser All Tabs view showing Workspace Snapshots, Shareable Workspace Pack card, and 0 MB standby badges",
+    },
+  ],
+  [
+    {
+      src: "./assets/07_sidebar_220_notes.png",
+      w: 1280,
+      h: 820,
+      title: "220px Sidebar & Encrypted Notes",
+      desc: "Scheme-stripped URL input, 6-column nav strip, Space container badge, and AES-256-GCM side-by-side Notes.",
+      alt: "Vela Browser 220px sidebar URL mode paired with side-by-side Encrypted Notes checklist",
+    },
+    {
+      src: "./assets/09_dual_core_parity.png",
+      w: 1280,
+      h: 820,
+      title: "Dual-Core Parity Inspector",
+      desc: "Side-by-side Chrome Core vs Firefox Core metrics: viewport, scroll height, DOM nodes, broken images, and errors.",
+      alt: "Vela Browser Dual-Core Parity inspector comparing Chrome Core and Firefox Core rendering metrics",
+    },
+  ],
+  [
+    {
+      src: "./assets/03_warm_paper_home.png",
+      w: 1280,
+      h: 820,
+      title: "Warm Paper Daylight Theme",
+      desc: "Tokenized daylight cardstock palette with cobalt primary accent and WCAG AA contrast across all views.",
+      alt: "Vela Browser Home view styled in the Warm Paper daylight theme",
+    },
+    {
+      src: "./assets/04_night_sky_home.png",
+      w: 1280,
+      h: 820,
+      title: "Night Sky Dark Theme",
+      desc: "Deep slate cardstock cards with periwinkle primary accent and restrained contrast for long sessions.",
+      alt: "Vela Browser Home view styled in the Night Sky dark theme",
+    },
+  ],
 ];
 
 const INSTALL_COMMANDS = {
@@ -330,6 +330,10 @@ function initGallery() {
   const title = document.getElementById("wb-title");
   const desc = document.getElementById("wb-desc");
   const openBtn = document.getElementById("lightbox-open-btn");
+  const img2 = document.getElementById("wb-img-2");
+  const title2 = document.getElementById("wb-title-2");
+  const desc2 = document.getElementById("wb-desc-2");
+  const openBtn2 = document.getElementById("lightbox-open-btn-2");
   const modal = document.getElementById("lightbox-modal");
   const closeBtn = document.getElementById("lightbox-close-btn");
   const lbImg = document.getElementById("lightbox-img");
@@ -337,26 +341,38 @@ function initGallery() {
   if (!tabs.length || !img) return;
 
   let currentIdx = 0;
+  let lastTriggerBtn = openBtn;
   let modalGen = 0;
 
+  const applyCard = (shot, imgEl, titleEl, descEl, animCls, interactive) => {
+    if (!shot || !imgEl) return;
+    imgEl.src = shot.src;
+    imgEl.width = shot.w;
+    imgEl.height = shot.h;
+    imgEl.alt = shot.alt;
+    if (titleEl) titleEl.textContent = shot.title;
+    if (descEl) descEl.textContent = shot.desc;
+    if (interactive) {
+      imgEl.classList.remove("anim-slide-next", "anim-slide-prev");
+      triggerAnim(imgEl, animCls);
+      triggerAnim(titleEl, "anim-swap-in");
+      triggerAnim(descEl, "anim-swap-in");
+    }
+  };
+
   const selectShot = (idx, focusTab = false, interactive = false) => {
-    const safeIdx = (idx + SHOTS.length) % SHOTS.length;
+    const safeIdx = (idx + SHOT_GROUPS.length) % SHOT_GROUPS.length;
     const prevIdx = currentIdx;
     currentIdx = safeIdx;
-    const s = SHOTS[safeIdx];
-    img.src = s.src;
-    img.width = s.w;
-    img.height = s.h;
-    img.alt = s.alt;
-    title.textContent = s.title;
-    desc.textContent = s.desc;
-    if (interactive && safeIdx !== prevIdx) {
-      const forward = (safeIdx - prevIdx + SHOTS.length) % SHOTS.length <= SHOTS.length / 2;
-      img.classList.remove("anim-slide-next", "anim-slide-prev");
-      triggerAnim(img, forward ? "anim-slide-next" : "anim-slide-prev");
-      triggerAnim(title, "anim-swap-in");
-      triggerAnim(desc, "anim-swap-in");
-    }
+    const pair = SHOT_GROUPS[safeIdx];
+    const anim = safeIdx !== prevIdx
+      ? (((safeIdx - prevIdx + SHOT_GROUPS.length) % SHOT_GROUPS.length <= SHOT_GROUPS.length / 2)
+        ? "anim-slide-next"
+        : "anim-slide-prev")
+      : "";
+    const shouldAnim = Boolean(interactive && anim);
+    applyCard(pair[0], img, title, desc, anim, shouldAnim);
+    applyCard(pair[1], img2, title2, desc2, anim, shouldAnim);
     if (panel && tabs[safeIdx].id) {
       panel.setAttribute("aria-labelledby", tabs[safeIdx].id);
     }
@@ -384,15 +400,17 @@ function initGallery() {
         selectShot(0, true, true);
       } else if (e.key === "End") {
         e.preventDefault();
-        selectShot(SHOTS.length - 1, true, true);
+        selectShot(SHOT_GROUPS.length - 1, true, true);
       }
     });
   });
 
   if (openBtn && modal && closeBtn && lbImg && lbTitle) {
-    const openModal = () => {
+    const openModalFor = (cardIdx, triggerEl) => {
+      const s = SHOT_GROUPS[currentIdx]?.[cardIdx];
+      if (!s) return;
       modalGen += 1;
-      const s = SHOTS[currentIdx];
+      lastTriggerBtn = triggerEl || openBtn;
       lbImg.src = s.src;
       lbImg.width = s.w;
       lbImg.height = s.h;
@@ -411,15 +429,20 @@ function initGallery() {
       const finish = () => {
         if (gen !== modalGen) return;
         if (modal.open) modal.close();
-        openBtn.focus();
+        (lastTriggerBtn || openBtn).focus();
       };
       if (isReducedMotion()) finish();
       else setTimeout(finish, 195);
     };
 
-    openBtn.addEventListener("click", openModal);
+    openBtn.addEventListener("click", () => openModalFor(0, openBtn));
     img.style.cursor = "pointer";
-    img.addEventListener("click", openModal);
+    img.addEventListener("click", () => openModalFor(0, openBtn));
+    if (openBtn2 && img2) {
+      openBtn2.addEventListener("click", () => openModalFor(1, openBtn2));
+      img2.style.cursor = "pointer";
+      img2.addEventListener("click", () => openModalFor(1, openBtn2));
+    }
     closeBtn.addEventListener("click", closeModal);
     modal.addEventListener("click", (e) => {
       if (e.target === modal) closeModal();

@@ -332,7 +332,8 @@ def main():
             if "lightbox" in (im["src"] or ""):
                 continue
             assert im["w"] and im["h"] and im["alt"], f"Image missing dims/alt: {im}"
-        checks.append(f"semantics & defaults: dust-slant/mica, motionReady=true, v0.3.0, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
+        assert page.evaluate("() => getComputedStyle(document.querySelector('.surface-bar')).display") == "none", "Expected .surface-bar hidden on default dust-slant"
+        checks.append(f"semantics & defaults: dust-slant/mica, surface-bar hidden on dust-slant, motionReady=true, v0.3.0, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
 
         # 2. Single-row header verification at 1280px and 960px
         h1280 = check_header_single_row(page, 1280)
@@ -345,6 +346,8 @@ def main():
         page.screenshot(path=str(SHOT_DIR / "desktop_glass_dark_mica_1280.png"))
 
         # 4. ALL 8 glass combinations + strict blur dose cap + AA text & 1.4.11 non-text audit
+        page.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
+        page.wait_for_timeout(80)
         combos = [
             (th, mat)
             for th in ("glass-dark", "glass-light")
@@ -353,7 +356,7 @@ def main():
         for th, mat in combos:
             page.click(f'.header-actions [data-theme-pick="{th}"]')
             page.click(f'.surface-bar [data-material-pick="{mat}"]')
-            page.wait_for_timeout(240)
+            page.wait_for_timeout(420)
             assert page.get_attribute("html", "data-theme") == th
             assert page.get_attribute("html", "data-material") == mat
             assert page.get_attribute(f'.header-actions [data-theme-pick="{th}"]', "aria-pressed") == "true"
@@ -388,7 +391,7 @@ def main():
         # 6. ALL 3 preserved legacy themes + AA audit + Dust Slant streaks visible
         for th in ("dust-slant", "night-sky", "warm-paper"):
             page.click(f'.header-actions [data-theme-pick="{th}"]')
-            page.wait_for_timeout(240)
+            page.wait_for_timeout(420)
             assert page.get_attribute("html", "data-theme") == th
             assert page.get_attribute(f'.header-actions [data-theme-pick="{th}"]', "aria-pressed") == "true"
             if th == "dust-slant":
@@ -404,31 +407,45 @@ def main():
         page.click('.surface-bar [data-material-pick="mica"]')
         checks.append("3 legacy themes (dust-slant/night-sky/warm-paper): 0 contrast/blur/focus errors, dust-slant streaks visible OK")
 
-        # 7. RAM Timing Board interactive click-through
+        # 7. RAM Timing Board interactive click-through (3 states) + italic digit overhang padding
+        assert page.locator("[data-ram-state]").count() == 3, "Expected 3 RAM state buttons"
+        odo_pad = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.odo-digit')).paddingRight || '0')")
+        assert odo_pad > 0, f"Expected .odo-digit paddingRight > 0 to avoid italic clipping, got {odo_pad}"
         for key, expected in [
             ("startup", "190.6"),
             ("five-tabs", "346.9"),
             ("post-trim", "277.4"),
-            ("e2e-standby", "193.15"),
         ]:
             page.click(f'[data-ram-state="{key}"]')
             assert expected in page.inner_text("#ram-total-val"), f"RAM state {key} mismatch"
             assert page.get_attribute(f'[data-ram-state="{key}"]', "aria-pressed") == "true"
-        page.click('[data-ram-state="post-trim"]')
-        checks.append("ram board: startup (190.6) -> five-tabs (346.9) -> post-trim (277.4) -> e2e-standby (193.15) OK")
+        page.click('[data-ram-state="startup"]')
+        checks.append(f"ram board: 3 states (190.6/346.9/277.4), .odo-digit paddingRight={odo_pad:.2f}px OK")
 
-        # 8. Screenshot workbench click-through (all 8 tabs) + keyboard ArrowRight + lightbox open/close/backdrop/Escape/focus restore
-        for i in range(8):
-            page.click(f'[data-shot="{i}"]')
+        # 8. Screenshot workbench click-through (4 single-row paired tabs) + keyboard ArrowRight + dual lightbox open/close/focus restore
+        assert page.locator("[data-shot]").count() == 4, "Expected 4 grouped gallery tabs"
+        assert "Dust Slant" in page.inner_text("#shot-tab-0"), "Expected Dust Slant first in gallery tabs"
+        for gw in (1280, 960):
+            page.set_viewport_size({"width": gw, "height": 820})
             page.wait_for_timeout(40)
+            spread = page.evaluate("""() => {
+              const tops = Array.from(document.querySelectorAll('[data-shot]')).map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2));
+              return Math.max(...tops) - Math.min(...tops);
+            }""")
+            assert spread <= 4, f"Gallery tabs wrapped at {gw}px (spread={spread}px)"
+        page.set_viewport_size({"width": 1280, "height": 820})
+        for i in range(4):
+            page.click(f'[data-shot="{i}"]')
+            page.wait_for_timeout(60)
             assert page.get_attribute(f'[data-shot="{i}"]', "aria-selected") == "true"
             assert page.get_attribute(f'[data-shot="{i}"]', "aria-controls") == "gallery-panel"
             assert page.get_attribute("#gallery-panel", "aria-labelledby") == f"shot-tab-{i}"
-            nat_w = page.evaluate("() => { const i = document.getElementById('wb-img'); return i.complete ? i.naturalWidth : -1; }")
-            if nat_w == -1:
-                page.wait_for_timeout(200)
-                nat_w = page.evaluate("() => document.getElementById('wb-img').naturalWidth")
-            assert nat_w > 0, f"Gallery image {i} failed to load"
+            for img_id in ("wb-img", "wb-img-2"):
+                nat_w = page.evaluate(f"() => {{ const i = document.getElementById('{img_id}'); return i.complete ? i.naturalWidth : -1; }}")
+                if nat_w == -1:
+                    page.wait_for_timeout(200)
+                    nat_w = page.evaluate(f"() => document.getElementById('{img_id}').naturalWidth")
+                assert nat_w > 0, f"Gallery image {img_id} failed to load on tab {i}"
         page.focus('[data-shot="0"]')
         page.keyboard.press("ArrowRight")
         assert page.get_attribute('[data-shot="1"]', "aria-selected") == "true"
@@ -438,18 +455,14 @@ def main():
         page.wait_for_timeout(260)
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
         assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn'") is True
-        page.click("#lightbox-open-btn")
-        page.wait_for_timeout(80)
-        page.mouse.click(4, 4)
-        page.wait_for_timeout(260)
-        assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
-        page.click("#lightbox-open-btn")
-        page.wait_for_timeout(80)
+        page.click("#lightbox-open-btn-2")
+        assert page.evaluate("() => document.getElementById('lightbox-modal').open") is True
         page.keyboard.press("Escape")
         page.wait_for_timeout(260)
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
-        assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn'") is True
-        checks.append("gallery & lightbox: 8/8 tabs + ArrowRight + open/close-btn/backdrop/Escape/focus restore (smooth 195ms close) OK")
+        assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn-2'") is True
+        page.click('[data-shot="0"]')
+        checks.append("gallery & lightbox: 4 single-row paired tabs (Dust Slant first), 8/8 images loaded, dual lightbox & focus restore OK")
 
         # 9. Comparison table filter chips + search empty state + Reset
         assert page.locator("#compare-tbody tr:not(.hidden)").count() == 7

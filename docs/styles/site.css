@@ -1001,7 +1001,11 @@ html[data-theme^="glass-"] .hero-poster .slant-btn-quiet:hover {
   border-color: var(--border-subtle);
 }
 
-/* Hero Surface Material Bar */
+/* Hero Surface Material Bar (shown only when a Glass theme is selected) */
+html:not([data-theme^="glass-"]) .surface-bar {
+  display: none;
+}
+
 .surface-bar {
   margin-top: 6px;
   display: inline-flex;
@@ -1436,15 +1440,17 @@ html[data-theme^="glass-"] .slant-bar-fill.host {
   gap: 8px;
 }
 
-.workbench-grid {
+.workbench-pair {
   margin-top: 18px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
 }
 
 .workbench-frame {
+  display: flex;
+  flex-direction: column;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
@@ -1460,12 +1466,13 @@ html[data-theme^="glass-"] .workbench-frame {
 .workbench-frame img {
   width: 100%;
   height: auto;
-  max-height: 620px;
+  aspect-ratio: 1280 / 820;
   object-fit: contain;
   background: var(--surface-recessed);
 }
 
 .workbench-bar {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1473,6 +1480,11 @@ html[data-theme^="glass-"] .workbench-frame {
   padding: 14px 16px;
   border-top: 1px solid var(--border-subtle);
   flex-wrap: wrap;
+}
+
+.workbench-caption {
+  flex: 1 1 180px;
+  min-width: 0;
 }
 
 .workbench-caption h3 {
@@ -1487,6 +1499,11 @@ html[data-theme^="glass-"] .workbench-frame {
 }
 
 .mobile-callout {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
@@ -1511,8 +1528,8 @@ html[data-theme^="glass-"] .mobile-callout img {
 }
 
 .mobile-callout p {
-  margin-top: 10px;
-  font-size: 13px;
+  margin-top: 0;
+  font-size: 13.5px;
   color: var(--text-secondary);
 }
 
@@ -1914,10 +1931,11 @@ html[data-theme^="glass-"][data-material="solid"] .lightbox-modal {
   .install-grid {
     grid-template-columns: 1fr;
   }
-  .workbench-grid {
+  .workbench-pair {
     grid-template-columns: 1fr;
   }
   .mobile-callout {
+    grid-template-columns: 1fr;
     max-width: 280px;
   }
   .tier-strip {
@@ -2158,14 +2176,16 @@ button:focus-visible .rt-clone {
 .odo-visual {
   display: inline-flex;
   align-items: baseline;
-  line-height: 1.05;
+  line-height: 1.08;
 }
 
 .odo-digit {
   display: inline-block;
   overflow: hidden;
-  height: 1.05em;
-  line-height: 1.05;
+  height: 1.08em;
+  line-height: 1.08;
+  padding: 0 0.16em 0 0.04em;
+  margin: 0 -0.16em 0 -0.04em;
   vertical-align: top;
 }
 
@@ -2178,8 +2198,8 @@ button:focus-visible .rt-clone {
 }
 
 .odo-strip span {
-  height: 1.05em;
-  line-height: 1.05;
+  height: 1.08em;
+  line-height: 1.08;
   display: block;
   text-align: center;
 }

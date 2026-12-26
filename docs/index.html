@@ -253,10 +253,9 @@
 
         <div class="ram-board">
           <div class="ram-controls" role="group" aria-label="Select measured benchmark state">
-            <button class="slant-chip active" type="button" data-ram-state="startup" aria-pressed="true">Startup (Standby)</button>
-            <button class="slant-chip" type="button" data-ram-state="five-tabs" aria-pressed="false">5 Chrome Tabs Awake</button>
-            <button class="slant-chip" type="button" data-ram-state="post-trim" aria-pressed="false">After Trim (Reclaimed)</button>
-            <button class="slant-chip" type="button" data-ram-state="e2e-standby" aria-pressed="false">Live E2E Startup</button>
+            <button class="slant-chip active" type="button" data-ram-state="startup" aria-pressed="true">Startup &middot; 190.6 MB</button>
+            <button class="slant-chip" type="button" data-ram-state="five-tabs" aria-pressed="false">5 Tabs &middot; 346.9 MB</button>
+            <button class="slant-chip" type="button" data-ram-state="post-trim" aria-pressed="false">After Trim &middot; 277.4 MB</button>
           </div>
 
           <div class="ram-readout-grid">
@@ -310,49 +309,63 @@
     <section class="section-band" id="showcase" aria-labelledby="showcase-heading">
       <div class="container">
         <h2 class="section-title" id="showcase-heading">Workspace Screens</h2>
-        <p class="section-intro">Every view shares centralized tokens across Sheer Achromatic Glass (Dark and Light), Dust Slant, Night Sky, Warm Paper, and user-created themes.</p>
+        <p class="section-intro">Every view shares centralized tokens starting with Dust Slant, plus Sheer Achromatic Glass (Dark and Light), Night Sky, Warm Paper, and user-created themes.</p>
 
         <div class="gallery-tabs" role="tablist" aria-label="Screenshot views">
-          <button class="slant-chip active" id="shot-tab-0" role="tab" type="button" data-shot="0" aria-selected="true" aria-controls="gallery-panel">Home &amp; Split</button>
-          <button class="slant-chip" id="shot-tab-1" role="tab" type="button" data-shot="1" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Site Receipt</button>
-          <button class="slant-chip" id="shot-tab-2" role="tab" type="button" data-shot="2" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Workspace Packs</button>
-          <button class="slant-chip" id="shot-tab-3" role="tab" type="button" data-shot="3" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Sidebar &amp; Notes</button>
-          <button class="slant-chip" id="shot-tab-4" role="tab" type="button" data-shot="4" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Dual-Core Parity</button>
-          <button class="slant-chip" id="shot-tab-5" role="tab" type="button" data-shot="5" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Warm Paper</button>
-          <button class="slant-chip" id="shot-tab-6" role="tab" type="button" data-shot="6" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Night Sky</button>
-          <button class="slant-chip" id="shot-tab-7" role="tab" type="button" data-shot="7" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Live Dual-Core</button>
+          <button class="slant-chip active" id="shot-tab-0" role="tab" type="button" data-shot="0" aria-selected="true" aria-controls="gallery-panel">Dust Slant</button>
+          <button class="slant-chip" id="shot-tab-1" role="tab" type="button" data-shot="1" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Site &amp; Packs</button>
+          <button class="slant-chip" id="shot-tab-2" role="tab" type="button" data-shot="2" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Notes &amp; Parity</button>
+          <button class="slant-chip" id="shot-tab-3" role="tab" type="button" data-shot="3" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">More Themes</button>
         </div>
 
-        <div class="workbench-grid">
-          <div class="workbench-frame" id="gallery-panel" role="tabpanel" aria-labelledby="shot-tab-0">
+        <div class="workbench-pair" id="gallery-panel" role="tabpanel" aria-labelledby="shot-tab-0">
+          <article class="workbench-frame" id="wb-card-1">
             <img
               id="wb-img"
               src="./assets/02_home_split_zoom.png"
               width="1280"
               height="820"
               loading="lazy"
-              alt="Home view showing active Split View, Link-to-Right, Focus Curtain button, Zoom pill, and live RAM HUD"
+              alt="Vela Browser Home view showing active Split View, Link-to-Right toggle, Focus Curtain icon, Zoom pill, and live RAM HUD"
             />
             <div class="workbench-bar">
               <div class="workbench-caption">
-                <h3 id="wb-title">Home with Split View, Link-to-Right &amp; Focus Curtain</h3>
-                <p id="wb-desc">Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, and pinned RAM HUD.</p>
+                <h3 id="wb-title">Dust Slant Home &amp; Split View</h3>
+                <p id="wb-desc">Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, Focus icon, and pinned RAM HUD.</p>
               </div>
               <button class="slant-btn-quiet" id="lightbox-open-btn" type="button">Inspect Full Size</button>
             </div>
-          </div>
+          </article>
 
-          <aside class="mobile-callout" aria-label="Mobile layout verification">
+          <article class="workbench-frame" id="wb-card-2">
             <img
-              src="./assets/10_mobile_home_402.png"
-              width="402"
-              height="874"
+              id="wb-img-2"
+              src="./assets/11_live_dual_core_split.png"
+              width="1280"
+              height="820"
               loading="lazy"
-              alt="Vela Browser Home layout at 402x874 mobile viewport with single-row scrollable nav and 44px touch targets"
+              alt="Live compiled Vela Browser running Chrome Core and Firefox Core side-by-side"
             />
-            <p><strong>402x874 reflow verified.</strong> Single-row scrollable nav, icon-only Split search trigger, 44px minimum tap targets, and zero horizontal overflow.</p>
-          </aside>
+            <div class="workbench-bar">
+              <div class="workbench-caption">
+                <h3 id="wb-title-2">Live Compiled Dual-Core Split</h3>
+                <p id="wb-desc-2">WebView2 Chrome Core and chromeless Mozilla Firefox running side-by-side inside Vela on Windows 11.</p>
+              </div>
+              <button class="slant-btn-quiet" id="lightbox-open-btn-2" type="button">Inspect Full Size</button>
+            </div>
+          </article>
         </div>
+
+        <aside class="mobile-callout" aria-label="Mobile layout verification">
+          <img
+            src="./assets/10_mobile_home_402.png"
+            width="402"
+            height="874"
+            loading="lazy"
+            alt="Vela Browser Home layout at 402x874 mobile viewport with single-row scrollable nav and 44px touch targets"
+          />
+          <p><strong>402x874 reflow verified.</strong> Single-row scrollable nav, icon-only Split search trigger, 44px minimum tap targets, and zero horizontal overflow.</p>
+        </aside>
       </div>
     </section>
 
