@@ -1,8 +1,19 @@
-# Vela Browser (`v0.2.0`)
+<p align="center">
+  <img src="./assets/vela-icon.svg" alt="Vela Browser icon" width="84" height="84" />
+</p>
 
-An Arc-style, ultra-low-RAM, cross-platform desktop browser (**Windows 10/11, macOS, Linux**) written in Rust (`3.48 MB` release binary) with live **Chrome Core / Firefox Core** engine switching, the **Dust Slant** design system, and full old-browser data migration.
+<h1 align="center">Vela Browser (<code>v0.2.0</code>)</h1>
 
-**Website:** https://eugmars825.github.io/vela-browser/
+<p align="center">
+  An Arc-style, ultra-low-RAM, cross-platform desktop browser (<strong>Windows 10/11, macOS, Linux</strong>) written in Rust (<code>3.48 MB</code> release binary) with live <strong>Chrome Core / Firefox Core</strong> engine switching, the <strong>Dust Slant</strong> design system, and full old-browser data migration.
+</p>
+
+<p align="center">
+  <a href="https://eugmars825.github.io/vela-browser/">Website</a> &middot;
+  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.2.0</a> &middot;
+  <a href="./SCREENSHOTS.md">Screenshots</a> &middot;
+  <a href="./CHANGELOG.md">Changelog</a>
+</p>
 
 ![Vela Browser Home with Split View, Link-to-Right, Focus Curtain, Zoom Pill, and Live RAM HUD](./screenshots/02_home_split_zoom.png)
 
