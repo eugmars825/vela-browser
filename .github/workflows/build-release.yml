@@ -10,50 +10,64 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact: vela-windows-x64
-            run_tests: true
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: vela-macos-arm64
-            run_tests: true
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: vela-macos-x64
-            run_tests: false
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            artifact: vela-linux-x64
-            run_tests: true
-
-    runs-on: ${{ matrix.os }}
+  windows-x64:
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-pc-windows-msvc
+      - name: Run unit tests
+        run: cargo test --workspace --release
+      - name: Build release binary
+        run: cargo build --release --target x86_64-pc-windows-msvc -p vela-app
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: vela-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/vela-browser*
 
+  linux-x64:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
       - name: Install Linux GTK/WebKit2GTK deps
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev pkg-config
-
       - name: Run unit tests
-        if: matrix.run_tests
         run: cargo test --workspace --release
-
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }} -p vela-app
-
+        run: cargo build --release --target x86_64-unknown-linux-gnu -p vela-app
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: target/${{ matrix.target }}/release/vela-browser*
+          name: vela-linux-x64
+          path: target/x86_64-unknown-linux-gnu/release/vela-browser*
+
+  macos-universal:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Run unit tests
+        run: cargo test --workspace --release
+      - name: Build release binary (arm64)
+        run: cargo build --release --target aarch64-apple-darwin -p vela-app
+      - name: Build release binary (x64)
+        run: cargo build --release --target x86_64-apple-darwin -p vela-app
+      - name: Upload arm64 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: vela-macos-arm64
+          path: target/aarch64-apple-darwin/release/vela-browser*
+      - name: Upload x64 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: vela-macos-x64
+          path: target/x86_64-apple-darwin/release/vela-browser*

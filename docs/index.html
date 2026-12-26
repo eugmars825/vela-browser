@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en" data-theme="dust-slant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vela Browser: Dual-Core Ultra-Low-RAM Desktop Browser</title>
+  <meta name="description" content="Arc-style, ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust (3.47 MB binary) with live Chrome Core and Firefox Core switching, Dust Slant UI, and 12-browser migration." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='rgb(10,10,10)'/%3E%3Cpath d='M17.2 5L5.5 26h6.4l4.4-9 4.2 9H26.5L17.2 5z' fill='rgb(255,75,10)'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/site.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-link" href="#top" aria-label="Vela Browser home">
+        <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M10.8 2.5L3 16.5h4.2l2.9-5.8 2.7 5.8H17L10.8 2.5z"></path>
+        </svg>
+        <span>Vela</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#dual-core">Dual Core</a>
+        <a class="nav-link" href="#memory">Memory</a>
+        <a class="nav-link" href="#showcase">Screens</a>
+        <a class="nav-link" href="#compare">Compare</a>
+        <a class="nav-link" href="#install">Install</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="theme-group" role="group" aria-label="Theme switcher">
+          <button class="theme-btn" type="button" data-theme-pick="dust-slant" aria-pressed="true">Dust Slant</button>
+          <button class="theme-btn" type="button" data-theme-pick="night-sky" aria-pressed="false">Night Sky</button>
+          <button class="theme-btn" type="button" data-theme-pick="warm-paper" aria-pressed="false">Warm Paper</button>
+        </div>
+        <button class="mobile-menu-btn" id="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+          <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M3 6h14M3 10h14M3 14h14"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer" id="mobile-drawer" aria-label="Mobile navigation">
+      <a href="#dual-core">Dual Core</a>
+      <a href="#memory">Memory</a>
+      <a href="#showcase">Screens</a>
+      <a href="#compare">Compare</a>
+      <a href="#install">Install</a>
+      <div class="mobile-theme-row" role="group" aria-label="Mobile theme switcher">
+        <button class="theme-btn" type="button" data-theme-pick="dust-slant" aria-pressed="true">Dust Slant</button>
+        <button class="theme-btn" type="button" data-theme-pick="night-sky" aria-pressed="false">Night Sky</button>
+        <button class="theme-btn" type="button" data-theme-pick="warm-paper" aria-pressed="false">Warm Paper</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero-poster" id="top" aria-labelledby="hero-heading">
+      <div class="poster-streak" style="left:4%;" aria-hidden="true"></div>
+      <div class="poster-streak" style="left:26%;width:92px;" aria-hidden="true"></div>
+      <div class="poster-streak" style="left:50%;width:48px;" aria-hidden="true"></div>
+      <div class="poster-streak" style="left:72%;width:84px;" aria-hidden="true"></div>
+      <div class="poster-streak" style="left:90%;width:54px;" aria-hidden="true"></div>
+      <svg class="poster-silhouettes" viewBox="0 0 1200 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+        <g fill="currentColor">
+          <g transform="translate(680 265) scale(1.9)" opacity="0.42">
+            <circle cx="0" cy="-58" r="18"></circle>
+            <path d="M-12 -36 C4 -38 20 -26 24 -8 L52 -24 C60 -28 66 -18 58 -12 L24 12 L4 34 L38 56 C46 62 40 74 30 70 L-12 46 L-36 74 C-44 82 -56 72 -48 62 L-18 26 L-24 -2 L-48 16 C-56 22 -66 12 -58 4 L-26 -24 Z"></path>
+          </g>
+          <g transform="translate(880 245) scale(2.4)" opacity="0.72">
+            <circle cx="0" cy="-58" r="18"></circle>
+            <path d="M-12 -36 C4 -38 20 -26 24 -8 L52 -24 C60 -28 66 -18 58 -12 L24 12 L4 34 L38 56 C46 62 40 74 30 70 L-12 46 L-36 74 C-44 82 -56 72 -48 62 L-18 26 L-24 -2 L-48 16 C-56 22 -66 12 -58 4 L-26 -24 Z"></path>
+          </g>
+          <g transform="translate(1070 278) scale(1.7)" opacity="0.96">
+            <circle cx="0" cy="-58" r="18"></circle>
+            <path d="M-12 -36 C4 -38 20 -26 24 -8 L52 -24 C60 -28 66 -18 58 -12 L24 12 L4 34 L38 56 C46 62 40 74 30 70 L-12 46 L-36 74 C-44 82 -56 72 -48 62 L-18 26 L-24 -2 L-48 16 C-56 22 -66 12 -58 4 L-26 -24 Z"></path>
+          </g>
+        </g>
+      </svg>
+
+      <div class="container hero-inner">
+        <h1 class="hero-title" id="hero-heading">Switch Cores. Drop The Bloat.</h1>
+        <p class="hero-lead">A Rust-built Arc-style browser for Windows 10/11, macOS, and Linux. Switch any tab live between Chrome Core and Firefox Core while Firefox sits at 0.0 MB until needed.</p>
+        <div class="hero-ctas">
+          <a class="slant-btn-bone" href="#install">Build From Source</a>
+          <a class="slant-btn-orange" href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer">Inspect GitHub</a>
+          <a class="slant-btn-quiet" href="#memory">See Measured RAM</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="hero-showcase" aria-label="Product overview and measured metrics">
+      <div class="container">
+        <figure class="hero-frame">
+          <img
+            src="./assets/02_home_split_zoom.png"
+            width="1280"
+            height="820"
+            fetchpriority="high"
+            alt="Vela Browser Home view showing Split View, Link-to-Right toggle, Focus Curtain button, Zoom reset pill, and live RAM HUD"
+          />
+        </figure>
+
+        <div class="hero-metrics">
+          <div class="metric-strip-item">
+            <div class="metric-label">Startup RAM (ram_probe.py)</div>
+            <div class="metric-fig tabular">185.6<span class="unit">MB</span></div>
+            <div class="metric-note">Host 7.1 MB, Chrome 178.5 MB, Firefox 0.0 MB</div>
+          </div>
+          <div class="metric-strip-item">
+            <div class="metric-label">Firefox Standby</div>
+            <div class="metric-fig peak tabular">0.0<span class="unit">MB</span></div>
+            <div class="metric-note">Lazy-spawned only when a Firefox tab wakes</div>
+          </div>
+          <div class="metric-strip-item">
+            <div class="metric-label">Release Binary (Windows)</div>
+            <div class="metric-fig tabular">3.47<span class="unit">MB</span></div>
+            <div class="metric-note">3,638,272 bytes, thin LTO, stripped Rust</div>
+          </div>
+          <div class="metric-strip-item">
+            <div class="metric-label">IPC Latency (n=20)</div>
+            <div class="metric-fig tabular">3.44<span class="unit">ms</span></div>
+            <div class="metric-note">p50 3.44 ms, p95 24.41 ms, 0 errors</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="dual-core" aria-labelledby="dual-core-heading">
+      <div class="container">
+        <h2 class="section-title" id="dual-core-heading">Two Real Engines. One Quiet Shell.</h2>
+        <p class="section-intro">Run OS-shared WebView2 / Chromium and real Mozilla Firefox inside the same frameless window, with automatic error recovery and side-by-side developer parity checks.</p>
+
+        <div class="dual-grid">
+          <figure class="media-card">
+            <img
+              src="./assets/11_live_dual_core_split.png"
+              width="1280"
+              height="820"
+              loading="lazy"
+              alt="Live compiled Vela Browser running WebView2 Chrome Core on the left and chromelessly docked Mozilla Firefox on the right inside one frameless window"
+            />
+            <figcaption class="media-caption">Actual compiled Windows build: WebView2 Chrome Core (left) and chromelessly embedded Mozilla Firefox via WebDriver BiDi (right).</figcaption>
+          </figure>
+
+          <div class="spec-list">
+            <div class="spec-row">
+              <h3>Auto-Heal Core Fallback</h3>
+              <p>When a page logs 3 or more script errors on load, Vela prompts you to reload it in the opposite core with cookies synced and an optional Always domain rule.</p>
+            </div>
+            <div class="spec-row">
+              <h3>Link-to-Right Split Mode</h3>
+              <p>Toggle Links inside Split View so normal left-clicks on the primary pane open directly inside the right pane. Pair it with Swap, Sync Scroll, and 50% / 65% / 35% ratios.</p>
+            </div>
+            <div class="spec-row">
+              <h3>Dual-Core Parity Inspector</h3>
+              <p>Compare viewport dimensions, scroll height, DOM node count, broken images, and console errors between Chrome Core and Firefox Core, then save the report to Encrypted Notes.</p>
+            </div>
+            <div class="spec-row">
+              <h3>Privacy &amp; RAM X-Ray (Site Receipt)</h3>
+              <p>Inspect the exact tracker domains blocked on each host, pin a per-host RAM policy (Default, Never Sleep, Sleep Fast 30s), or wipe storage for one site in a single click.</p>
+            </div>
+            <div class="spec-row">
+              <h3>Focus Curtain &amp; Zero-Secret Packs</h3>
+              <p>Press Ctrl+Shift+F to hide both sidebar and topbar while blocking distraction domains. Share a Space as a .vela-pack file containing tabs, boosts, and theme with zero passwords, cookies, or history.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="memory" aria-labelledby="memory-heading">
+      <div class="container">
+        <h2 class="section-title" id="memory-heading">Measured Memory Board</h2>
+        <p class="section-intro">Real Windows 11 figures captured with tests/ram_probe.py and tests/verify_live_browser.py on dist/VelaBrowser/vela-browser.exe (v0.1.0, Wave T-012).</p>
+
+        <div class="ram-board">
+          <div class="ram-controls" role="group" aria-label="Select measured benchmark state">
+            <button class="slant-chip active" type="button" data-ram-state="startup" aria-pressed="true">Startup (Standby)</button>
+            <button class="slant-chip" type="button" data-ram-state="five-tabs" aria-pressed="false">5 Chrome Tabs Awake</button>
+            <button class="slant-chip" type="button" data-ram-state="post-trim" aria-pressed="false">After Trim (Reclaimed)</button>
+            <button class="slant-chip" type="button" data-ram-state="e2e-standby" aria-pressed="false">Live E2E Startup</button>
+          </div>
+
+          <div class="ram-readout-grid">
+            <div>
+              <div class="ram-total-big tabular" id="ram-total-val">185.6<span class="unit">MB</span></div>
+              <p class="ram-state-desc" id="ram-state-desc">Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.</p>
+              <p class="ram-meta-line tabular" id="ram-state-meta">Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5</p>
+            </div>
+
+            <div class="slant-bars-lg" aria-label="Memory breakdown by process group">
+              <div class="slant-bar-col">
+                <span class="slant-bar-val tabular" id="bar-host-val">7.1 MB</span>
+                <div class="slant-bar-track"><div class="slant-bar-fill host" id="bar-host-fill" style="height:6%;"></div></div>
+                <span class="slant-bar-name">Host</span>
+              </div>
+              <div class="slant-bar-col">
+                <span class="slant-bar-val tabular" id="bar-chrome-val">178.5 MB</span>
+                <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:51%;"></div></div>
+                <span class="slant-bar-name">Chrome Core</span>
+              </div>
+              <div class="slant-bar-col">
+                <span class="slant-bar-val tabular" id="bar-ff-val">0.0 MB</span>
+                <div class="slant-bar-track"><div class="slant-bar-fill peak" id="bar-ff-fill" style="height:3%;"></div></div>
+                <span class="slant-bar-name">Firefox Core</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="tier-strip">
+            <div class="tier-item">
+              <strong>Tier 1: Active</strong>
+              <span>Normal priority, or pinned via per-host Never Sleep policy.</span>
+            </div>
+            <div class="tier-item">
+              <strong>Tier 2: Soft Sleep</strong>
+              <span>TrySuspend for silent tabs; Low memory target for playing audio.</span>
+            </div>
+            <div class="tier-item">
+              <strong>Tier 3: Hibernated (0 MB)</strong>
+              <span>Destroys renderer view while saving URL, title, and scroll offset.</span>
+            </div>
+            <div class="tier-item">
+              <strong>Tier 4: Core Teardown</strong>
+              <span>Stops Firefox Core when idle plus Win32 working-set trim.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="showcase" aria-labelledby="showcase-heading">
+      <div class="container">
+        <h2 class="section-title" id="showcase-heading">Workspace Screens</h2>
+        <p class="section-intro">Every view shares centralized tokens across Dust Slant, Night Sky, Warm Paper, and user-created themes.</p>
+
+        <div class="gallery-tabs" role="tablist" aria-label="Screenshot views">
+          <button class="slant-chip active" role="tab" type="button" data-shot="0" aria-selected="true">Home &amp; Split</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="1" aria-selected="false">Site Receipt</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="2" aria-selected="false">Workspace Packs</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="3" aria-selected="false">Sidebar &amp; Notes</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="4" aria-selected="false">Dual-Core Parity</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="5" aria-selected="false">Warm Paper</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="6" aria-selected="false">Night Sky</button>
+          <button class="slant-chip" role="tab" type="button" data-shot="7" aria-selected="false">Live Dual-Core</button>
+        </div>
+
+        <div class="workbench-grid">
+          <div class="workbench-frame">
+            <img
+              id="wb-img"
+              src="./assets/02_home_split_zoom.png"
+              width="1280"
+              height="820"
+              loading="lazy"
+              alt="Home view showing active Split View, Link-to-Right, Focus Curtain button, Zoom pill, and live RAM HUD"
+            />
+            <div class="workbench-bar">
+              <div class="workbench-caption">
+                <h3 id="wb-title">Home with Split View, Link-to-Right &amp; Focus Curtain</h3>
+                <p id="wb-desc">Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, and pinned RAM HUD.</p>
+              </div>
+              <button class="slant-btn-quiet" id="lightbox-open-btn" type="button">Inspect Full Size</button>
+            </div>
+          </div>
+
+          <aside class="mobile-callout" aria-label="Mobile layout verification">
+            <img
+              src="./assets/10_mobile_home_402.png"
+              width="402"
+              height="874"
+              loading="lazy"
+              alt="Vela Browser Home layout at 402x874 mobile viewport with single-row scrollable nav and 44px touch targets"
+            />
+            <p><strong>402x874 reflow verified.</strong> Single-row scrollable nav, icon-only Split search trigger, 44px minimum tap targets, and zero horizontal overflow.</p>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="compare" aria-labelledby="compare-heading">
+      <div class="container">
+        <h2 class="section-title" id="compare-heading">Honest Comparison</h2>
+        <p class="section-intro">Filter criteria or search competitors to see where Vela stands against Arc, Zen, Brave, Cra, SearchBrowser, and Zigzag.</p>
+
+        <div class="compare-toolbar">
+          <div class="compare-filters" role="group" aria-label="Filter comparison criteria">
+            <button class="slant-chip active" type="button" data-cmp-filter="all" aria-pressed="true">All</button>
+            <button class="slant-chip" type="button" data-cmp-filter="engine" aria-pressed="false">Engine &amp; RAM</button>
+            <button class="slant-chip" type="button" data-cmp-filter="workflow" aria-pressed="false">Split &amp; Focus</button>
+            <button class="slant-chip" type="button" data-cmp-filter="privacy" aria-pressed="false">Privacy &amp; Migration</button>
+          </div>
+          <div class="compare-search-wrap">
+            <label class="sr-only" for="compare-search">Filter comparison rows</label>
+            <input id="compare-search" class="compare-search" type="search" placeholder="Filter rows (e.g. split, RAM)" />
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="compare-table" id="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col" class="col-vela">Vela</th>
+                <th scope="col">Arc</th>
+                <th scope="col">Zen</th>
+                <th scope="col">Brave</th>
+                <th scope="col">Cra</th>
+                <th scope="col">SearchBrowser</th>
+                <th scope="col">Zigzag</th>
+              </tr>
+            </thead>
+            <tbody id="compare-tbody">
+              <tr data-cat="engine">
+                <th scope="row">Dual-Core Live Switch + Auto-Heal</th>
+                <td class="col-vela">Yes (0.0 MB idle FF)</td>
+                <td>Chromium only</td>
+                <td>Gecko only</td>
+                <td>Chromium only</td>
+                <td>Single engine</td>
+                <td>Single engine</td>
+                <td>Single engine</td>
+              </tr>
+              <tr data-cat="engine">
+                <th scope="row">Idle / Standby RAM Control</th>
+                <td class="col-vela">4-tier governor + per-host policy (185.6 MB startup)</td>
+                <td>Basic sleep</td>
+                <td>Gecko tab unload</td>
+                <td>Memory Saver</td>
+                <td>Minimal shell</td>
+                <td>Tab-focused</td>
+                <td>Lightweight</td>
+              </tr>
+              <tr data-cat="workflow">
+                <th scope="row">Split Workflows</th>
+                <td class="col-vela">Compare Cores, Split Search, Link-to-Right, Sync Scroll, Parity</td>
+                <td>Basic Split View</td>
+                <td>Split View</td>
+                <td>Basic Split View</td>
+                <td>Minimal</td>
+                <td>Link-to-right split</td>
+                <td>Minimal</td>
+              </tr>
+              <tr data-cat="privacy">
+                <th scope="row">Local-First Privacy &amp; Sharing</th>
+                <td class="col-vela">0-disk Private Space, Site Receipt, .vela-vault, zero-secret .vela-pack</td>
+                <td>Cloud account required</td>
+                <td>Standard profiles</td>
+                <td>Built-in Shields</td>
+                <td>Lightweight</td>
+                <td>Search-first</td>
+                <td>Local-focused</td>
+              </tr>
+              <tr data-cat="workflow">
+                <th scope="row">Focus Curtain + Distraction Blocker</th>
+                <td class="col-vela">Ctrl+Shift+F + domain blocker</td>
+                <td>Sidebar hide</td>
+                <td>Compact mode</td>
+                <td>No built-in blocker</td>
+                <td>Minimal UI</td>
+                <td>Search focus</td>
+                <td>Minimal UI</td>
+              </tr>
+              <tr data-cat="privacy">
+                <th scope="row">Old-Browser Migration + Undo</th>
+                <td class="col-vela">12 browsers + HTML/CSV/cookies + 1-click Undo</td>
+                <td>Basic import</td>
+                <td>Firefox import</td>
+                <td>Chromium import</td>
+                <td>Basic</td>
+                <td>Basic</td>
+                <td>Basic</td>
+              </tr>
+              <tr data-cat="engine">
+                <th scope="row">Cross-Platform Desktop</th>
+                <td class="col-vela">Win 10/11, macOS, Linux (3.47 MB Rust shell)</td>
+                <td>macOS (Win sunsetting)</td>
+                <td>Win, macOS, Linux</td>
+                <td>Win, macOS, Linux</td>
+                <td>Narrower</td>
+                <td>Narrower</td>
+                <td>Narrower</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="compare-empty hidden" id="compare-empty">
+            <p>No matching rows. Clear filter to show all 7 criteria.</p>
+            <button class="slant-btn-quiet" id="compare-reset-btn" type="button">Reset Filters</button>
+          </div>
+        </div>
+        <p class="table-note">Competitor notes reflect publicly known capabilities as of 2026-12-25. Vela figures are directly measured on Windows 11.</p>
+      </div>
+    </section>
+
+    <section class="section-band" id="install" aria-labelledby="install-heading">
+      <div class="container">
+        <h2 class="section-title" id="install-heading">Build &amp; Migrate Safely</h2>
+        <p class="section-intro">Vela is source-first under MITNC-1.0. Prebuilt CI binaries are uploaded on GitHub Actions while macOS notarized installers are not yet published.</p>
+
+        <div class="install-grid">
+          <div class="panel-card">
+            <div class="os-tabs" role="tablist" aria-label="Build instructions by operating system">
+              <button class="slant-chip active" role="tab" type="button" data-os="windows" aria-selected="true">Windows 10/11</button>
+              <button class="slant-chip" role="tab" type="button" data-os="macos" aria-selected="false">macOS 12+</button>
+              <button class="slant-chip" role="tab" type="button" data-os="linux" aria-selected="false">Linux</button>
+            </div>
+
+            <div class="code-block-wrap">
+              <pre><code id="install-cmd">git clone https://github.com/eugmars825/vela-browser.git
+cd vela-browser
+powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1
+dist\VelaBrowser\Launch_Vela.cmd</code></pre>
+            </div>
+
+            <div class="install-actions">
+              <button class="slant-btn-orange" id="copy-cmd-btn" type="button">Copy Command</button>
+              <span class="copy-status" id="copy-status" aria-live="polite"></span>
+            </div>
+
+            <p class="install-note" id="install-note">Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Latest Windows and Linux CI artifacts are on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.</p>
+          </div>
+
+          <div class="panel-card">
+            <h3>12-Browser Shadow-Copy Migration</h3>
+            <ul class="migration-facts">
+              <li><strong>Supported profiles:</strong> Chrome, Edge, Brave, Arc (including StorableSidebar.json Spaces and Folders), Safari, Vivaldi, Opera/GX, Chromium, Firefox, Zen, LibreWolf, and Floorp.</li>
+              <li><strong>Universal files:</strong> bookmarks.html, passwords.csv, and Netscape cookies.txt.</li>
+              <li><strong>Non-destructive safety:</strong> Read-only shadow copy leaves open browsers untouched, saves a pre-import backup, and offers 1-click Undo rollback.</li>
+              <li><strong>Honest Windows crypto reporting:</strong> Explicitly flags Chromium v20 App-Bound encrypted logins instead of pretending they decrypted.</li>
+              <li><strong>Encrypted local vault:</strong> Notes and Vault entries stay AES-256-GCM encrypted on disk; optional .vela-vault backups use PBKDF2 + AES-256-GCM.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/SCREENSHOTS.md" target="_blank" rel="noopener noreferrer">Screenshots</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer">Packaging Checklist</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MITNC-1.0 License</a>
+      </div>
+      <div class="footer-meta">Vela Browser v0.1.0 | Verified: 24/24 Rust, 22/22 UI QA, 31/31 E2E</div>
+    </div>
+  </footer>
+
+  <dialog class="lightbox-modal" id="lightbox-modal" aria-labelledby="lightbox-title">
+    <div class="lightbox-head">
+      <span class="lightbox-title" id="lightbox-title">Screenshot Preview</span>
+      <button class="slant-btn-quiet" id="lightbox-close-btn" type="button">Close</button>
+    </div>
+    <div class="lightbox-body">
+      <img id="lightbox-img" src="./assets/02_home_split_zoom.png" width="1280" height="820" alt="Expanded screenshot preview" />
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/site.js" defer></script>
+</body>
+</html>

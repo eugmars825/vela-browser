@@ -1,0 +1,422 @@
+const THEME_KEY = "vela_site_theme";
+const VALID_THEMES = new Set(["dust-slant", "night-sky", "warm-paper"]);
+
+const RAM_STATES = {
+  startup: {
+    total: "185.6",
+    host: 7.1,
+    chrome: 178.5,
+    ff: 0.0,
+    desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.",
+    meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5",
+  },
+  "five-tabs": {
+    total: "354.6",
+    host: 7.3,
+    chrome: 347.4,
+    ff: 0.0,
+    desc: "Active benchmark load with 5 Chrome Core tabs awake simultaneously and 5 hibernated tabs at 0 MB.",
+    meta: "Source: tests/ram_probe.py | Awake: 5 | Hibernated: 5",
+  },
+  "post-trim": {
+    total: "276.7",
+    host: 7.5,
+    chrome: 269.1,
+    ff: 0.0,
+    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 77.9 MB.",
+    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 77.9 MB",
+  },
+  "e2e-standby": {
+    total: "190.78",
+    host: 7.02,
+    chrome: 183.76,
+    ff: 0.0,
+    desc: "Live desktop E2E startup inside frameless Win32 shell (caption=1px, visible_toplevel_leaks=0).",
+    meta: "Source: tests/verify_live_browser.py | Standby Firefox: 0.0 MB",
+  },
+};
+
+const SHOTS = [
+  {
+    src: "./assets/02_home_split_zoom.png",
+    w: 1280,
+    h: 820,
+    title: "Home with Split View, Link-to-Right & Focus Curtain",
+    desc: "Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, Focus icon, and pinned RAM HUD.",
+    alt: "Vela Browser Home view showing active Split View, Link-to-Right toggle, Focus Curtain icon, Zoom pill, and live RAM HUD",
+  },
+  {
+    src: "./assets/05_site_boost_studio.png",
+    w: 1024,
+    h: 960,
+    title: "Site Boost Studio & Privacy / RAM X-Ray (Site Receipt)",
+    desc: "Font Override, Page Tint, Custom CSS, blocked tracker pills, Memory Policy chips, and 1-click Clear Site Data.",
+    alt: "Vela Browser Site Controls showing Site Boost Studio, blocked tracker receipt pills, Memory Policy chips, and Clear Site Data button",
+  },
+  {
+    src: "./assets/06_workspace_snapshots.png",
+    w: 1024,
+    h: 820,
+    title: "All Tabs, Workspace Snapshots & .vela-pack",
+    desc: "Save and restore Space tab sets at 0 MB standby or share zero-secret .vela-pack workspace bundles.",
+    alt: "Vela Browser All Tabs view showing Workspace Snapshots, Shareable Workspace Pack card, and 0 MB standby badges",
+  },
+  {
+    src: "./assets/07_sidebar_220_notes.png",
+    w: 1280,
+    h: 820,
+    title: "220px Sidebar URL Mode & Encrypted Notes",
+    desc: "Scheme-stripped URL input, 6-column nav strip, Space container badge, and AES-256-GCM side-by-side Notes.",
+    alt: "Vela Browser 220px sidebar URL mode paired with side-by-side Encrypted Notes checklist",
+  },
+  {
+    src: "./assets/09_dual_core_parity.png",
+    w: 1280,
+    h: 820,
+    title: "Dual-Core Parity Inspector",
+    desc: "Side-by-side Chrome Core vs Firefox Core metrics: viewport, scroll height, DOM nodes, broken images, and errors.",
+    alt: "Vela Browser Dual-Core Parity inspector comparing Chrome Core and Firefox Core rendering metrics",
+  },
+  {
+    src: "./assets/03_warm_paper_home.png",
+    w: 1280,
+    h: 820,
+    title: "Warm Paper Daylight Theme",
+    desc: "Tokenized daylight cardstock palette with cobalt primary accent and WCAG AA contrast across all views.",
+    alt: "Vela Browser Home view styled in the Warm Paper daylight theme",
+  },
+  {
+    src: "./assets/04_night_sky_home.png",
+    w: 1280,
+    h: 820,
+    title: "Night Sky Dark Cardstock Theme",
+    desc: "Deep slate cardstock cards with periwinkle primary accent and restrained contrast for long sessions.",
+    alt: "Vela Browser Home view styled in the Night Sky dark theme",
+  },
+  {
+    src: "./assets/11_live_dual_core_split.png",
+    w: 1280,
+    h: 820,
+    title: "Live Compiled Dual-Core Split Reference",
+    desc: "WebView2 Chrome Core and chromeless Mozilla Firefox running side-by-side inside Vela on Windows 11.",
+    alt: "Live compiled Vela Browser running Chrome Core and Firefox Core side-by-side",
+  },
+];
+
+const INSTALL_COMMANDS = {
+  windows: {
+    cmd: [
+      "git clone https://github.com/eugmars825/vela-browser.git",
+      "cd vela-browser",
+      "powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1",
+      "dist\\VelaBrowser\\Launch_Vela.cmd",
+    ].join("\n"),
+    note: 'Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Latest Windows and Linux CI artifacts are on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.',
+  },
+  macos: {
+    cmd: [
+      "git clone https://github.com/eugmars825/vela-browser.git",
+      "cd vela-browser",
+      "./scripts/build_macos.sh",
+      "open dist/Vela.app",
+    ].join("\n"),
+    note: "Requires macOS 12+ and Xcode Command Line Tools. Code signing and notarization are not yet configured for prebuilt macOS releases.",
+  },
+  linux: {
+    cmd: [
+      "sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev pkg-config",
+      "git clone https://github.com/eugmars825/vela-browser.git",
+      "cd vela-browser",
+      "./scripts/build_linux.sh",
+      "./dist/VelaBrowser-linux/bin/vela-browser",
+    ].join("\n"),
+    note: 'Supports X11 and Wayland using GTK3 Fixed containers and WebKit2GTK 4.1. Prebuilt Linux CI artifacts are available on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.',
+  },
+};
+
+function applyTheme(theme) {
+  const next = VALID_THEMES.has(theme) ? theme : "dust-slant";
+  document.documentElement.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    /* ignore storage errors */
+  }
+  document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.themePick === next));
+  });
+}
+
+function initThemes() {
+  let initial = "dust-slant";
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved && VALID_THEMES.has(saved)) initial = saved;
+  } catch {
+    /* ignore */
+  }
+  applyTheme(initial);
+  document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themePick));
+  });
+}
+
+function initMobileMenu() {
+  const toggle = document.getElementById("mobile-nav-toggle");
+  const drawer = document.getElementById("mobile-drawer");
+  if (!toggle || !drawer) return;
+
+  const setOpen = (open, restoreFocus = false) => {
+    drawer.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    if (!open && restoreFocus) toggle.focus();
+  };
+
+  toggle.addEventListener("click", () => {
+    setOpen(!drawer.classList.contains("open"));
+  });
+
+  drawer.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", () => setOpen(false));
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && drawer.classList.contains("open")) {
+      setOpen(false, true);
+    }
+  });
+}
+
+function initRamBoard() {
+  const totalEl = document.getElementById("ram-total-val");
+  const descEl = document.getElementById("ram-state-desc");
+  const metaEl = document.getElementById("ram-state-meta");
+  const bHost = document.getElementById("bar-host-fill");
+  const bChr = document.getElementById("bar-chrome-fill");
+  const bFf = document.getElementById("bar-ff-fill");
+  const vHost = document.getElementById("bar-host-val");
+  const vChr = document.getElementById("bar-chrome-val");
+  const vFf = document.getElementById("bar-ff-val");
+  const btns = Array.from(document.querySelectorAll("[data-ram-state]"));
+  if (!totalEl || !btns.length) return;
+
+  const maxRef = 350;
+  const selectState = (key) => {
+    const item = RAM_STATES[key];
+    if (!item) return;
+    totalEl.innerHTML = `${item.total}<span class="unit">MB</span>`;
+    descEl.textContent = item.desc;
+    metaEl.textContent = item.meta;
+    vHost.textContent = `${item.host.toFixed(item.host % 1 === 0 ? 1 : 2).replace(/\.00$/, ".0")} MB`;
+    vChr.textContent = `${item.chrome.toFixed(key === "e2e-standby" ? 2 : 1)} MB`;
+    vFf.textContent = `${item.ff.toFixed(1)} MB`;
+    bHost.style.height = `${Math.max(5, Math.round((item.host / maxRef) * 100))}%`;
+    bChr.style.height = `${Math.max(10, Math.round((item.chrome / maxRef) * 100))}%`;
+    bFf.style.height = item.ff > 0 ? `${Math.max(8, Math.round((item.ff / maxRef) * 100))}%` : "3%";
+    btns.forEach((b) => {
+      const on = b.dataset.ramState === key;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  };
+
+  btns.forEach((b) => b.addEventListener("click", () => selectState(b.dataset.ramState)));
+  selectState("startup");
+}
+
+function initGallery() {
+  const tabs = Array.from(document.querySelectorAll("[data-shot]"));
+  const img = document.getElementById("wb-img");
+  const title = document.getElementById("wb-title");
+  const desc = document.getElementById("wb-desc");
+  const openBtn = document.getElementById("lightbox-open-btn");
+  const modal = document.getElementById("lightbox-modal");
+  const closeBtn = document.getElementById("lightbox-close-btn");
+  const lbImg = document.getElementById("lightbox-img");
+  const lbTitle = document.getElementById("lightbox-title");
+  if (!tabs.length || !img) return;
+
+  let currentIdx = 0;
+
+  const selectShot = (idx, focusTab = false) => {
+    const safeIdx = (idx + SHOTS.length) % SHOTS.length;
+    currentIdx = safeIdx;
+    const s = SHOTS[safeIdx];
+    img.src = s.src;
+    img.width = s.w;
+    img.height = s.h;
+    img.alt = s.alt;
+    title.textContent = s.title;
+    desc.textContent = s.desc;
+    tabs.forEach((t, i) => {
+      const active = i === safeIdx;
+      t.classList.toggle("active", active);
+      t.setAttribute("aria-selected", String(active));
+      t.tabIndex = active ? 0 : -1;
+    });
+    if (focusTab) tabs[safeIdx].focus();
+  };
+
+  tabs.forEach((t) => {
+    t.addEventListener("click", () => selectShot(Number(t.dataset.shot)));
+    t.addEventListener("keydown", (e) => {
+      const baseIdx = Number(t.dataset.shot);
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        selectShot(baseIdx + 1, true);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        selectShot(baseIdx - 1, true);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        selectShot(0, true);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        selectShot(SHOTS.length - 1, true);
+      }
+    });
+  });
+
+  if (openBtn && modal && closeBtn && lbImg && lbTitle) {
+    openBtn.addEventListener("click", () => {
+      const s = SHOTS[currentIdx];
+      lbImg.src = s.src;
+      lbImg.width = s.w;
+      lbImg.height = s.h;
+      lbImg.alt = s.alt;
+      lbTitle.textContent = s.title;
+      modal.showModal();
+      closeBtn.focus();
+    });
+
+    const closeModal = () => {
+      if (modal.open) modal.close();
+      openBtn.focus();
+    };
+
+    closeBtn.addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+    modal.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeModal();
+    });
+  }
+
+  selectShot(0);
+}
+
+function initCompareFilter() {
+  const chips = Array.from(document.querySelectorAll("[data-cmp-filter]"));
+  const search = document.getElementById("compare-search");
+  const rows = Array.from(document.querySelectorAll("#compare-tbody tr"));
+  const table = document.getElementById("compare-table");
+  const empty = document.getElementById("compare-empty");
+  const resetBtn = document.getElementById("compare-reset-btn");
+  if (!rows.length) return;
+
+  let activeCat = "all";
+
+  const applyFilter = () => {
+    const q = (search?.value || "").trim().toLowerCase();
+    let visible = 0;
+    for (const row of rows) {
+      const catOk = activeCat === "all" || row.dataset.cat === activeCat;
+      const textOk = !q || row.textContent.toLowerCase().includes(q);
+      const show = catOk && textOk;
+      row.classList.toggle("hidden", !show);
+      if (show) visible++;
+    }
+    if (empty) empty.classList.toggle("hidden", visible > 0);
+    if (table) table.classList.toggle("hidden", visible === 0);
+  };
+
+  chips.forEach((c) => {
+    c.addEventListener("click", () => {
+      activeCat = c.dataset.cmpFilter;
+      chips.forEach((x) => {
+        const on = x.dataset.cmpFilter === activeCat;
+        x.classList.toggle("active", on);
+        x.setAttribute("aria-pressed", String(on));
+      });
+      applyFilter();
+    });
+  });
+
+  if (search) search.addEventListener("input", applyFilter);
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      activeCat = "all";
+      if (search) search.value = "";
+      chips.forEach((x) => {
+        const on = x.dataset.cmpFilter === "all";
+        x.classList.toggle("active", on);
+        x.setAttribute("aria-pressed", String(on));
+      });
+      applyFilter();
+    });
+  }
+}
+
+function initInstall() {
+  const tabs = Array.from(document.querySelectorAll("[data-os]"));
+  const cmdEl = document.getElementById("install-cmd");
+  const noteEl = document.getElementById("install-note");
+  const copyBtn = document.getElementById("copy-cmd-btn");
+  const statusEl = document.getElementById("copy-status");
+  if (!tabs.length || !cmdEl || !copyBtn) return;
+
+  let currentOs = "windows";
+  let statusTimer = 0;
+
+  const setOs = (os) => {
+    const data = INSTALL_COMMANDS[os];
+    if (!data) return;
+    currentOs = os;
+    cmdEl.textContent = data.cmd;
+    if (noteEl) noteEl.innerHTML = data.note;
+    if (statusEl) statusEl.textContent = "";
+    tabs.forEach((t) => {
+      const on = t.dataset.os === os;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", String(on));
+    });
+  };
+
+  tabs.forEach((t) => t.addEventListener("click", () => setOs(t.dataset.os)));
+
+  copyBtn.addEventListener("click", async () => {
+    const text = INSTALL_COMMANDS[currentOs].cmd;
+    clearTimeout(statusTimer);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (!ok) throw new Error("copy failed");
+      }
+      if (statusEl) statusEl.textContent = "Copied command";
+    } catch {
+      if (statusEl) statusEl.textContent = "Copy blocked; select command manually";
+    }
+    statusTimer = setTimeout(() => {
+      if (statusEl) statusEl.textContent = "";
+    }, 3500);
+  });
+}
+
+initThemes();
+initMobileMenu();
+initRamBoard();
+initGallery();
+initCompareFilter();
+initInstall();

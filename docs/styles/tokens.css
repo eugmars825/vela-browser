@@ -1,0 +1,164 @@
+/* Vela Browser Website centralized theme tokens. Zero raw hex outside this file. */
+
+:root {
+  --font-display: "Segoe UI Variable Display", "Bahnschrift", "SF Pro Compressed", "Arial Narrow", system-ui, sans-serif;
+  --font-ui: "SF Pro", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Code", "SF Mono", ui-monospace, monospace;
+
+  --container-max: 1180px;
+  --space-section-sm: clamp(44px, 6vw, 72px);
+  --space-section-lg: clamp(64px, 9vw, 108px);
+  --radius-poster-bottom: 38px;
+  --radius-hero-card: 26px;
+  --radius-card: 22px;
+  --radius-md: 12px;
+  --radius-sm: 6px;
+  --radius-pill: 999px;
+  --hit-min: 44px;
+
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-mid: 210ms;
+}
+
+/* Primary Theme: Dust Slant */
+:root,
+[data-theme="dust-slant"] {
+  color-scheme: dark;
+  --surface-base: #0a0a0a;
+  --surface-header: #0a0a0a;
+  --surface-elevated: #171614;
+  --surface-card: #171614;
+  --surface-recessed: #1f1e1c;
+  --surface-hover: #252422;
+  --surface-active: #2e2c29;
+  --surface-backdrop: rgba(10, 10, 10, 0.86);
+
+  --poster-bg: #cc3700;
+  --poster-streak: rgba(255, 106, 31, 0.36);
+  --poster-burn: rgba(112, 24, 0, 0.68);
+  --poster-silhouette: #ff2e93;
+  --poster-ink: #0a0a0a;
+  --poster-well: rgba(10, 10, 10, 0.52);
+  --poster-bone: #f6f1e7;
+
+  --border-subtle: rgba(246, 241, 231, 0.14);
+  --border-strong: rgba(246, 241, 231, 0.24);
+  --card-border: transparent;
+  --track-empty: rgba(246, 241, 231, 0.14);
+
+  --text-primary: #f6f1e7;
+  --text-secondary: rgba(246, 241, 231, 0.78);
+  --text-muted: #a6a29a;
+
+  --action-primary: #ff4b0a;
+  --action-primary-hover: #ff6a1f;
+  --action-primary-text: #0a0a0a;
+  --action-bone: #f6f1e7;
+  --action-bone-text: #0a0a0a;
+  --action-soft: rgba(255, 75, 10, 0.18);
+
+  --accent-peak: #ff2e93;
+  --accent-peak-text: #0a0a0a;
+  --accent-unit: #ff7c4d;
+
+  --engine-chrome: #ff8250;
+  --engine-firefox: #ff7ab8;
+
+  --slant-chip-idle: #262421;
+  --focus-ring: #f6f1e7;
+}
+
+/* Switchable Theme: Night Sky */
+[data-theme="night-sky"] {
+  color-scheme: dark;
+  --surface-base: #10131c;
+  --surface-header: #141824;
+  --surface-elevated: #1a1f2e;
+  --surface-card: #1d2334;
+  --surface-recessed: #20273b;
+  --surface-hover: #262f46;
+  --surface-active: #2e3854;
+  --surface-backdrop: rgba(8, 10, 16, 0.84);
+
+  --poster-bg: #1d2334;
+  --poster-streak: rgba(114, 142, 248, 0.18);
+  --poster-burn: rgba(8, 10, 16, 0.56);
+  --poster-silhouette: #728ef8;
+  --poster-ink: #10131c;
+  --poster-well: rgba(16, 19, 28, 0.58);
+  --poster-bone: #f1f3f8;
+
+  --border-subtle: rgba(232, 236, 245, 0.11);
+  --border-strong: rgba(232, 236, 245, 0.22);
+  --card-border: rgba(232, 236, 245, 0.09);
+  --track-empty: rgba(232, 236, 245, 0.13);
+
+  --text-primary: #f1f3f8;
+  --text-secondary: #bcc5d6;
+  --text-muted: #98a4bc;
+
+  --action-primary: #728ef8;
+  --action-primary-hover: #8aa2fa;
+  --action-primary-text: #0d1018;
+  --action-bone: #f1f3f8;
+  --action-bone-text: #0d1018;
+  --action-soft: rgba(114, 142, 248, 0.18);
+
+  --accent-peak: #eab64d;
+  --accent-peak-text: #0d1018;
+  --accent-unit: #93a9ff;
+
+  --engine-chrome: #93a9ff;
+  --engine-firefox: #f5a35e;
+
+  --slant-chip-idle: #232a3d;
+  --focus-ring: #9bb1fb;
+}
+
+/* Switchable Theme: Warm Paper */
+[data-theme="warm-paper"] {
+  color-scheme: light;
+  --surface-base: #f7f4ee;
+  --surface-header: #efeae0;
+  --surface-elevated: #fffdf9;
+  --surface-card: #fffdf9;
+  --surface-recessed: #e6dfd3;
+  --surface-hover: #e2dacd;
+  --surface-active: #d7cebe;
+  --surface-backdrop: rgba(26, 32, 44, 0.56);
+
+  --poster-bg: #263142;
+  --poster-streak: rgba(214, 158, 46, 0.24);
+  --poster-burn: rgba(15, 23, 42, 0.52);
+  --poster-silhouette: #d69e2e;
+  --poster-ink: #1a202c;
+  --poster-well: rgba(26, 32, 44, 0.52);
+  --poster-bone: #fffdf9;
+
+  --border-subtle: rgba(26, 32, 44, 0.12);
+  --border-strong: rgba(26, 32, 44, 0.24);
+  --card-border: rgba(26, 32, 44, 0.10);
+  --track-empty: rgba(26, 32, 44, 0.13);
+
+  --text-primary: #1a202c;
+  --text-secondary: #364152;
+  --text-muted: #4b5563;
+
+  --action-primary: #2d4ad4;
+  --action-primary-hover: #243cb3;
+  --action-primary-text: #ffffff;
+  --action-bone: #fffdf9;
+  --action-bone-text: #1a202c;
+  --action-soft: rgba(45, 74, 212, 0.10);
+
+  --accent-peak: #9e6b0a;
+  --accent-peak-text: #fffdf9;
+  --accent-unit: #2d4ad4;
+
+  --engine-chrome: #2d4ad4;
+  --engine-firefox: #944308;
+
+  --slant-chip-idle: #e6dfd3;
+  --focus-ring: #2d4ad4;
+}

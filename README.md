@@ -2,6 +2,8 @@
 
 An Arc-style, ultra-low-RAM, cross-platform desktop browser (**Windows 10/11, macOS, Linux**) written in Rust (`3.47 MB` release binary) with live **Chrome Core / Firefox Core** engine switching, the **Dust Slant** design system, and full old-browser data migration.
 
+**Website:** https://eugmars825.github.io/vela-browser/
+
 ![Vela Browser Home with Split View, Link-to-Right, Focus Curtain, Zoom Pill, and Live RAM HUD](./screenshots/02_home_split_zoom.png)
 
 ## Why Switch to Vela
