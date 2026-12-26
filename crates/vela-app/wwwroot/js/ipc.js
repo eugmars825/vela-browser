@@ -36,6 +36,13 @@ function armMotionReady() {
   });
 }
 
+export function applyOs(osName) {
+  if (!osName) return;
+  const norm = String(osName).toLowerCase();
+  const val = norm.includes("mac") ? "macos" : norm.includes("win") ? "windows" : norm.includes("linux") ? "linux" : norm;
+  document.documentElement.setAttribute("data-os", val);
+}
+
 export function applyTheme(settings, customTheme, supportsNativeGlass) {
   const raw = (settings && settings.theme) || "dust-slant";
   const mapped = raw === "dark" ? "glass-dark" : raw === "light" ? "glass-light" : raw;

@@ -1,5 +1,5 @@
 import { icon } from "./icons.js";
-import { applyTheme, on, post } from "./ipc.js";
+import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const bar = document.getElementById("peek-bar");
 let peekData = { url: "about:blank", engine: "chrome", theme: "dust-slant", window_material: "mica", supports_native_glass: false };
@@ -9,6 +9,20 @@ function esc(s) {
 }
 
 function render() {
+  if (!bar.dataset.dragWired) {
+    bar.dataset.dragWired = "1";
+    bar.addEventListener("mousedown", (e) => {
+      if (e.button === 0 && !e.target.closest("button, input, a")) {
+        post("window_drag", { target: "peek" });
+      }
+    });
+    bar.addEventListener("dblclick", (e) => {
+      if (!e.target.closest("button, input, a")) {
+        post("window_toggle_maximize", { target: "peek" });
+      }
+    });
+  }
+  applyOs(peekData.os_name);
   applyTheme({ theme: peekData.theme, window_material: peekData.window_material }, peekData.custom_theme, peekData.supports_native_glass);
   bar.innerHTML = `
     <span class="pill-tag ${esc(peekData.engine)}">${esc(peekData.engine)}</span>

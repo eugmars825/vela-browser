@@ -67,14 +67,53 @@ impl VelaState {
                 self.broadcast_state(window);
                 json!({ "ok": true, "snapshot": self.snapshot_json(window) })
             }
-            "window_drag" => { let _ = window.drag_window(); json!({ "ok": true }) }
+            "window_drag" => {
+                let target = msg.get("target").and_then(|v| v.as_str()).unwrap_or("");
+                match target {
+                    "peek" => {
+                        if let Some(ref pk) = self.peek_win {
+                            let _ = pk.window.drag_window();
+                        }
+                    }
+                    "mini" => {
+                        if let Some(ref mn) = self.mini_win {
+                            let _ = mn.window.drag_window();
+                        }
+                    }
+                    _ => {
+                        let _ = window.drag_window();
+                    }
+                }
+                json!({ "ok": true })
+            }
             "window_minimize" => { window.set_minimized(true); json!({ "ok": true }) }
             "window_toggle_maximize" => {
-                let next = !window.is_maximized();
-                window.set_maximized(next);
-                self.persist_window_geometry(window);
-                self.broadcast_state(window);
-                json!({ "ok": true, "maximized": next })
+                let target = msg.get("target").and_then(|v| v.as_str()).unwrap_or("");
+                match target {
+                    "peek" => {
+                        let mut next = false;
+                        if let Some(ref pk) = self.peek_win {
+                            next = !pk.window.is_maximized();
+                            pk.window.set_maximized(next);
+                        }
+                        json!({ "ok": true, "maximized": next })
+                    }
+                    "mini" => {
+                        let mut next = false;
+                        if let Some(ref mn) = self.mini_win {
+                            next = !mn.window.is_maximized();
+                            mn.window.set_maximized(next);
+                        }
+                        json!({ "ok": true, "maximized": next })
+                    }
+                    _ => {
+                        let next = !window.is_maximized();
+                        window.set_maximized(next);
+                        self.persist_window_geometry(window);
+                        self.broadcast_state(window);
+                        json!({ "ok": true, "maximized": next })
+                    }
+                }
             }
             "window_drag_resize" => {
                 let dir = match msg.get("direction").and_then(|v| v.as_str()).unwrap_or("") {

@@ -1,5 +1,5 @@
 import { icon } from "./icons.js";
-import { applyTheme, on, post } from "./ipc.js";
+import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const root = document.getElementById("topbar");
 let state = null;
@@ -76,10 +76,10 @@ function mount() {
       <button class="tb-chip icon-only" id="tb-focus" type="button" title="Focus Curtain (Ctrl+Shift+F)" aria-label="Toggle Focus Curtain">${icon("focus")}</button>
       <button class="tb-chip" id="tb-notes" type="button" title="Encrypted Notes (Ctrl+Shift+N)" aria-label="Toggle Notes">${icon("notes")}<span>Notes</span></button>
       <button class="tb-chip icon-only" id="tb-mini" type="button" title="Mini Window (Alt+N)" aria-label="Open Mini Window">${icon("miniWindow")}</button>
-      <span class="tb-sep" aria-hidden="true"></span>
-      <button class="win-btn" id="win-min" type="button" title="Minimize" aria-label="Minimize window">${icon("winMin")}</button>
-      <button class="win-btn" id="win-max" type="button" title="Maximize or restore" aria-label="Maximize or restore window">${icon("winMax")}</button>
-      <button class="win-btn close" id="win-close" type="button" title="Close" aria-label="Close window">${icon("close")}</button>
+      <span class="tb-sep tb-win-ctrl" aria-hidden="true"></span>
+      <button class="win-btn tb-win-ctrl" id="win-min" type="button" title="Minimize" aria-label="Minimize window">${icon("winMin")}</button>
+      <button class="win-btn tb-win-ctrl" id="win-max" type="button" title="Maximize or restore" aria-label="Maximize or restore window">${icon("winMax")}</button>
+      <button class="win-btn close tb-win-ctrl" id="win-close" type="button" title="Close" aria-label="Close window">${icon("close")}</button>
     </div>
     <form class="tb-find-bar hidden" id="tb-find-bar" role="search">
       <input id="tb-find-input" class="tb-find-input" type="text" placeholder="Find on page..." aria-label="Find on page" />
@@ -289,6 +289,7 @@ function updateSiteIcon(isEditing) {
 function update() {
   if (!state) return;
   mount();
+  applyOs(state.os_name);
   applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
 
   const tab = state.tabs?.find((t) => t.id === state.active_tab_id);

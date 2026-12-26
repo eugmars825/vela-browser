@@ -1301,6 +1301,103 @@ def main():
         assert any(m.get("action") == "close_overlay" for m in page.evaluate("window.__posted"))
         checks.append(f"apple-hig: 402x874 Home+Welcome single-row nav ({hig_nav['navH']:.0f}px), icon close ({hig_nav['closeW']:.0f}px), >=44px targets, 200% zoom reflow & Esc OK")
 
+        # macOS native traffic-light window chrome checks
+        mac_state_json = json.dumps({**MOCK_STATE, "os_name": "macOS"})
+        page.set_viewport_size({"width": 1024, "height": 38})
+        page.goto(f"{base}/topbar.html")
+        page.wait_for_selector("#win-close")
+        page.wait_for_timeout(30)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_state_json} }})")
+        page.wait_for_timeout(25)
+        mac_tb = page.evaluate("""() => {
+          const ids = ['#win-min', '#win-max', '#win-close', '.tb-sep.tb-win-ctrl'];
+          return {
+            os: document.documentElement.dataset.os,
+            widths: ids.map((s) => document.querySelector(s)?.getBoundingClientRect().width ?? -1),
+          };
+        }""")
+        assert mac_tb["os"] == "macos", f"Expected data-os=macos on topbar, got {mac_tb}"
+        assert all(w == 0 for w in mac_tb["widths"]), f"Expected Windows controls hidden on macOS, got {mac_tb}"
+
+        for sb_w in (256, 200):
+            page.set_viewport_size({"width": sb_w, "height": 820})
+            page.goto(f"{base}/sidebar.html")
+            page.wait_for_selector("#btn-brand-home")
+            page.wait_for_timeout(30)
+            page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_state_json} }})")
+            page.wait_for_timeout(25)
+            mac_sb = page.evaluate("""() => {
+              const strip = document.querySelector('.sb-poster-strip').getBoundingClientRect();
+              const brand = document.getElementById('btn-brand-home').getBoundingClientRect();
+              return {
+                os: document.documentElement.dataset.os,
+                stripH: Math.round(strip.height),
+                brandLeft: brand.left,
+                overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+              };
+            }""")
+            assert mac_sb["os"] == "macos", f"Expected data-os=macos on sidebar ({sb_w}px), got {mac_sb}"
+            assert mac_sb["stripH"] == 38, f"Expected 38px header strip on macOS sidebar ({sb_w}px), got {mac_sb}"
+            assert mac_sb["brandLeft"] >= 72, f"Expected brand clear of traffic lights (>=72px) at {sb_w}px, got {mac_sb}"
+            assert not mac_sb["overflow"], f"Horizontal overflow on macOS sidebar at {sb_w}px: {mac_sb}"
+            page.evaluate("""() => {
+              window.__posted = [];
+              const el = document.querySelector('.sb-poster-strip');
+              el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+            }""")
+            page.wait_for_timeout(15)
+            assert any(m.get("action") == "window_drag" for m in page.evaluate("window.__posted")), f"macOS sidebar strip ({sb_w}px) mousedown did not post window_drag"
+
+        mac_mini_sb_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "sidebar_mini": True})
+        page.set_viewport_size({"width": 76, "height": 820})
+        page.goto(f"{base}/sidebar.html")
+        page.wait_for_selector("#btn-collapse")
+        page.wait_for_timeout(30)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_mini_sb_json} }})")
+        page.wait_for_timeout(25)
+        mac_msb = page.evaluate("""() => {
+          const sp = document.getElementById('mac-traffic-spacer').getBoundingClientRect();
+          const strip = document.querySelector('.sb-poster-strip').getBoundingClientRect();
+          return {
+            spacerH: Math.round(sp.height),
+            stripTop: Math.round(strip.top),
+            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          };
+        }""")
+        assert mac_msb["spacerH"] == 38 and mac_msb["stripTop"] >= 38, f"Expected 38px mini traffic spacer above strip, got {mac_msb}"
+        assert not mac_msb["overflow"], f"Horizontal overflow on macOS mini sidebar (76px): {mac_msb}"
+
+        for page_name, ev_name, close_sel, target_name, bar_h in (
+            ("peek.html", "peek_info", "#pk-close", "peek", 44),
+            ("mini.html", "mini_info", "#mini-close", "mini", 46),
+        ):
+            page.set_viewport_size({"width": 520, "height": bar_h})
+            page.goto(f"{base}/{page_name}")
+            page.wait_for_selector(".float-bar")
+            page.wait_for_timeout(20)
+            info_json = json.dumps({"url": "https://example.com/", "engine": "chrome", "os_name": "macOS", "theme": "dust-slant", "window_material": "solid", "supports_native_glass": False})
+            page.evaluate(f"window.__velaReceive({{ event: '{ev_name}', data: {info_json} }})")
+            page.wait_for_timeout(20)
+            mac_fl = page.evaluate(f"""() => {{
+              const bar = document.querySelector('.float-bar');
+              const cs = getComputedStyle(bar);
+              const closeEl = document.querySelector('{close_sel}');
+              return {{
+                os: document.documentElement.dataset.os,
+                padLeft: parseFloat(cs.paddingLeft),
+                closeDisplay: closeEl ? getComputedStyle(closeEl).display : 'missing',
+              }};
+            }}""")
+            assert mac_fl["os"] == "macos" and mac_fl["padLeft"] >= 72 and mac_fl["closeDisplay"] == "none", f"macOS {page_name} chrome check failed: {mac_fl}"
+            page.evaluate("""() => {
+              window.__posted = [];
+              const el = document.querySelector('.float-bar');
+              el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+            }""")
+            page.wait_for_timeout(15)
+            assert any(m.get("action") == "window_drag" and m.get("target") == target_name for m in page.evaluate("window.__posted")), f"macOS {page_name} mousedown did not post window_drag target={target_name}"
+        checks.append("macos chrome: native traffic-light insets (topbar/256px/200px/76px mini/peek/mini), hidden Win controls & drag OK")
+
         browser.close()
 
     httpd.shutdown()

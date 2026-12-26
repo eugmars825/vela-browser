@@ -1,5 +1,5 @@
 import { icon } from "./icons.js";
-import { applyTheme, on, post } from "./ipc.js";
+import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const bar = document.getElementById("mini-bar");
 let miniData = { url: "about:blank", engine: "chrome", space_name: "Personal", theme: "dust-slant", window_material: "mica", supports_native_glass: false };
@@ -9,6 +9,20 @@ function esc(s) {
 }
 
 function render() {
+  if (!bar.dataset.dragWired) {
+    bar.dataset.dragWired = "1";
+    bar.addEventListener("mousedown", (e) => {
+      if (e.button === 0 && !e.target.closest("button, input, a")) {
+        post("window_drag", { target: "mini" });
+      }
+    });
+    bar.addEventListener("dblclick", (e) => {
+      if (!e.target.closest("button, input, a")) {
+        post("window_toggle_maximize", { target: "mini" });
+      }
+    });
+  }
+  applyOs(miniData.os_name);
   applyTheme({ theme: miniData.theme, window_material: miniData.window_material }, miniData.custom_theme, miniData.supports_native_glass);
   bar.innerHTML = `
     <span class="pill-tag ${esc(miniData.engine)}">${esc(miniData.engine)}</span>

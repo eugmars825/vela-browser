@@ -13,6 +13,9 @@ pub(crate) const SHARED_BROWSER_ARGS: &str = "--renderer-process-limit=2 --js-fl
 pub(crate) const TOPBAR_H: i32 = 38;
 pub(crate) const INSET: i32 = 6;
 pub(crate) const NOTES_W: i32 = 320;
+#[cfg(target_os = "macos")]
+pub(crate) const MINI_SIDEBAR_W: i32 = 76;
+#[cfg(not(target_os = "macos"))]
 pub(crate) const MINI_SIDEBAR_W: i32 = 64;
 
 const SIDEBAR_HTML: &str = include_str!("../wwwroot/sidebar.html");
@@ -163,8 +166,17 @@ fn hydrate_html(html: String, snap: &AppearanceSnapshot) -> String {
     let theme = sanitize_html_attr(normalize_theme_id(&snap.theme));
     let material = sanitize_html_attr(normalize_material_id(&snap.material));
     let native = if snap.native_glass { "true" } else { "false" };
+    let os = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "desktop"
+    };
     let replacement = format!(
-        "<html lang=\"en\" data-theme=\"{theme}\" data-material=\"{material}\" data-native-glass=\"{native}\""
+        "<html lang=\"en\" data-theme=\"{theme}\" data-material=\"{material}\" data-native-glass=\"{native}\" data-os=\"{os}\""
     );
     let mut out = String::with_capacity(html.len() + 64);
     out.push_str(&html[..start]);

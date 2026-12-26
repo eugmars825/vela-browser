@@ -1,5 +1,5 @@
 import { faviconHtml, icon } from "./icons.js";
-import { applyTheme, on, post } from "./ipc.js";
+import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
@@ -231,6 +231,20 @@ function renderTabRow(tab, activeId) {
 
 function render() {
   if (!state) return;
+  if (!app.dataset.dragWired) {
+    app.dataset.dragWired = "1";
+    app.addEventListener("mousedown", (e) => {
+      if (e.button === 0 && e.target.closest(".sb-poster-strip, .mac-traffic-spacer") && !e.target.closest("button, input, a")) {
+        post("window_drag");
+      }
+    });
+    app.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".sb-poster-strip, .mac-traffic-spacer") && !e.target.closest("button, input, a")) {
+        post("window_toggle_maximize");
+      }
+    });
+  }
+  applyOs(state.os_name);
   const activeId = document.activeElement?.id;
   if (activeId === "sb-url" || activeId === "folder-rename-input" || activeId === "space-rename-input") {
     pendingRenderAfterBlur = true;
@@ -272,6 +286,7 @@ function render() {
     const hasVaultPrompt = Boolean(state.pending_autofill || state.pending_save_login);
     const hasHealPrompt = Boolean(state.pending_auto_heal);
     app.innerHTML = `
+      <div class="mac-traffic-spacer" id="mac-traffic-spacer" aria-hidden="true"></div>
       <div class="sb-poster-strip">
         <button class="brand-mark" id="btn-brand-home" type="button" title="Home" aria-label="Open Home page">${icon("vela")}</button>
         <button class="icon-btn active" id="btn-collapse" type="button" title="Expand sidebar (${mod}+S)" aria-label="Expand sidebar" aria-pressed="true">${icon("collapse")}</button>

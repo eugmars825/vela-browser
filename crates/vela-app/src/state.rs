@@ -528,6 +528,15 @@ impl VelaState {
         if !glass_on {
             platform::set_window_bg_color(raw, r, g, b);
         }
+        #[cfg(target_os = "macos")]
+        {
+            window.set_theme(Some(if is_dark {
+                tao::window::Theme::Dark
+            } else {
+                tao::window::Theme::Light
+            }));
+            window.set_background_color(Some((r, g, b, 255)));
+        }
         let native_glass = platform::supports_native_glass();
         if let Ok(mut snap) = self.appearance.lock() {
             snap.theme = normalize_theme_id(&self.settings.theme).to_string();
@@ -558,6 +567,15 @@ impl VelaState {
             if !pk_glass {
                 platform::set_window_bg_color(pk_raw, r, g, b);
             }
+            #[cfg(target_os = "macos")]
+            {
+                pk.window.set_theme(Some(if is_dark {
+                    tao::window::Theme::Dark
+                } else {
+                    tao::window::Theme::Light
+                }));
+                pk.window.set_background_color(Some((r, g, b, 255)));
+            }
             apply_chrome_webview_appearance(&pk.bar_wv, chrome_rgba, is_dark);
         }
         if let Some(ref mn) = self.mini_win {
@@ -565,6 +583,15 @@ impl VelaState {
             let mn_glass = platform::apply_window_material(mn_raw, eff_mat, is_dark);
             if !mn_glass {
                 platform::set_window_bg_color(mn_raw, r, g, b);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                mn.window.set_theme(Some(if is_dark {
+                    tao::window::Theme::Dark
+                } else {
+                    tao::window::Theme::Light
+                }));
+                mn.window.set_background_color(Some((r, g, b, 255)));
             }
             apply_chrome_webview_appearance(&mn.bar_wv, chrome_rgba, is_dark);
         }
@@ -709,6 +736,7 @@ impl VelaState {
                 json!({
                     "url": pk.url,
                     "engine": pk.engine.as_str(),
+                    "os_name": platform::os_display_name(),
                     "theme": self.settings.theme,
                     "window_material": self.settings.window_material,
                     "supports_native_glass": native_glass,
@@ -730,6 +758,7 @@ impl VelaState {
                     "url": mn.url,
                     "engine": mn.engine.as_str(),
                     "space_name": sp_name,
+                    "os_name": platform::os_display_name(),
                     "theme": self.settings.theme,
                     "window_material": self.settings.window_material,
                     "supports_native_glass": native_glass,
@@ -1974,14 +2003,26 @@ impl VelaState {
         let fx = (ppos.x as f64 / pscale) + (psize.width - w) / 2.0;
         let fy = (ppos.y as f64 / pscale) + (psize.height - h) / 2.0;
 
-        let fw = WindowBuilder::new()
+        let mut fw_builder = WindowBuilder::new()
             .with_title(title)
-            .with_decorations(false)
             .with_always_on_top(true)
             .with_position(LogicalPosition::new(fx.max(40.0), fy.max(40.0)))
-            .with_inner_size(LogicalSize::new(w, h))
-            .build(event_loop)
-            .map_err(|e| e.to_string())?;
+            .with_inner_size(LogicalSize::new(w, h));
+        #[cfg(not(target_os = "macos"))]
+        {
+            fw_builder = fw_builder.with_decorations(false);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use tao::platform::macos::WindowBuilderExtMacOS;
+            fw_builder = fw_builder
+                .with_decorations(true)
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+                .with_fullsize_content_view(true)
+                .with_traffic_light_inset(LogicalPosition::new(12.0, (bar_h - 16.0).max(16.0)));
+        }
+        let fw = fw_builder.build(event_loop).map_err(|e| e.to_string())?;
         let fw_raw = window_raw_handle_isize(&fw);
         let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
         let eff_mat = effective_material(&self.settings.theme, &self.settings.window_material);
@@ -1990,6 +2031,15 @@ impl VelaState {
         let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
         if !fw_glass {
             platform::set_window_bg_color(fw_raw, r, g, b);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            fw.set_theme(Some(if is_dark {
+                tao::window::Theme::Dark
+            } else {
+                tao::window::Theme::Light
+            }));
+            fw.set_background_color(Some((r, g, b, 255)));
         }
         let chrome_rgba = if fw_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
 

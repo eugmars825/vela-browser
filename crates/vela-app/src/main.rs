@@ -65,9 +65,22 @@ fn main() {
 
     let mut win_builder = WindowBuilder::new()
         .with_title("Vela")
-        .with_decorations(false)
         .with_inner_size(LogicalSize::new(init_w, init_h))
         .with_min_inner_size(LogicalSize::new(400.0, 480.0));
+    #[cfg(not(target_os = "macos"))]
+    {
+        win_builder = win_builder.with_decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::WindowBuilderExtMacOS;
+        win_builder = win_builder
+            .with_decorations(true)
+            .with_titlebar_transparent(true)
+            .with_title_hidden(true)
+            .with_fullsize_content_view(true)
+            .with_traffic_light_inset(LogicalPosition::new(12.0, 22.0));
+    }
     if let (Some(wx), Some(wy)) = (settings.window_x, settings.window_y)
         && wx >= -2000 && wx <= 8000 && wy >= -100 && wy <= 4000
     {
@@ -86,6 +99,15 @@ fn main() {
     let init_glass_on = platform::apply_window_material(raw_hwnd, init_eff_mat, init_dark);
     if !init_glass_on {
         platform::set_window_bg_color(raw_hwnd, init_r, init_g, init_b);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        window.set_theme(Some(if init_dark {
+            tao::window::Theme::Dark
+        } else {
+            tao::window::Theme::Light
+        }));
+        window.set_background_color(Some((init_r, init_g, init_b, 255)));
     }
     let init_chrome_rgba = if init_glass_on {
         (0, 0, 0, 0)
@@ -373,6 +395,38 @@ fn main() {
                         state.last_geom_save = std::time::Instant::now();
                         state.persist_window_geometry(&window);
                     }
+                } else if let Some(ref pk) = state.peek_win
+                    && pk.window.id() == window_id
+                {
+                    let scale = pk.window.scale_factor();
+                    let sz = pk.window.inner_size().to_logical::<f64>(scale);
+                    let w = sz.width.max(200.0);
+                    let h = sz.height.max(160.0);
+                    let bar_h = 44.0;
+                    let _ = pk.bar_wv.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, 0.0).into(),
+                        size: LogicalSize::new(w, bar_h).into(),
+                    });
+                    let _ = pk.content_wv.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, bar_h).into(),
+                        size: LogicalSize::new(w, (h - bar_h).max(100.0)).into(),
+                    });
+                } else if let Some(ref mn) = state.mini_win
+                    && mn.window.id() == window_id
+                {
+                    let scale = mn.window.scale_factor();
+                    let sz = mn.window.inner_size().to_logical::<f64>(scale);
+                    let w = sz.width.max(200.0);
+                    let h = sz.height.max(160.0);
+                    let bar_h = 46.0;
+                    let _ = mn.bar_wv.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, 0.0).into(),
+                        size: LogicalSize::new(w, bar_h).into(),
+                    });
+                    let _ = mn.content_wv.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, bar_h).into(),
+                        size: LogicalSize::new(w, (h - bar_h).max(100.0)).into(),
+                    });
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
