@@ -129,7 +129,7 @@ const INSTALL_COMMANDS = {
       "./scripts/build_macos.sh",
       "open dist/Vela.app",
     ].join("\n"),
-    note: 'Requires macOS 12+ and Xcode Command Line Tools. Prebuilt universal .tar.gz and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Package a DMG locally with scripts/package_macos_dmg.sh; signing and notarization await certificates.',
+    note: 'Requires macOS 12+ and Xcode Command Line Tools. Prebuilt universal .dmg (Vela.app + /Applications, ad-hoc signed for Apple Silicon and Intel) and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Package locally with scripts/package_macos_dmg.sh.',
   },
   linux: {
     cmd: [

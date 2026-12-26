@@ -75,9 +75,9 @@ IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.43ms`, `p95=15.64ms`, `ma
 Prebuilt binaries for Windows, macOS (universal), and Linux are published on GitHub Releases:
 
 - **Latest Release:** https://github.com/eugmars825/vela-browser/releases/latest
-- **Assets:** Windows `.zip`, macOS universal `.tar.gz`, Linux `.tar.gz`, and `SHA256SUMS.txt`
+- **Assets:** Windows `.zip`, macOS universal `.dmg`, Linux `.tar.gz`, and `SHA256SUMS.txt`
 
-Binaries are currently unsigned while optional signing hooks are in place (secret-gated Windows Authenticode signing in CI; macOS `codesign` and `notarytool` support in `scripts/package_macos_dmg.sh`). Verify downloads against `SHA256SUMS.txt` before running.
+Binaries are currently unsigned while optional signing hooks are in place (secret-gated Windows Authenticode signing in CI; macOS `codesign` and `notarytool` support in `scripts/package_macos_dmg.sh`). The macOS universal `.dmg` is ad-hoc signed for Apple Silicon and Intel (`right-click -> Open` on first launch). Verify downloads against `SHA256SUMS.txt` before running.
 
 ## Quick Start
 

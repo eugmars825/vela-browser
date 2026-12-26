@@ -85,6 +85,16 @@ jobs:
         run: |
           lipo -create target/aarch64-apple-darwin/release/vela-browser target/x86_64-apple-darwin/release/vela-browser -output target/vela-browser-universal
           chmod +x target/vela-browser-universal
+      - name: Package universal macOS DMG
+        run: |
+          chmod +x scripts/build_macos.sh scripts/package_macos_dmg.sh
+          VELA_BIN=target/vela-browser-universal VELA_DMG_OUT=target/vela-browser-macos-universal.dmg ./scripts/package_macos_dmg.sh
+          lipo -info dist/Vela.app/Contents/MacOS/vela-browser
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: vela-macos-dmg
+          path: target/vela-browser-macos-universal.dmg
       - name: Upload universal artifact
         uses: actions/upload-artifact@v7
         with:
@@ -126,9 +136,7 @@ jobs:
           chmod +x stage/linux/vela-browser
           tar -czf "dist-release/vela-browser-${TAG}-linux-x64.tar.gz" -C stage/linux vela-browser
 
-          cp "artifacts/vela-macos-universal/vela-browser-universal" stage/macos/vela-browser
-          chmod +x stage/macos/vela-browser
-          tar -czf "dist-release/vela-browser-${TAG}-macos-universal.tar.gz" -C stage/macos vela-browser
+          cp "artifacts/vela-macos-dmg/vela-browser-macos-universal.dmg" "dist-release/vela-browser-${TAG}-macos-universal.dmg"
 
           (
             cd dist-release

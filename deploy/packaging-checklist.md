@@ -24,7 +24,7 @@
   - Package with `scripts/build_linux.sh` -> `dist/VelaBrowser-linux/` (includes MIME handler and `StartupWMClass` desktop metadata).
 
 ## Release Automation & Distribution
-- Tag-gated GitHub Release publishing (`publish-release` on `refs/tags/v*`) packages Windows `.zip`, macOS universal `.tar.gz`, Linux `.tar.gz`, and `SHA256SUMS.txt` using idempotent `gh release view` / `gh release upload --clobber` / `gh release create`.
+- Tag-gated GitHub Release publishing (`publish-release` on `refs/tags/v*`) packages Windows `.zip`, macOS universal `.dmg` (`Vela.app` with `Vela.icns`, ad-hoc signed for Apple Silicon & Intel, `/Applications` drag-and-drop), Linux `.tar.gz`, and `SHA256SUMS.txt` using idempotent `gh release view` / `gh release upload --clobber` / `gh release create`.
 - `.github/workflows/release-please.yml` uses manual `workflow_dispatch` until `Allow GitHub Actions to create and approve pull requests` is enabled in repository settings.
 - Opt-in GitHub Releases update checker runs only when invoked from Settings or Command Bar (`> updates`).
 

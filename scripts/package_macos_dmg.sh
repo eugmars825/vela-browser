@@ -12,21 +12,34 @@ if [ -z "$VERSION" ]; then
 fi
 
 APP_PATH="$ROOT/dist/Vela.app"
-DMG_PATH="$ROOT/dist/VelaBrowser-${VERSION}-macos.dmg"
+DMG_PATH="${VELA_DMG_OUT:-$ROOT/dist/VelaBrowser-${VERSION}-macos.dmg}"
 
 if [ -n "${APPLE_SIGN_IDENTITY:-}" ]; then
   codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$APP_PATH"
 else
-  echo "Unsigned local build (APPLE_SIGN_IDENTITY not set)"
+  echo "Ad-hoc signing local build (APPLE_SIGN_IDENTITY not set)"
+  codesign --force --deep --sign - "$APP_PATH"
 fi
+codesign --verify --deep --strict "$APP_PATH"
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/vela-dmg.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP_PATH" "$STAGE/Vela.app"
 ln -s /Applications "$STAGE/Applications"
 
+mkdir -p "$(dirname "$DMG_PATH")"
 rm -f "$DMG_PATH"
-hdiutil create -volname "Vela Browser" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
+for attempt in 1 2 3; do
+  if hdiutil create -volname "Vela Browser" -srcfolder "$STAGE" -fs HFS+ -ov -format UDZO "$DMG_PATH"; then
+    break
+  fi
+  if [ "$attempt" -eq 3 ]; then
+    echo "hdiutil create failed after 3 attempts" >&2
+    exit 1
+  fi
+  sleep 2
+done
+hdiutil verify "$DMG_PATH"
 
 if [ -n "${APPLE_SIGN_IDENTITY:-}" ] && [ -n "${APPLE_NOTARY_PROFILE:-}" ]; then
   xcrun notarytool submit "$DMG_PATH" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
