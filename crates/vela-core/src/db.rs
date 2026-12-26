@@ -2186,7 +2186,7 @@ impl VelaDatabase {
         let allow_sorry = ql.contains("sorry");
         let allow_problem = ql.contains("problem");
         let mut seen_tab_keys: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-        let mut seen_hist_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut seen_hist_idx: std::collections::HashMap<String, (usize, bool)> = std::collections::HashMap::new();
 
         for tab in active_tabs {
             let raw_tl = tab.title.trim().to_ascii_lowercase();
@@ -2258,11 +2258,14 @@ impl VelaDatabase {
             if !ql.is_empty() && !clean_title.to_ascii_lowercase().contains(&ql) && !ul.contains(&ql) {
                 continue;
             }
-            if !seen_hist_urls.insert(norm_url) {
-                continue;
-            }
+            let raw_t = h.title.trim();
+            let host_only = crate::adblock::normalize_host(&h.url);
+            let has_real_title = !raw_t.is_empty()
+                && !raw_t.starts_with("http://")
+                && !raw_t.starts_with("https://")
+                && !raw_t.eq_ignore_ascii_case(&host_only);
             let frecency = 400 + (h.visit_count.min(100) * 2);
-            results.push(CommandBarResult {
+            let candidate = CommandBarResult {
                 kind: "history".to_string(),
                 title: clean_title,
                 subtitle: h.url.clone(),
@@ -2270,7 +2273,19 @@ impl VelaDatabase {
                 tab_id: None,
                 engine: None,
                 score: frecency,
-            });
+            };
+            if let Some(&(prev_idx, prev_real)) = seen_hist_idx.get(&norm_url) {
+                let better = (has_real_title && !prev_real)
+                    || (has_real_title == prev_real && frecency > results[prev_idx].score);
+                if better {
+                    results[prev_idx] = candidate;
+                    seen_hist_idx.insert(norm_url, (prev_idx, has_real_title));
+                }
+                continue;
+            }
+            let idx = results.len();
+            results.push(candidate);
+            seen_hist_idx.insert(norm_url, (idx, has_real_title));
         }
 
         if !q.is_empty() {
