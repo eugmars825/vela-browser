@@ -142,11 +142,6 @@
   --rim-core: #93c5fd;
   --spotlight-ring: #93c5fd;
   --spotlight-lit: #93c5fd;
-  --stroke-marquee: rgba(147, 197, 253, 0.14);
-  --cursor-dot: #60a5fa;
-  --cursor-ring: rgba(244, 244, 246, 0.65);
-  --cursor-pill-bg: #2563eb;
-  --cursor-pill-fg: #ffffff;
 
   --poster-bg: rgba(255, 255, 255, 0.032);
   --poster-streak: transparent;
@@ -409,11 +404,6 @@
   --rim-core: #1d4ed8;
   --spotlight-ring: #1d4ed8;
   --spotlight-lit: #2563eb;
-  --stroke-marquee: rgba(37, 99, 235, 0.14);
-  --cursor-dot: #2563eb;
-  --cursor-ring: rgba(17, 18, 22, 0.45);
-  --cursor-pill-bg: #1d4ed8;
-  --cursor-pill-fg: #ffffff;
 }
 
 /* 6. Glass Light - Mica Alt */
@@ -588,11 +578,6 @@
   --rim-core: #f6f1e7;
   --spotlight-ring: #f6f1e7;
   --spotlight-lit: #f6f1e7;
-  --stroke-marquee: rgba(246, 241, 231, 0.14);
-  --cursor-dot: #ff4b0a;
-  --cursor-ring: rgba(246, 241, 231, 0.72);
-  --cursor-pill-bg: #ff4b0a;
-  --cursor-pill-fg: #0a0a0a;
 }
 
 /* Switchable Theme: Night Sky */
@@ -668,11 +653,6 @@
   --rim-core: #c7d2fe;
   --spotlight-ring: #c7d2fe;
   --spotlight-lit: #93a7ff;
-  --stroke-marquee: rgba(127, 148, 240, 0.16);
-  --cursor-dot: #7f94f0;
-  --cursor-ring: rgba(236, 240, 248, 0.65);
-  --cursor-pill-bg: #7f94f0;
-  --cursor-pill-fg: #0e131e;
 }
 
 /* Switchable Theme: Warm Paper */
@@ -749,9 +729,4 @@
   --rim-core: #1e3a8a;
   --spotlight-ring: #2d4ad4;
   --spotlight-lit: #2d4ad4;
-  --stroke-marquee: rgba(45, 74, 212, 0.14);
-  --cursor-dot: #2d4ad4;
-  --cursor-ring: rgba(24, 30, 44, 0.48);
-  --cursor-pill-bg: #2d4ad4;
-  --cursor-pill-fg: #ffffff;
 }

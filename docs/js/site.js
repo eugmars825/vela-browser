@@ -159,7 +159,7 @@ function updateMaterialStatus() {
   }
 }
 
-function applyTheme(theme) {
+function applyTheme(theme, interactive = false) {
   const next = VALID_THEMES.has(theme) ? theme : "dust-slant";
   document.documentElement.setAttribute("data-theme", next);
   try {
@@ -171,9 +171,12 @@ function applyTheme(theme) {
     btn.setAttribute("aria-pressed", String(btn.dataset.themePick === next));
   });
   updateMaterialStatus();
+  if (interactive) {
+    triggerAnim(document.getElementById("material-mode-label"), "anim-pop-in");
+  }
 }
 
-function applyMaterial(material) {
+function applyMaterial(material, interactive = false) {
   const next = VALID_MATERIALS.has(material) ? material : "mica";
   document.documentElement.setAttribute("data-material", next);
   try {
@@ -185,6 +188,9 @@ function applyMaterial(material) {
     btn.setAttribute("aria-pressed", String(btn.dataset.materialPick === next));
   });
   updateMaterialStatus();
+  if (interactive) {
+    triggerAnim(document.getElementById("material-mode-label"), "anim-pop-in");
+  }
 }
 
 function initAppearance() {
@@ -202,15 +208,15 @@ function initAppearance() {
   applyMaterial(initialMaterial);
 
   document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
-    btn.addEventListener("click", () => applyTheme(btn.dataset.themePick));
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themePick, true));
   });
   document.querySelectorAll("[data-material-pick]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const curTheme = document.documentElement.getAttribute("data-theme") || "glass-dark";
       if (!curTheme.startsWith("glass-")) {
-        applyTheme("glass-dark");
+        applyTheme("glass-dark", true);
       }
-      applyMaterial(btn.dataset.materialPick);
+      applyMaterial(btn.dataset.materialPick, true);
     });
   });
 
@@ -290,12 +296,16 @@ function initRamBoard() {
   if (!totalEl || !btns.length) return;
 
   const maxRef = 350;
-  const selectState = (key) => {
+  const selectState = (key, interactive = false) => {
     const item = RAM_STATES[key];
     if (!item) return;
     renderOdometer(totalEl, item.total);
     descEl.textContent = item.desc;
     metaEl.textContent = item.meta;
+    if (interactive) {
+      triggerAnim(descEl, "anim-swap-in");
+      triggerAnim(metaEl, "anim-swap-in");
+    }
     vHost.textContent = `${item.host.toFixed(item.host % 1 === 0 ? 1 : 2).replace(/\.00$/, ".0")} MB`;
     vChr.textContent = `${item.chrome.toFixed(key === "e2e-standby" ? 2 : 1)} MB`;
     vFf.textContent = `${item.ff.toFixed(1)} MB`;
@@ -309,8 +319,8 @@ function initRamBoard() {
     });
   };
 
-  btns.forEach((b) => b.addEventListener("click", () => selectState(b.dataset.ramState)));
-  selectState("startup");
+  btns.forEach((b) => b.addEventListener("click", () => selectState(b.dataset.ramState, true)));
+  selectState("startup", false);
 }
 
 function initGallery() {
@@ -329,8 +339,9 @@ function initGallery() {
   let currentIdx = 0;
   let modalGen = 0;
 
-  const selectShot = (idx, focusTab = false) => {
+  const selectShot = (idx, focusTab = false, interactive = false) => {
     const safeIdx = (idx + SHOTS.length) % SHOTS.length;
+    const prevIdx = currentIdx;
     currentIdx = safeIdx;
     const s = SHOTS[safeIdx];
     img.src = s.src;
@@ -339,6 +350,13 @@ function initGallery() {
     img.alt = s.alt;
     title.textContent = s.title;
     desc.textContent = s.desc;
+    if (interactive && safeIdx !== prevIdx) {
+      const forward = (safeIdx - prevIdx + SHOTS.length) % SHOTS.length <= SHOTS.length / 2;
+      img.classList.remove("anim-slide-next", "anim-slide-prev");
+      triggerAnim(img, forward ? "anim-slide-next" : "anim-slide-prev");
+      triggerAnim(title, "anim-swap-in");
+      triggerAnim(desc, "anim-swap-in");
+    }
     if (panel && tabs[safeIdx].id) {
       panel.setAttribute("aria-labelledby", tabs[safeIdx].id);
     }
@@ -352,21 +370,21 @@ function initGallery() {
   };
 
   tabs.forEach((t) => {
-    t.addEventListener("click", () => selectShot(Number(t.dataset.shot)));
+    t.addEventListener("click", () => selectShot(Number(t.dataset.shot), false, true));
     t.addEventListener("keydown", (e) => {
       const baseIdx = Number(t.dataset.shot);
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        selectShot(baseIdx + 1, true);
+        selectShot(baseIdx + 1, true, true);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        selectShot(baseIdx - 1, true);
+        selectShot(baseIdx - 1, true, true);
       } else if (e.key === "Home") {
         e.preventDefault();
-        selectShot(0, true);
+        selectShot(0, true, true);
       } else if (e.key === "End") {
         e.preventDefault();
-        selectShot(SHOTS.length - 1, true);
+        selectShot(SHOTS.length - 1, true, true);
       }
     });
   });
@@ -400,6 +418,8 @@ function initGallery() {
     };
 
     openBtn.addEventListener("click", openModal);
+    img.style.cursor = "pointer";
+    img.addEventListener("click", openModal);
     closeBtn.addEventListener("click", closeModal);
     modal.addEventListener("click", (e) => {
       if (e.target === modal) closeModal();
@@ -424,7 +444,7 @@ function initCompareFilter() {
 
   let activeCat = "all";
 
-  const applyFilter = () => {
+  const applyFilter = (interactive = false) => {
     const q = (search?.value || "").trim().toLowerCase();
     let visible = 0;
     for (const row of rows) {
@@ -432,9 +452,15 @@ function initCompareFilter() {
       const textOk = !q || row.textContent.toLowerCase().includes(q);
       const show = catOk && textOk;
       row.classList.toggle("hidden", !show);
-      if (show) visible++;
+      if (show) {
+        if (interactive) triggerAnim(row, "anim-row-in", visible * 28);
+        visible++;
+      }
     }
-    if (empty) empty.classList.toggle("hidden", visible > 0);
+    if (empty) {
+      empty.classList.toggle("hidden", visible > 0);
+      if (interactive && visible === 0) triggerAnim(empty, "anim-swap-in");
+    }
     if (table) table.classList.toggle("hidden", visible === 0);
   };
 
@@ -446,11 +472,11 @@ function initCompareFilter() {
         x.classList.toggle("active", on);
         x.setAttribute("aria-pressed", String(on));
       });
-      applyFilter();
+      applyFilter(true);
     });
   });
 
-  if (search) search.addEventListener("input", applyFilter);
+  if (search) search.addEventListener("input", () => applyFilter(true));
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
       activeCat = "all";
@@ -460,7 +486,7 @@ function initCompareFilter() {
         x.classList.toggle("active", on);
         x.setAttribute("aria-pressed", String(on));
       });
-      applyFilter();
+      applyFilter(true);
     });
   }
 }
@@ -477,13 +503,17 @@ function initInstall() {
   let currentOs = "windows";
   let statusTimer = 0;
 
-  const setOs = (os, focusTab = false) => {
+  const setOs = (os, focusTab = false, interactive = false) => {
     const data = INSTALL_COMMANDS[os];
     if (!data) return;
     currentOs = os;
     cmdEl.textContent = data.cmd;
     if (noteEl) noteEl.innerHTML = data.note;
     if (statusEl) statusEl.textContent = "";
+    if (interactive) {
+      triggerAnim(cmdEl, "anim-swap-in");
+      if (noteEl) triggerAnim(noteEl, "anim-swap-in");
+    }
     tabs.forEach((t) => {
       const on = t.dataset.os === os;
       t.classList.toggle("active", on);
@@ -495,25 +525,25 @@ function initInstall() {
   };
 
   tabs.forEach((t, idx) => {
-    t.addEventListener("click", () => setOs(t.dataset.os));
+    t.addEventListener("click", () => setOs(t.dataset.os, false, true));
     t.addEventListener("keydown", (e) => {
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        setOs(tabs[(idx + 1) % tabs.length].dataset.os, true);
+        setOs(tabs[(idx + 1) % tabs.length].dataset.os, true, true);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setOs(tabs[(idx - 1 + tabs.length) % tabs.length].dataset.os, true);
+        setOs(tabs[(idx - 1 + tabs.length) % tabs.length].dataset.os, true, true);
       } else if (e.key === "Home") {
         e.preventDefault();
-        setOs(tabs[0].dataset.os, true);
+        setOs(tabs[0].dataset.os, true, true);
       } else if (e.key === "End") {
         e.preventDefault();
-        setOs(tabs[tabs.length - 1].dataset.os, true);
+        setOs(tabs[tabs.length - 1].dataset.os, true, true);
       }
     });
   });
 
-  setOs("windows");
+  setOs("windows", false, false);
 
   copyBtn.addEventListener("click", async () => {
     const text = INSTALL_COMMANDS[currentOs].cmd;
@@ -533,9 +563,15 @@ function initInstall() {
         ta.remove();
         if (!ok) throw new Error("copy failed");
       }
-      if (statusEl) statusEl.textContent = "Copied command";
+      if (statusEl) {
+        statusEl.textContent = "Copied command";
+        triggerAnim(statusEl, "anim-pop-in");
+      }
     } catch {
-      if (statusEl) statusEl.textContent = "Copy blocked; select command manually";
+      if (statusEl) {
+        statusEl.textContent = "Copy blocked; select command manually";
+        triggerAnim(statusEl, "anim-pop-in");
+      }
     }
     statusTimer = setTimeout(() => {
       if (statusEl) statusEl.textContent = "";
@@ -738,304 +774,55 @@ function initLetterReveals() {
   headings.forEach((h) => obs.observe(h));
 }
 
-function initScrubStatement() {
-  const el = document.getElementById("scrub-statement");
-  const band = el?.closest(".scrub-band");
-  if (!el || !band) return;
-
-  const words = [];
-  const collect = (node, isEm) => {
-    if (node.nodeType === 3) {
-      node.textContent.split(/(\s+)/).forEach((part) => {
-        if (!part) return;
-        if (/^\s+$/.test(part)) {
-          words.push({ space: true, text: part });
-        } else {
-          words.push({ space: false, text: part, isEm });
-        }
-      });
-    } else if (node.nodeType === 1) {
-      const nextEm = isEm || node.classList.contains("scrub-em");
-      Array.from(node.childNodes).forEach((child) => collect(child, nextEm));
-    }
+function triggerAnim(el, cls, delayMs = 0) {
+  if (!el || isReducedMotion()) return;
+  el.classList.remove(cls);
+  if (delayMs > 0) {
+    el.style.setProperty("--row-d", `${delayMs}ms`);
+  } else {
+    el.style.removeProperty("--row-d");
+  }
+  void el.offsetWidth;
+  el.classList.add(cls);
+  const cleanup = () => {
+    el.classList.remove(cls);
+    el.style.removeProperty("--row-d");
   };
-  collect(el, false);
-  el.textContent = "";
-  const wordEls = [];
-  words.forEach((w) => {
-    if (w.space) {
-      el.appendChild(document.createTextNode(" "));
-      return;
-    }
-    const sp = document.createElement("span");
-    sp.className = w.isEm ? "scrub-word scrub-em" : "scrub-word";
-    if (isReducedMotion()) sp.classList.add("is-lit");
-    sp.textContent = w.text;
-    el.appendChild(sp);
-    wordEls.push(sp);
-  });
-
-  if (isReducedMotion() || !wordEls.length) return;
-  const update = () => {
-    const r = band.getBoundingClientRect();
-    const start = window.innerHeight * 0.88;
-    const end = window.innerHeight * 0.28;
-    const progress = Math.max(0, Math.min(1, (start - r.top) / Math.max(1, start - end)));
-    const litCount = Math.round(progress * wordEls.length);
-    wordEls.forEach((w, i) => w.classList.toggle("is-lit", i < litCount));
-  };
-  window.addEventListener("scroll", update, { passive: true });
-  window.addEventListener("resize", update, { passive: true });
-  update();
+  el.addEventListener("animationend", cleanup, { once: true });
 }
 
-function initMarquees() {
+function initClickAnimations() {
   if (isReducedMotion()) return;
-  const stroke = document.getElementById("stroke-marquee");
-  const tracks = Array.from(document.querySelectorAll(".vel-marquee")).map((wrap) => ({
-    wrap,
-    track: wrap.querySelector(".vel-track"),
-    dir: Number(wrap.dataset.dir || 1),
-    x: wrap.dataset.dir === "-1" ? -50 : 0,
-    hoverFactor: 1,
-    targetHover: 1,
-  })).filter((item) => item.track);
-
-  tracks.forEach((item) => {
-    item.wrap.addEventListener("pointerenter", () => { item.targetHover = 0.08; });
-    item.wrap.addEventListener("pointerleave", () => { item.targetHover = 1; });
-  });
-
-  let lastY = window.scrollY;
-  let velSmoothed = 0;
-  let strokeX = 0;
-  let lastT = performance.now();
-
-  const tick = (now) => {
-    const dt = Math.min(48, Math.max(4, now - lastT));
-    lastT = now;
-    const y = window.scrollY;
-    const dy = y - lastY;
-    lastY = y;
-    velSmoothed += (Math.max(-2.6, Math.min(2.6, dy * 0.045)) - velSmoothed) * 0.14;
-
-    if (stroke) {
-      const targetStrokeX = -((y * 0.12) % 360);
-      strokeX += (targetStrokeX - strokeX) * 0.12;
-      stroke.style.transform = `translate3d(${strokeX.toFixed(1)}px, 0, 0)`;
-    }
-
-    tracks.forEach((item) => {
-      item.hoverFactor += (item.targetHover - item.hoverFactor) * 0.12;
-      const baseSpeed = 0.0028 * dt * item.dir;
-      const scrollBoost = velSmoothed * 0.09 * item.dir;
-      item.x -= (baseSpeed + scrollBoost) * item.hoverFactor;
-      if (item.x <= -50) item.x += 50;
-      if (item.x >= 0) item.x -= 50;
-      item.track.style.transform = `translate3d(${item.x.toFixed(3)}%, 0, 0)`;
-    });
-
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
-function initSpecAccordion() {
-  const container = document.getElementById("spec-accordion");
-  const preview = document.getElementById("spec-float-preview");
-  const previewImg = document.getElementById("spec-float-img");
-  if (!container) return;
-
-  const items = Array.from(container.querySelectorAll(".spec-acc-item"));
-  const openItem = (target) => {
-    items.forEach((it) => {
-      const on = it === target;
-      it.classList.toggle("is-open", on);
-      const btn = it.querySelector(".spec-acc-btn");
-      if (btn) btn.setAttribute("aria-expanded", String(on));
-    });
-  };
-
-  items.forEach((it) => {
-    const btn = it.querySelector(".spec-acc-btn");
-    if (btn) {
-      btn.addEventListener("click", () => openItem(it));
-    }
-  });
-
-  if (!preview || !previewImg || isReducedMotion()) return;
-  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-
-  let tx = 0;
-  let ty = 0;
-  let x = 0;
-  let y = 0;
-  let shown = false;
-  let rafId = 0;
-
-  const step = () => {
-    x += (tx - x) * 0.18;
-    y += (ty - y) * 0.18;
-    preview.style.transform = `translate3d(${(x + 28).toFixed(1)}px, ${(y - 74).toFixed(1)}px, 0) scale(${shown ? 1 : 0.84})`;
-    if (shown || Math.abs(tx - x) > 0.5 || Math.abs(ty - y) > 0.5) {
-      rafId = requestAnimationFrame(step);
-    } else {
-      rafId = 0;
-    }
-  };
-
-  items.forEach((it) => {
-    it.addEventListener("pointerenter", (e) => {
-      const src = it.dataset.preview;
-      if (src && previewImg.getAttribute("src") !== src) {
-        previewImg.setAttribute("src", src);
-      }
-      tx = e.clientX;
-      ty = e.clientY;
-      if (!shown) {
-        x = tx;
-        y = ty;
-      }
-      shown = true;
-      preview.classList.add("is-visible");
-      if (!rafId) rafId = requestAnimationFrame(step);
-    });
-    it.addEventListener("pointermove", (e) => {
-      tx = e.clientX;
-      ty = e.clientY;
-    });
-  });
-
-  container.addEventListener("pointerleave", () => {
-    shown = false;
-    preview.classList.remove("is-visible");
-  });
-}
-
-function initFloatingVelaDock() {
-  const dock = document.getElementById("floating-vela-dock");
-  const btn = document.getElementById("floating-vela-btn");
-  const menu = document.getElementById("floating-vela-menu");
-  const glyph = document.getElementById("floating-vela-glyph");
-  if (!dock || !btn || !menu) return;
-
-  const setOpen = (open, restoreFocus = false) => {
-    dock.classList.toggle("is-open", open);
-    btn.setAttribute("aria-expanded", String(open));
-    if (!open && restoreFocus) btn.focus();
-  };
-
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    setOpen(!dock.classList.contains("is-open"));
-  });
-
-  menu.querySelectorAll("a").forEach((a) => {
-    a.addEventListener("click", () => setOpen(false));
-  });
-
   document.addEventListener("click", (e) => {
-    if (dock.classList.contains("is-open") && !dock.contains(e.target)) {
-      setOpen(false);
+    const target = e.target && e.target.closest ? e.target.closest('button, a[href], [role="tab"]') : null;
+    if (!target) return;
+
+    if (e.clientX || e.clientY) {
+      const ripple = document.createElement("span");
+      ripple.className = "click-ripple";
+      ripple.setAttribute("aria-hidden", "true");
+      ripple.style.left = `${e.clientX}px`;
+      ripple.style.top = `${e.clientY}px`;
+      document.body.appendChild(ripple);
+      let removed = false;
+      const done = () => {
+        if (removed) return;
+        removed = true;
+        ripple.remove();
+      };
+      ripple.addEventListener("animationend", done, { once: true });
+      setTimeout(done, 420);
+    }
+
+    const link = target.matches('a[href^="#"]') ? target : null;
+    if (link) {
+      const id = link.getAttribute("href").slice(1);
+      const sec = id ? document.getElementById(id) : null;
+      if (sec) {
+        triggerAnim(sec, "anim-section-arrive");
+      }
     }
   });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && dock.classList.contains("is-open")) {
-      setOpen(false, true);
-    }
-  });
-
-  let lastY = window.scrollY;
-  let rotY = 0;
-  let spinVel = 0;
-
-  const onScroll = () => {
-    const y = window.scrollY;
-    dock.classList.toggle("is-visible", y > 260);
-    spinVel += Math.max(-18, Math.min(18, (y - lastY) * 0.12));
-    lastY = y;
-  };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
-
-  if (!glyph || isReducedMotion()) return;
-  const spinLoop = () => {
-    if (Math.abs(spinVel) > 0.08) {
-      rotY += spinVel;
-      spinVel *= 0.9;
-      glyph.style.transform = `rotateY(${rotY.toFixed(1)}deg)`;
-    } else if (Math.abs(rotY % 360) > 0.5) {
-      const rem = rotY % 360;
-      const target = Math.abs(rem) > 180 ? rotY + (360 * Math.sign(rem) - rem) : rotY - rem;
-      rotY += (target - rotY) * 0.12;
-      glyph.style.transform = `rotateY(${rotY.toFixed(1)}deg)`;
-    }
-    requestAnimationFrame(spinLoop);
-  };
-  requestAnimationFrame(spinLoop);
-}
-
-function initCustomCursor() {
-  const ring = document.getElementById("vela-cursor");
-  const dot = document.getElementById("vela-cursor-dot");
-  const label = document.getElementById("vela-cursor-label");
-  if (!ring || !dot || !label || isReducedMotion()) return;
-  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-
-  let tx = -100;
-  let ty = -100;
-  let x = -100;
-  let y = -100;
-  let vis = false;
-
-  const updateTarget = (el) => {
-    if (!el || !el.closest) {
-      ring.classList.remove("is-link", "is-label");
-      return;
-    }
-    const labeled = el.closest("[data-cursor]");
-    if (labeled && labeled.dataset.cursor) {
-      label.textContent = labeled.dataset.cursor;
-      ring.classList.add("is-label");
-      ring.classList.remove("is-link");
-      return;
-    }
-    ring.classList.remove("is-label");
-    ring.classList.toggle("is-link", Boolean(el.closest("a, button, input, [role='tab']")));
-  };
-
-  window.addEventListener("pointermove", (e) => {
-    tx = e.clientX;
-    ty = e.clientY;
-    dot.style.transform = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -50%)`;
-    if (!vis) {
-      x = tx;
-      y = ty;
-      vis = true;
-      ring.classList.add("is-visible");
-      dot.classList.add("is-visible");
-    }
-    updateTarget(e.target);
-  }, { passive: true });
-
-  window.addEventListener("pointerdown", () => ring.classList.add("is-pressed"), { passive: true });
-  window.addEventListener("pointerup", () => ring.classList.remove("is-pressed"), { passive: true });
-  document.addEventListener("mouseleave", () => {
-    vis = false;
-    ring.classList.remove("is-visible");
-    dot.classList.remove("is-visible");
-  });
-
-  const loop = () => {
-    if (vis) {
-      x += (tx - x) * 0.2;
-      y += (ty - y) * 0.2;
-      ring.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-    }
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
 }
 
 initAppearance();
@@ -1049,8 +836,4 @@ initCurtainBend();
 initHeroSpotlight();
 initRollingText();
 initLetterReveals();
-initScrubStatement();
-initMarquees();
-initSpecAccordion();
-initFloatingVelaDock();
-initCustomCursor();
+initClickAnimations();
