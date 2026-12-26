@@ -1345,3 +1345,39 @@ fn glass_defaults_and_window_material_serde() {
     let parsed: RamSettings = serde_json::from_value(legacy_json).unwrap();
     assert_eq!(parsed.window_material, "mica");
 }
+
+#[test]
+fn command_bar_strips_www_and_ranks_direct_search_first() {
+    let dir = TempDir::new("omni-rank");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    let tabs = vec![Tab {
+        id: "t-wiki".into(),
+        space_id: "space-personal".into(),
+        folder_id: None,
+        group_kind: TabGroupKind::Today,
+        title: "Wikipedia".into(),
+        url: "https://www.wikipedia.org/".into(),
+        favicon_url: None,
+        engine: CoreEngine::Chrome,
+        sleep_state: TabSleepState::Active,
+        is_playing_audio: false,
+        is_pinned_audio: false,
+        scroll_y: 0.0,
+        last_active_ms: 0,
+        sort_order: 0,
+    }];
+    let results = db.search_command_bar("ww", &tabs).unwrap();
+    assert!(!results.is_empty());
+    assert_eq!(results[0].kind, "url");
+    assert!(results[0].title.contains("\"ww\""));
+    assert!(!results.iter().any(|r| r.url == "https://www.wikipedia.org/"));
+
+    db.record_visit("https://www.google.com/sorry/index?continue=x", "Sorry", None, None).unwrap();
+    let hist = db.search_command_bar("google", &tabs).unwrap();
+    assert!(!hist.iter().any(|r| r.url.contains("/sorry/index")));
+}
+
+#[test]
+fn gecko_profile_disables_webdriver_flag() {
+    assert!(vela_core::GeckoProfileManager::USER_JS.contains("user_pref(\"dom.webdriver.enabled\", false);"));
+}

@@ -29,7 +29,7 @@
 - Opt-in GitHub Releases update checker runs only when invoked from Settings or Command Bar (`> updates`).
 
 ## Safety & Hygiene (`v0.3.0` Checklist)
-- [x] Fresh `v0.3.0` verified: `0` warnings, `29/29` Rust tests (`0.46s`), `26/26` UI QA (`0` native `<select>`, `5` themes x `13` views, `0` blur-cap errors), `12/12` website QA (`7/7` HTTP 200), contrast `293/293` app + `90/90` docs, `32/32` live E2E (`caption=1px`, `visible_toplevel_leaks=0`, `supports_native_glass=True`, `Windows DPAPI`), `3.56 MB` exe (`3,728,896` bytes), `ram_probe.py` Startup `209.8 MB` (`FF 0.0 MB`), 5-Tabs `387.4 MB`, Post-Trim `323.7 MB` (`-63.7 MB`), IPC `p50=3.31ms` / `p95=15.86ms` / `max=22.61ms`
+- [x] Fresh `v0.3.0` verified: `0` warnings, `31/31` Rust tests (`0.47s`), `26/26` UI QA (`0` native `<select>`, `5` themes x `13` views, `0` blur-cap errors), `12/12` website QA (`7/7` HTTP 200), contrast `293/293` app + `90/90` docs, `32/32` live E2E (`caption=1px`, `visible_toplevel_leaks=0`, `supports_native_glass=True`, `Windows DPAPI`), `3.56 MB` exe (`3,736,576` bytes), `ram_probe.py` Startup `212.2 MB` (`FF 0.0 MB`), 5-Tabs `401.0 MB`, Post-Trim `329.7 MB` (`-71.3 MB`), IPC `p50=3.55ms` / `p95=25.49ms` / `max=28.16ms`
 - [ ] Cross-platform CI green across Windows (`windows-latest`), macOS universal (`macos-15-intel`), and Ubuntu Linux (`ubuntu-22.04`) via `.github/workflows/build-release.yml`
 - [x] Zero lingering `vela-browser.exe` or managed `firefox.exe` processes requirement documented
 - [x] No real user profiles accessed during tests (synthetic mock profiles only)

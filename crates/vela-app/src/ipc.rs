@@ -432,6 +432,7 @@ impl VelaState {
                 json!({ "ok": true, "results": results })
             }
             "cmd_submit" => {
+                let from_omni = self.omni_popup_open;
                 self.omni_popup_open = false;
                 self.toggle_command_bar(window, false, None);
                 if let Some(tid) = msg.get("tab_id").and_then(|v| v.as_str()) {
@@ -439,6 +440,16 @@ impl VelaState {
                     return json!({ "ok": true, "tab_id": tid });
                 }
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                if from_omni {
+                    return self.handle_action(
+                        "navigate",
+                        &json!({ "url": url }),
+                        window,
+                        event_loop,
+                        #[cfg(target_os = "linux")]
+                        gtk_fixed,
+                    );
+                }
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy);
                 match self.create_tab(url, eng, TabGroupKind::Today, window, #[cfg(target_os = "linux")] gtk_fixed) {
                     Ok(id) => json!({ "ok": true, "tab_id": id }),

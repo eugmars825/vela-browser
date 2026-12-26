@@ -272,6 +272,7 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
   border-bottom: 1px solid var(--border-subtle);
   gap: 8px;
   position: relative;
+  overflow: hidden;
 }
 @keyframes tbProgress {
   0% { transform: translateX(-100%); }
@@ -311,8 +312,8 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
 .tb-url-copy:hover { background: var(--surface-active); color: var(--text-primary); }
 .tb-nav-group { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .tb-url-form {
-  flex: 1 1 260px;
-  min-width: 110px;
+  flex: 1 1 160px;
+  min-width: 90px;
   max-width: 760px;
   height: 28px;
   display: flex;
@@ -358,7 +359,7 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
 .tb-chip:hover { background: var(--surface-hover); color: var(--text-primary); }
 .tb-chip.active { background: var(--action-primary); color: var(--action-primary-text); }
 .tb-chip.store-cta { background: var(--action-primary); color: var(--action-primary-text); }
-@media (max-width: 960px) {
+@media (max-width: 1080px) {
   .tb-chip span:not(.tb-dl-badge) { display: none; }
   .tb-chip { width: 26px; padding: 0; }
   .tb-ext-pins { display: none !important; }

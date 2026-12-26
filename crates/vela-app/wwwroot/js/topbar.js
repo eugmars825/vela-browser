@@ -108,11 +108,16 @@ function mount() {
     let omniTimer = 0;
     let omniSelected = false;
     urlEl.addEventListener("focus", () => { omniSelected = false; setTimeout(() => urlEl.select(), 0); });
-    urlEl.addEventListener("blur", () => { omniSelected = false; setTimeout(() => post("omnibox_close"), 140); });
+    urlEl.addEventListener("blur", () => {
+      omniSelected = false;
+      updateSiteIcon(false);
+      setTimeout(() => post("omnibox_close"), 200);
+    });
     urlEl.addEventListener("input", () => {
       omniSelected = false;
       clearTimeout(omniTimer);
       const q = urlEl.value.trim();
+      updateSiteIcon(true);
       const r = document.getElementById("tb-url-form")?.getBoundingClientRect();
       const url_rect = r ? { left: Math.round(r.left), width: Math.round(r.width) } : undefined;
       omniTimer = setTimeout(() => post("omnibox_query", { source: "topbar", query: q, url_rect }), 65);
@@ -240,6 +245,30 @@ function mount() {
   document.getElementById("tb-find-close").onclick = () => { findBar.classList.add("hidden"); if (findCount) findCount.textContent = ""; post("close_find"); };
 }
 
+function updateSiteIcon(isEditing) {
+  const siteBtn = document.getElementById("tb-site-btn");
+  if (!siteBtn) return;
+  const ov = state?.active_overlay || null;
+  const urlEl = document.getElementById("tb-url");
+  const typed = (urlEl?.value || "").trim();
+  if (isEditing && typed && typed !== lastUrl && !typed.startsWith("https://")) {
+    siteBtn.className = "tb-site-btn";
+    siteBtn.title = "Search or enter URL";
+    siteBtn.innerHTML = icon("search");
+    return;
+  }
+  if (ov) {
+    siteBtn.className = "tb-site-btn";
+    siteBtn.title = "Internal Vela view";
+    siteBtn.innerHTML = icon("vela");
+  } else {
+    const isHttps = lastUrl.startsWith("https://");
+    siteBtn.className = isHttps ? "tb-site-btn tb-https-ok" : "tb-site-btn";
+    siteBtn.title = isHttps ? "Site Controls (Secure HTTPS)" : "Site Controls";
+    siteBtn.innerHTML = icon(isHttps ? "lock" : "globe");
+  }
+}
+
 function update() {
   if (!state) return;
   mount();
@@ -261,19 +290,7 @@ function update() {
     urlEl.value = displayUrl;
   }
 
-  const siteBtn = document.getElementById("tb-site-btn");
-  if (siteBtn) {
-    if (ov) {
-      siteBtn.className = "tb-site-btn";
-      siteBtn.title = "Internal Vela view";
-      siteBtn.innerHTML = icon("vela");
-    } else {
-      const isHttps = lastUrl.startsWith("https://");
-      siteBtn.className = isHttps ? "tb-site-btn tb-https-ok" : "tb-site-btn";
-      siteBtn.title = isHttps ? "Site Controls (Secure HTTPS)" : "Site Controls";
-      siteBtn.innerHTML = icon(isHttps ? "lock" : "globe");
-    }
-  }
+  updateSiteIcon(document.activeElement === urlEl);
 
   const storeBtn = document.getElementById("tb-install-ext");
   if (storeBtn) {

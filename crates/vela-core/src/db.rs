@@ -2154,9 +2154,19 @@ impl VelaDatabase {
             }
         }
 
+        let match_raw_url = ql.starts_with("http") || ql.starts_with("www.");
+        let allow_sorry = ql.contains("sorry");
+
         for tab in active_tabs {
             let tl = tab.title.to_ascii_lowercase();
-            let ul = tab.url.to_ascii_lowercase();
+            let ul = if match_raw_url {
+                tab.url.to_ascii_lowercase()
+            } else {
+                strip_scheme_and_www(&tab.url)
+            };
+            if !allow_sorry && tab.url.contains("/sorry/index") {
+                continue;
+            }
             if ql.is_empty() || tl.contains(&ql) || ul.contains(&ql) {
                 let score = if tl.starts_with(&ql) { 900 } else { 750 };
                 results.push(CommandBarResult {
@@ -2172,6 +2182,14 @@ impl VelaDatabase {
         }
 
         for bm in self.list_bookmarks(&ql, 8)? {
+            let ul = if match_raw_url {
+                bm.url.to_ascii_lowercase()
+            } else {
+                strip_scheme_and_www(&bm.url)
+            };
+            if !ql.is_empty() && !bm.title.to_ascii_lowercase().contains(&ql) && !ul.contains(&ql) {
+                continue;
+            }
             results.push(CommandBarResult {
                 kind: "bookmark".to_string(),
                 title: bm.title,
@@ -2184,6 +2202,17 @@ impl VelaDatabase {
         }
 
         for h in self.list_history(&ql, 8)? {
+            if !allow_sorry && h.url.contains("/sorry/index") {
+                continue;
+            }
+            let ul = if match_raw_url {
+                h.url.to_ascii_lowercase()
+            } else {
+                strip_scheme_and_www(&h.url)
+            };
+            if !ql.is_empty() && !h.title.to_ascii_lowercase().contains(&ql) && !ul.contains(&ql) {
+                continue;
+            }
             let frecency = 400 + (h.visit_count.min(100) * 2);
             results.push(CommandBarResult {
                 kind: "history".to_string(),
@@ -2197,15 +2226,25 @@ impl VelaDatabase {
         }
 
         if !q.is_empty() {
-            let resolved = resolve_omnibox_input(q, &self.list_search_engines()?);
+            let search_engines = self.list_search_engines()?;
+            let resolved = resolve_omnibox_input(q, &search_engines);
+            let def_name = search_engines
+                .iter()
+                .find(|e| e.is_default)
+                .map(|e| e.name.as_str())
+                .unwrap_or("web");
             results.push(CommandBarResult {
                 kind: "url".to_string(),
-                title: if looks_like_url(q) { format!("Open {q}") } else { format!("Search web for \"{q}\"") },
+                title: if looks_like_url(q) {
+                    format!("Open {q}")
+                } else {
+                    format!("Search {def_name} for \"{q}\"")
+                },
                 subtitle: resolved.clone(),
                 url: resolved,
                 tab_id: None,
                 engine: None,
-                score: if looks_like_url(q) { 950 } else { 500 },
+                score: 960,
             });
         }
 
@@ -2239,6 +2278,15 @@ impl VelaDatabase {
         let _ = std::fs::remove_file(&backup_path);
         Self::open(data_dir)
     }
+}
+
+fn strip_scheme_and_www(url: &str) -> String {
+    let lower = url.trim().to_ascii_lowercase();
+    let no_scheme = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(&lower);
+    no_scheme.strip_prefix("www.").unwrap_or(no_scheme).to_string()
 }
 
 pub fn looks_like_url(input: &str) -> bool {

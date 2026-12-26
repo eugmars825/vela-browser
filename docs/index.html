@@ -146,8 +146,8 @@
         <div class="hero-metrics">
           <div class="metric-strip-item">
             <div class="metric-label">Startup RAM (ram_probe.py)</div>
-            <div class="metric-fig tabular">209.8<span class="unit">MB</span></div>
-            <div class="metric-note">Host 6.8 MB, Chrome 203.0 MB, Firefox 0.0 MB</div>
+            <div class="metric-fig tabular">212.2<span class="unit">MB</span></div>
+            <div class="metric-note">Host 7.0 MB, Chrome 205.2 MB, Firefox 0.0 MB</div>
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">Firefox Standby</div>
@@ -157,12 +157,12 @@
           <div class="metric-strip-item">
             <div class="metric-label">Release Binary (Windows)</div>
             <div class="metric-fig tabular">3.56<span class="unit">MB</span></div>
-            <div class="metric-note">3,728,896 bytes, thin LTO, stripped Rust</div>
+            <div class="metric-note">3,736,576 bytes, thin LTO, stripped Rust</div>
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">IPC Latency (n=20)</div>
-            <div class="metric-fig tabular">3.31<span class="unit">ms</span></div>
-            <div class="metric-note">p50 3.31 ms, p95 15.86 ms, 0 errors</div>
+            <div class="metric-fig tabular">3.55<span class="unit">ms</span></div>
+            <div class="metric-note">p50 3.55 ms, p95 25.49 ms, 0 errors</div>
           </div>
         </div>
       </div>
@@ -226,19 +226,19 @@
 
           <div class="ram-readout-grid">
             <div>
-              <div class="ram-total-big tabular" id="ram-total-val">209.8<span class="unit">MB</span></div>
+              <div class="ram-total-big tabular" id="ram-total-val">212.2<span class="unit">MB</span></div>
               <p class="ram-state-desc" id="ram-state-desc">Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.</p>
               <p class="ram-meta-line tabular" id="ram-state-meta">Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5</p>
             </div>
 
             <div class="slant-bars-lg" aria-label="Memory breakdown by process group">
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-host-val">6.8 MB</span>
+                <span class="slant-bar-val tabular" id="bar-host-val">7.0 MB</span>
                 <div class="slant-bar-track"><div class="slant-bar-fill host" id="bar-host-fill" style="height:5%;"></div></div>
                 <span class="slant-bar-name">Host</span>
               </div>
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-chrome-val">203.0 MB</span>
+                <span class="slant-bar-val tabular" id="bar-chrome-val">205.2 MB</span>
                 <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:53%;"></div></div>
                 <span class="slant-bar-name">Chrome Core</span>
               </div>
@@ -366,7 +366,7 @@
               </tr>
               <tr data-cat="engine">
                 <th scope="row">Idle / Standby RAM Control</th>
-                <td class="col-vela">4-tier governor + per-host policy (209.8 MB startup)</td>
+                <td class="col-vela">4-tier governor + per-host policy (212.2 MB startup)</td>
                 <td>Basic sleep</td>
                 <td>Gecko tab unload</td>
                 <td>Memory Saver</td>

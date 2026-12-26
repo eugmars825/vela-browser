@@ -64,6 +64,8 @@ user_pref("browser.tabs.warnOnCloseOtherTabs", false);
 user_pref("browser.sessionstore.max_tabs_undo", 0);
 user_pref("remote.active-protocols", 1);
 user_pref("browser.download.useDownloadDir", true);
+// BiDi is local UI IPC for human browsing, not test automation.
+user_pref("dom.webdriver.enabled", false);
 "#;
 
     pub const USER_CHROME_CSS: &'static str = r#"/* Vela Browser: Collapse all Firefox chrome so Vela owns the UI */

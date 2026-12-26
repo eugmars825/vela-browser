@@ -12,7 +12,7 @@ All notable changes to Vela Browser are documented in this file.
 - **Strict 5-Layer Blur Dose Cap:** Restricted `backdrop-filter: blur(22px) saturate(140%)` to `.glass-menu`, `.ctx-menu`, `.omni-dropdown`, `.cmd-shell`, and `.toast-bar` (cleared to `none` in `solid` mode), with zero backdrop blur on cards, tiles, or the sidebar rail.
 - **Preserved Switchable Themes:** Kept **Dust Slant**, **Night Sky**, **Warm Paper**, and the SQLite-backed **Custom Theme Builder** fully switchable alongside Glass Dark and Glass Light, mapping legacy `dark`/`light` IDs to `glass-dark`/`glass-light`.
 - **Sheer Glass Website Redesign:** Updated `docs/` to default `glass-dark` / `mica` styling with 5-theme and 4-material switchers persisted in `localStorage`, calm sheer glass hero sheet, blue-glass CTAs, strict header/drawer/lightbox blur cap, and responsive `v0.3.0` copy.
-- **Verification Note:** Exact fresh `v0.3.0` binary size, RAM figures, and automated test counts are stamped by `glass-verifier`.
+- **Omnibox, Firefox Core & Topbar Fixes:** Anchored the topbar omnibox dropdown inside Vela bounds without double corners or bottom-row clipping (`c323f10`). Updated `search_command_bar` to ignore `http`/`www.` prefixes on normal queries, filter `/sorry/index` history noise, and rank direct URL/search actions at row 0. Fixed omnibox click navigation to reuse the active tab and beat blur-close races, disabled Firefox `dom.webdriver.enabled` so local BiDi IPC does not trigger automated-bot checks on Google, prettified raw URL tab titles in the sidebar, sharpened the `15px` Firefox icon, added `overflow: hidden` and a `1080px` label-collapse breakpoint to the topbar, and showed a search icon while typing non-HTTPS queries.
 
 ## [0.2.0] - 2026-12-26
 

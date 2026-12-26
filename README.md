@@ -43,7 +43,7 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 | Capability | Vela | Arc | Zen | Brave | Cra | SearchBrowser | Zigzag |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Dual-Core Live Switch (Chrome + Firefox) + Auto-Heal** | Yes (0 MB idle FF) | Chromium only | Gecko only | Chromium only | Chromium / single | Chromium / single | Single engine |
-| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`209.8 MB` startup, `0.0 MB` FF) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
+| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`212.2 MB` startup, `0.0 MB` FF) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
 | **Split Workflows** | Compare Cores + Split Search + Link-to-Right + Sync Scroll + Parity | Basic Split View | Split View | Basic Split View | Minimal | Link-to-right split | Minimal |
 | **Local-First Privacy & Sharing** | 0-disk Private Space, Site Receipt, `.vela-vault`, zero-secret `.vela-pack` | Cloud account required | Standard profiles | Built-in Shields | Lightweight | Search-first | Local-focused |
 | **Focus Curtain + Distraction Blocker** | `Ctrl+Shift+F` + domain blocker | Focus-ish sidebar hide | Compact mode | No built-in blocker | Minimal UI | Search focus | Minimal UI |
@@ -54,16 +54,16 @@ Notes: Competitor descriptions reflect publicly known capabilities at the time o
 
 ## Measured Performance (`v0.3.0`)
 
-Measured on `dist/VelaBrowser/vela-browser.exe` (`3.56 MB`, `3,728,896` bytes, thin LTO, stripped):
+Measured on `dist/VelaBrowser/vela-browser.exe` (`3.56 MB`, `3,736,576` bytes, thin LTO, stripped):
 
 | Benchmark | Host | Chrome Core | Firefox Core | Total | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Live E2E Startup (`verify_live_browser.py`) | 7.05 MB | 205.12 MB | 0.0 MB | 212.17 MB | Standby Firefox at 0 MB |
-| RAM Probe Startup (`ram_probe.py`) | 6.8 MB | 203.0 MB | 0.0 MB | 209.8 MB | 0 awake, 5 hibernated |
-| Chrome Core: 5 Tabs Awake | 7.2 MB | 380.3 MB | 0.0 MB | 387.4 MB | Active benchmark load |
-| After Trim (4 Hib + 1 Active) | 7.2 MB | 316.5 MB | 0.0 MB | 323.7 MB | Reclaimed 63.7 MB |
+| Live E2E Startup (`verify_live_browser.py`) | 6.75 MB | 201.09 MB | 0.0 MB | 207.84 MB | Standby Firefox at 0 MB |
+| RAM Probe Startup (`ram_probe.py`) | 7.0 MB | 205.2 MB | 0.0 MB | 212.2 MB | 0 awake, 5 hibernated |
+| Chrome Core: 5 Tabs Awake | 7.6 MB | 393.4 MB | 0.0 MB | 401.0 MB | Active benchmark load |
+| After Trim (4 Hib + 1 Active) | 7.6 MB | 322.1 MB | 0.0 MB | 329.7 MB | Reclaimed 71.3 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=15.86ms`, `max=22.61ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.55ms`, `p95=25.49ms`, `max=28.16ms`.
 
 ## Download Prebuilt Release
 

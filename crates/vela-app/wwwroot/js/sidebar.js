@@ -195,6 +195,21 @@ function openSpaceMenu(e, space) {
   });
 }
 
+function displayTabTitle(tab) {
+  const raw = String(tab.title || "").trim();
+  if (raw && !/^https?:\/\//i.test(raw)) return raw;
+  const candidate = raw || String(tab.url || "");
+  try {
+    const u = new URL(candidate);
+    const host = u.hostname.replace(/^www\./i, "");
+    const q = u.searchParams.get("q");
+    if (q) return `${q} - ${host.split(".")[0]}`;
+    return host || candidate;
+  } catch {
+    return candidate || "New Tab";
+  }
+}
+
 function renderTabRow(tab, activeId) {
   const isAct = tab.id === activeId;
   const isHib = tab.sleep_state === "hibernated";
@@ -204,7 +219,7 @@ function renderTabRow(tab, activeId) {
   return `
     <div class="tab-row ${isAct ? "active" : ""} ${isHib ? "hibernated" : ""}" tabindex="0" draggable="true" data-tab-id="${esc(tab.id)}" role="listitem" aria-current="${isAct ? "true" : "false"}">
       ${faviconHtml(tab.url, tab.engine, defEng, tab.title)}
-      <span class="tab-title">${esc(tab.title || tab.url)}</span>
+      <span class="tab-title">${esc(displayTabTitle(tab))}</span>
       ${showAudio ? `<button class="tab-audio-btn" type="button" data-mute-tab="${esc(tab.id)}" title="${isMuted ? "Unmute tab" : "Mute tab"}" aria-label="${isMuted ? "Unmute tab" : "Mute tab"}">${icon(isMuted ? "volumeOff" : "volume")}</button>` : ""}
       ${isHib ? `<span class="tab-meta">0 MB</span>` : ""}
       <div class="tab-actions">

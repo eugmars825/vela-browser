@@ -47,6 +47,7 @@ const QUICK_ACTIONS = [
 
 let results = [];
 let selectedIdx = 0;
+let inOmniMode = false;
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -67,7 +68,15 @@ function renderResults() {
       <span class="cmd-badge">${esc(r.kind)}</span>
     </button>`).join("");
   resultsEl.querySelectorAll(".cmd-item").forEach((b) => {
-    b.onclick = () => submitIndex(Number(b.dataset.idx));
+    b.onmousedown = (e) => {
+      if (inOmniMode) {
+        e.preventDefault();
+        submitIndex(Number(b.dataset.idx));
+      }
+    };
+    b.onclick = () => {
+      if (!inOmniMode) submitIndex(Number(b.dataset.idx));
+    };
   });
 }
 
@@ -111,6 +120,7 @@ input.addEventListener("keydown", (e) => {
 });
 
 on("open", (data) => {
+  inOmniMode = false;
   applyTheme({ theme: data.theme || "glass-dark", window_material: data.window_material || "mica" }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
   results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 3)];
@@ -121,6 +131,7 @@ on("open", (data) => {
 });
 
 on("omni_mode", (data) => {
+  inOmniMode = true;
   applyTheme({ theme: data.theme || "glass-dark", window_material: data.window_material || "mica" }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");
   results = data.results || [];
