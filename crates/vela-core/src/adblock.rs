@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::RwLock;
 use url::Url;
 
-const BLOCKED_DOMAINS: &[&str] = &[
+pub const BLOCKED_DOMAINS: &[&str] = &[
     // Ad networks & exchanges
     "doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com",
     "googletagmanager.com", "adservice.google.com", "pagead2.googlesyndication.com", "adnxs.com",
@@ -307,21 +307,40 @@ impl TrackerBlocker {
     }
 
     pub fn block_script_snippet(&self) -> String {
-        let mut list: Vec<String> = BLOCKED_DOMAINS.iter().copied().take(120).map(|s| s.to_string()).collect();
+        let mut seen: HashSet<String> = HashSet::with_capacity(BLOCKED_DOMAINS.len() + 400);
+        let mut list: Vec<String> = Vec::with_capacity(BLOCKED_DOMAINS.len() + 400);
+        for &d in BLOCKED_DOMAINS {
+            let owned = d.to_string();
+            if seen.insert(owned.clone()) {
+                list.push(owned);
+            }
+        }
         if let Ok(g) = self.dynamic_domains.read() {
-            for d in g.iter().take(180) {
-                list.push(d.clone());
+            let mut dyn_added = 0usize;
+            for d in g.iter() {
+                if dyn_added >= 400 {
+                    break;
+                }
+                if seen.insert(d.clone()) {
+                    list.push(d.clone());
+                    dyn_added += 1;
+                }
             }
         }
         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
         format!(
             r#"(function(){{
   if (window.__velaCompatMode) return;
-  const blocked = {json};
+  const blocked = new Set({json});
   const match = (u) => {{
     try {{
-      const h = new URL(u, location.href).hostname.toLowerCase();
-      return blocked.some(d => h === d || h.endsWith('.' + d));
+      let cur = new URL(u, location.href).hostname.toLowerCase();
+      while (true) {{
+        if (blocked.has(cur)) return true;
+        const dot = cur.indexOf('.');
+        if (dot < 0) return false;
+        cur = cur.slice(dot + 1);
+      }}
     }} catch {{ return false; }}
   }};
   const report = (u) => {{
@@ -338,6 +357,26 @@ impl TrackerBlocker {
       const url = typeof input === 'string' ? input : (input && input.url) || '';
       if (!window.__velaCompatMode && match(url)) {{ report(url); return Promise.reject(new TypeError('Blocked by Vela Shield')); }}
       return origFetch.call(this, input, init);
+    }};
+  }}
+  if (window.XMLHttpRequest && XMLHttpRequest.prototype) {{
+    const origOpen = XMLHttpRequest.prototype.open;
+    const origSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function(method, url, ...rest) {{
+      if (!window.__velaCompatMode && match(String(url))) {{
+        report(String(url));
+        this.__velaBlocked = true;
+        return origOpen.call(this, method, 'about:blank', ...rest);
+      }}
+      this.__velaBlocked = false;
+      return origOpen.call(this, method, url, ...rest);
+    }};
+    XMLHttpRequest.prototype.send = function(...args) {{
+      if (this.__velaBlocked) {{
+        this.dispatchEvent(new Event('error'));
+        return;
+      }}
+      return origSend.apply(this, args);
     }};
   }}
   if (navigator.sendBeacon) {{

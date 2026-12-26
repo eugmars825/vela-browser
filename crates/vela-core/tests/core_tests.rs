@@ -1107,3 +1107,141 @@ fn workspace_pack_export_import_zero_secrets() {
     assert_eq!(p.font_override, "serif");
     assert_eq!(p.page_tint, "warm");
 }
+
+fn build_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in entries {
+        let name_bytes = name.as_bytes();
+        let offset = zip.len() as u32;
+        let size = data.len() as u32;
+
+        // Local file header
+        zip.extend_from_slice(b"PK\x03\x04");
+        zip.extend_from_slice(&20u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u32.to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        zip.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(name_bytes);
+        zip.extend_from_slice(data);
+
+        // Central directory header
+        central.extend_from_slice(b"PK\x01\x02");
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name_bytes);
+    }
+
+    let cd_offset = zip.len() as u32;
+    let cd_size = central.len() as u32;
+    zip.extend_from_slice(&central);
+
+    // End of central directory
+    zip.extend_from_slice(b"PK\x05\x06");
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    zip.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    zip.extend_from_slice(&cd_size.to_le_bytes());
+    zip.extend_from_slice(&cd_offset.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip
+}
+
+#[test]
+fn zip_path_traversal_guard_fails_closed() {
+    use vela_core::extensions::{install_chrome_crx_bytes, validate_zip_entry_paths};
+
+    let valid = build_stored_zip(&[("manifest.json", br#"{"name":"Safe","version":"1.0"}"#)]);
+    let names = validate_zip_entry_paths(&valid).unwrap();
+    assert_eq!(names, vec!["manifest.json"]);
+
+    for bad in ["../evil.txt", "sub/../../evil.txt", "/abs/path", "C:\\evil", "a\\b:ads"] {
+        let z = build_stored_zip(&[(bad, b"x")]);
+        assert!(validate_zip_entry_paths(&z).is_err(), "expected reject for {bad}");
+    }
+
+    assert!(validate_zip_entry_paths(&[]).is_err());
+    assert!(validate_zip_entry_paths(b"corrupt").is_err());
+    let empty_zip = build_stored_zip(&[]);
+    assert!(validate_zip_entry_paths(&empty_zip).is_err());
+
+    let dir = TempDir::new("crx-traversal");
+    let evil_zip = build_stored_zip(&[
+        ("manifest.json", br#"{"name":"Evil","version":"1.0"}"#),
+        ("../escape.txt", b"boom"),
+    ]);
+    let res = install_chrome_crx_bytes(&evil_zip, None, dir.path());
+    assert!(res.is_err());
+    assert!(!dir.path().join("extensions").join("chrome").exists());
+}
+
+#[test]
+fn tracker_shield_fallback_uses_set_xhr_and_all_static_domains() {
+    use vela_core::adblock::BLOCKED_DOMAINS;
+    let blocker = TrackerBlocker::new(true);
+    let js = blocker.block_script_snippet();
+    assert!(js.contains("new Set("));
+    assert!(js.contains("XMLHttpRequest.prototype.open"));
+    assert!(js.contains("XMLHttpRequest.prototype.send"));
+    assert!(js.contains("window.fetch"));
+    assert!(js.contains("navigator.sendBeacon"));
+    assert!(js.contains("cur.slice(dot + 1)"));
+    for d in BLOCKED_DOMAINS {
+        assert!(js.contains(d), "missing static domain {d}");
+    }
+}
+
+#[test]
+fn updater_compare_versions_and_parse_github_release() {
+    use std::cmp::Ordering;
+    use vela_core::updater::{compare_versions, parse_github_release_json};
+
+    assert_eq!(compare_versions("v0.2.0", "0.1.9"), Ordering::Greater);
+    assert_eq!(compare_versions("0.1.0", "v0.1.0"), Ordering::Equal);
+    assert_eq!(compare_versions("0.1.0", "0.2.0"), Ordering::Less);
+    assert_eq!(compare_versions("1.0.0", "1.0.0-beta.1"), Ordering::Greater);
+    assert_eq!(compare_versions("1.0.0-alpha", "1.0.0-beta"), Ordering::Less);
+
+    let newer = parse_github_release_json(
+        r#"{"tag_name":"v0.2.0","html_url":"https://github.com/eugmars825/vela-browser/releases/tag/v0.2.0"}"#,
+        "0.1.0",
+    );
+    assert_eq!(newer.status, "update_available");
+    assert_eq!(newer.latest_version.as_deref(), Some("v0.2.0"));
+    assert_eq!(newer.message, "Update available: v0.2.0 (current v0.1.0)");
+
+    let same = parse_github_release_json(r#"{"tag_name":"v0.1.0"}"#, "0.1.0");
+    assert_eq!(same.status, "up_to_date");
+    assert_eq!(same.message, "Up to date (v0.1.0)");
+
+    let not_found = parse_github_release_json(r#"{"message":"Not Found"}"#, "0.1.0");
+    assert_eq!(not_found.status, "no_release");
+    assert_eq!(
+        not_found.message,
+        "Up to date (v0.1.0, no tagged GitHub Release yet)"
+    );
+
+    let invalid = parse_github_release_json("not json", "0.1.0");
+    assert_eq!(invalid.status, "offline_or_error");
+}

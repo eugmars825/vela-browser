@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import re
 import socketserver
 import sys
 import threading
@@ -98,6 +99,7 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
+    "app_version": "0.1.0",
     "pending_auto_heal": None,
     "blocked_by_site": {"developer.mozilla.org": ["ads.example.net", "metrics.example.com"]},
 }
@@ -210,6 +212,8 @@ def main():
               window.__velaReceive({{ event: 'migration_preview', data: {{ preview: {{ browser_name: 'Arc', profile_path: 'C:/Mock/Arc', counts: {{ spaces: 2, folders: 1, bookmarks: 14, history: 42, open_tabs: 5, cookies: 18, passwords: 3 }}, warnings: ['Sample v20 App-Bound warning shown transparently.'] }} }} }});
             }} else if (msg.action === 'cmd_query') {{
               window.__velaReceive({{ event: 'results', data: {{ results: [{{ kind: 'bang', title: 'Search GitHub: ' + msg.query, subtitle: '@gh', url: 'https://github.com/search?q=rust', score: 1000 }}] }} }});
+            }} else if (msg.action === 'check_for_updates') {{
+              window.__velaReceive({{ event: 'update_status', data: {{ status: 'update_available', current_version: '0.1.0', latest_version: 'v0.2.0', release_url: 'https://github.com/eugmars825/vela-browser/releases/tag/v0.2.0', message: 'Update available: v0.2.0 (current v0.1.0)' }} }});
             }}
           }};
         """)
@@ -645,10 +649,13 @@ def main():
         notes_clicked += 1
         checks.append(f"notes: checklist + anti-wipe + full sweep ({notes_clicked} clicks incl. empty state) OK")
 
-        # 4. Peek & Mini window bars (click every button)
+        # 4. Peek & Mini window bars (click every button + Dust Slant unification check)
         page.set_viewport_size({"width": 860, "height": 42})
         page.goto(f"{base}/peek.html")
         page.wait_for_selector("#pk-split")
+        assert page.locator(".float-cta-round, .float-cta-primary").count() == 0, "Stray float-cta class in peek"
+        assert "btn-secondary" in (page.get_attribute("#pk-split", "class") or "")
+        assert "slant-chip" in (page.get_attribute("#pk-keep", "class") or "")
         for sel, act in [("#pk-split", "peek_to_split"), ("#pk-keep", "peek_keep_in_space"), ("#pk-close", "close_peek")]:
             page.evaluate("window.__posted = []")
             page.click(sel)
@@ -657,14 +664,16 @@ def main():
         page.set_viewport_size({"width": 520, "height": 42})
         page.goto(f"{base}/mini.html")
         page.wait_for_selector("#mini-promote")
+        assert page.locator(".float-cta-round, .float-cta-primary").count() == 0, "Stray float-cta class in mini"
+        assert "slant-chip" in (page.get_attribute("#mini-promote", "class") or "")
         for sel, act in [("#mini-promote", "mini_to_space"), ("#mini-close", "close_mini_window")]:
             page.evaluate("window.__posted = []")
             page.click(sel)
             page.wait_for_timeout(15)
             assert any(m.get("action") == act for m in page.evaluate("window.__posted")), f"Mini {sel} did not post {act}"
-        checks.append("peek & mini: all 5 floating bar buttons clicked & verified")
+        checks.append("peek & mini: all 5 floating bar buttons clicked & Dust Slant unified")
 
-        # 5. Command Bar QA (including > quick actions + clicking [data-idx])
+        # 5. Command Bar QA (including > quick actions + > updates + clicking [data-idx])
         page.set_viewport_size({"width": 640, "height": 420})
         page.goto(f"{base}/commandbar.html")
         page.wait_for_selector("#cmd-input")
@@ -675,11 +684,18 @@ def main():
         page.wait_for_timeout(20)
         assert any(m.get("action") == "close_command_bar" for m in page.evaluate("window.__posted"))
         assert any(m.get("action") == "open_overlay" and m.get("view") == "themes" for m in page.evaluate("window.__posted"))
+        page.fill("#cmd-input", ">updates")
+        page.wait_for_selector(".cmd-item[data-idx='0']")
+        page.evaluate("window.__posted = []")
+        page.click(".cmd-item[data-idx='0']")
+        page.wait_for_timeout(20)
+        assert any(m.get("action") == "close_command_bar" for m in page.evaluate("window.__posted"))
+        assert any(m.get("action") == "check_for_updates" for m in page.evaluate("window.__posted"))
         page.fill("#cmd-input", "@gh rust")
         page.wait_for_selector(".cmd-item[data-idx='0']")
         # Verify NO Chrome/Firefox toggle exists in command bar top
         assert page.locator("#core-chrome").count() == 0 and page.locator("#core-firefox").count() == 0
-        checks.append("commandbar: > quick actions click + @gh search (no top core toggle)")
+        checks.append("commandbar: > quick actions, > updates click & @gh search (no top core toggle)")
 
         # 6. Overlay QA (First-Start Welcome -> Home Page, All Tabs, Site Controls, Themes, Extensions, Import, RAM, Vault, History, Settings)
         page.set_viewport_size({"width": 1024, "height": 820})
@@ -1018,6 +1034,7 @@ def main():
             ("#sc-save-btn", "update_settings"),
             ("#sc-reset-btn", "update_settings"),
             ("#set-mcp-copy", "copy_active_url"),
+            ("#set-check-updates", "check_for_updates"),
             ("#set-reset-welcome", "reset_onboarding"),
         ]:
             if sel == "#tc-add":
@@ -1030,6 +1047,8 @@ def main():
         ov_click("#set-open-vault")
         page.wait_for_selector("#v-save")
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-open-release")
+        ov_click("#set-open-release", "navigate")
         ov_click("#set-open-import")
         page.wait_for_selector("#mig-scan")
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
@@ -1071,7 +1090,7 @@ def main():
               const cs = getComputedStyle(cur);
               const c = parseColor(cs.backgroundColor);
               if (c && c[3] > 0) stack.push(c);
-              if (cur.matches('.slant-chip, .slant-btn-primary, .slant-btn-secondary, .ram-trim-btn')) {
+              if (cur.matches('.slant-chip, .slant-btn-primary, .slant-btn-secondary, .ram-trim-btn, .note-chip')) {
                 const pb = parseColor(getComputedStyle(cur, '::before').backgroundColor);
                 if (pb && pb[3] > 0) stack.push(pb);
               }
@@ -1204,6 +1223,26 @@ def main():
         browser.close()
 
     httpd.shutdown()
+
+    # Static style hygiene gates (zero inline padding overrides, zero raw hex outside tokens.css, zero float-cta)
+    hex_re = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+    shell_css = (ROOT / "styles" / "shell.css").read_text(encoding="utf-8")
+    css_hex = hex_re.findall(shell_css)
+    assert not css_hex, f"Raw hex found in shell.css: {css_hex}"
+    assert "float-cta-" not in shell_css, "Stray float-cta class found in shell.css"
+    js_pad_hits = []
+    js_hex_hits = []
+    for js_file in sorted((ROOT / "js").glob("*.js")):
+        txt = js_file.read_text(encoding="utf-8")
+        if 'style="padding:' in txt:
+            js_pad_hits.append(js_file.name)
+        found = hex_re.findall(txt)
+        if found:
+            js_hex_hits.append((js_file.name, found))
+    assert not js_pad_hits, f"Inline style='padding:...' found in: {js_pad_hits}"
+    assert not js_hex_hits, f"Raw hex found in JS files: {js_hex_hits}"
+    checks.append("static hygiene: 0 inline padding overrides, 0 raw hex outside tokens.css, 0 float-cta classes")
+
     print(f"UI QA checks passed: {len(checks)}")
     for c in checks:
         print("  [PASS]", c)

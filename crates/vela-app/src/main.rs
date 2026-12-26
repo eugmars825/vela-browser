@@ -114,6 +114,7 @@ enum UserEvent {
     PageBroken { tab_id: String, url: String, errors: u32 },
     LinkToRight { url: String },
     TrackerBlocked { page_host: String, tracker_host: String },
+    UpdateCheckFinished(vela_core::updater::UpdateCheckResult),
     DockRetry,
     StartupTrim,
     Automation(AutomationRequest),
@@ -752,7 +753,7 @@ impl VelaState {
             if v == "home" {
                 self.push_home_data();
             }
-            self.push_overlay_js("view", json!({ "view": v, "snapshot": self.snapshot(window) }));
+            self.push_overlay_js("view", json!({ "view": v, "snapshot": self.snapshot_json(window) }));
         }
         self.broadcast_state(window);
         self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Private Space closed & cleared" }));
@@ -990,6 +991,14 @@ impl VelaState {
         let _ = self.db.save_settings(&self.settings);
     }
 
+    fn snapshot_json(&self, window: &Window) -> Value {
+        let mut val = serde_json::to_value(self.snapshot(window)).unwrap_or_else(|_| json!({}));
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
+        }
+        val
+    }
+
     fn push_js(&self, wv: &WebView, event: &str, data: Value) {
         let payload = json!({ "event": event, "data": data });
         let escaped = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
@@ -998,7 +1007,10 @@ impl VelaState {
 
     fn broadcast_state(&self, window: &Window) {
         let snap = self.snapshot(window);
-        let val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
+        let mut val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
+        }
         self.push_js(&self.sidebar_wv, "state", val.clone());
         self.push_js(&self.topbar_wv, "state", val.clone());
         if let Some(ref nw) = self.notes_wv
@@ -1410,7 +1422,7 @@ impl VelaState {
                 if v == "home" {
                     self.push_home_data();
                 }
-                self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot(window) }));
+                self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot_json(window) }));
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                         self.refresh_ram();
                 self.broadcast_state(window);
@@ -2441,10 +2453,10 @@ impl VelaState {
                         }
                         _ => {}
                     }
-                    self.push_overlay_js("view", json!({ "view": view, "snapshot": self.snapshot(window) }));
+                    self.push_overlay_js("view", json!({ "view": view, "snapshot": self.snapshot_json(window) }));
                 }
                 self.broadcast_state(window);
-                json!({ "ok": true, "snapshot": self.snapshot(window) })
+                json!({ "ok": true, "snapshot": self.snapshot_json(window) })
             }
             "window_drag" => { let _ = window.drag_window(); json!({ "ok": true }) }
             "window_minimize" => { window.set_minimized(true); json!({ "ok": true }) }
@@ -2707,7 +2719,7 @@ impl VelaState {
                 }
                 self.overlay_view = Some("parity".to_string());
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
-                self.push_overlay_js("view", json!({ "view": "parity", "snapshot": self.snapshot(window) }));
+                self.push_overlay_js("view", json!({ "view": "parity", "snapshot": self.snapshot_json(window) }));
                 self.broadcast_state(window);
                 json!({ "ok": true })
             }
@@ -4003,7 +4015,7 @@ impl VelaState {
                             if v == "home" {
                                 self.push_home_data();
                             }
-                            self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot(window) }));
+                            self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot_json(window) }));
                             self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                         }
                     }
@@ -4090,7 +4102,7 @@ impl VelaState {
                         if v == "home" {
                             self.push_home_data();
                         }
-                        self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot(window) }));
+                        self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot_json(window) }));
                     }
                 }
                 self.push_js(&self.sidebar_wv, "toast", json!({ "message": format!("Archived {} tab(s)", self.last_cleared_today.len()), "undo_action": "undo_clear_today" }));
@@ -4138,7 +4150,7 @@ impl VelaState {
                 self.overlay_view = Some("home".to_string());
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 self.push_home_data();
-                self.push_overlay_js( "view", json!({ "view": "home", "snapshot": self.snapshot(window) }));
+                self.push_overlay_js( "view", json!({ "view": "home", "snapshot": self.snapshot_json(window) }));
                 self.broadcast_state(window);
                 if let Some(ref ov) = self.overlay_wv {
                     let _ = ov.focus();
@@ -4158,7 +4170,7 @@ impl VelaState {
                 if view == "home" {
                     self.push_home_data();
                 }
-                self.push_overlay_js( "view", json!({ "view": view, "snapshot": self.snapshot(window) }));
+                self.push_overlay_js( "view", json!({ "view": view, "snapshot": self.snapshot_json(window) }));
                 self.broadcast_state(window);
                 json!({ "ok": true, "view": view })
             }
@@ -4171,7 +4183,7 @@ impl VelaState {
                 } else {
                     self.overlay_view = Some("home".to_string());
                     self.push_home_data();
-                    self.push_overlay_js( "view", json!({ "view": "home", "snapshot": self.snapshot(window) }));
+                    self.push_overlay_js( "view", json!({ "view": "home", "snapshot": self.snapshot_json(window) }));
                 }
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 self.broadcast_state(window);
@@ -4454,7 +4466,7 @@ impl VelaState {
                     self.overlay_view = Some("home".to_string());
                     self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                     self.push_home_data();
-                    self.push_overlay_js("view", json!({ "view": "home", "snapshot": self.snapshot(window) }));
+                    self.push_overlay_js("view", json!({ "view": "home", "snapshot": self.snapshot_json(window) }));
                 }
                 self.broadcast_state(window);
                 self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Private Space active (zero history saved)" }));
@@ -5125,6 +5137,14 @@ impl VelaState {
                     }
                 }
             }
+            "check_for_updates" => {
+                let p = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let res = vela_core::updater::check_latest_release(env!("CARGO_PKG_VERSION"));
+                    let _ = p.send_event(UserEvent::UpdateCheckFinished(res));
+                });
+                json!({ "ok": true, "checking": true })
+            }
             "toggle_adblock" => {
                 self.settings.adblock_enabled = !self.settings.adblock_enabled;
                 self.blocker.set_enabled(self.settings.adblock_enabled);
@@ -5793,6 +5813,11 @@ fn main() {
             }
             Event::UserEvent(UserEvent::TrackerBlocked { page_host, tracker_host }) => {
                 state.blocker.record_blocked_for_site(&page_host, &tracker_host);
+            }
+            Event::UserEvent(UserEvent::UpdateCheckFinished(res)) => {
+                let payload = serde_json::to_value(&res).unwrap_or_else(|_| json!({}));
+                state.push_overlay_js("update_status", payload);
+                state.push_js(&state.sidebar_wv, "toast", json!({ "message": res.message }));
             }
             Event::UserEvent(UserEvent::WebContextMenu(action)) => {
                 match action {

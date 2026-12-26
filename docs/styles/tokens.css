@@ -2,6 +2,7 @@
 
 :root {
   --font-display: "Segoe UI Variable Display", "Bahnschrift", "SF Pro Compressed", "Arial Narrow", system-ui, sans-serif;
+  --font-condensed: "SF Pro Condensed", "Arial Narrow", system-ui, sans-serif;
   --font-ui: "SF Pro", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
   --font-mono: "Cascadia Code", "SF Mono", ui-monospace, monospace;
 
@@ -13,6 +14,7 @@
   --radius-card: 22px;
   --radius-md: 12px;
   --radius-sm: 6px;
+  --radius-xs: 4px;
   --radius-pill: 999px;
   --hit-min: 44px;
 
@@ -32,8 +34,10 @@
   --surface-recessed: #1f1e1c;
   --surface-hover: #252422;
   --surface-active: #2e2c29;
+  --surface-overlay: rgba(10, 10, 10, 0.80);
   --surface-backdrop: rgba(10, 10, 10, 0.86);
 
+  /* Poster darkened slightly from app #cc3700/0.36 so hero body text clears 4.5:1 over streaks */
   --poster-bg: #b83000;
   --poster-streak: rgba(255, 106, 31, 0.16);
   --poster-burn: rgba(96, 20, 0, 0.72);
@@ -42,17 +46,23 @@
   --poster-well: rgba(10, 10, 10, 0.56);
   --poster-bone: #f6f1e7;
 
-  --border-subtle: rgba(246, 241, 231, 0.14);
-  --border-strong: rgba(246, 241, 231, 0.44);
+  --border-subtle: rgba(246, 241, 231, 0.12);
+  --border-strong: rgba(246, 241, 231, 0.40);
   --card-border: transparent;
+  --highlight-inner: none;
+  --shadow-card: none;
+  --shadow-elevated: none;
+  --track-bg: #2b2a28;
   --track-empty: rgba(246, 241, 231, 0.14);
 
   --text-primary: #f6f1e7;
-  --text-secondary: rgba(246, 241, 231, 0.78);
-  --text-muted: #a6a29a;
+  --text-secondary: rgba(246, 241, 231, 0.72);
+  --text-muted: #9e9b94;
+  --text-tertiary: #8c8982;
 
   --action-primary: #ff4b0a;
   --action-primary-hover: #ff6a1f;
+  --action-primary-active: #d93c00;
   --action-primary-text: #0a0a0a;
   --action-bone: #f6f1e7;
   --action-bone-text: #0a0a0a;
@@ -60,10 +70,16 @@
 
   --accent-peak: #ff2e93;
   --accent-peak-text: #0a0a0a;
+  --accent-warm: #ff4b0a;
+  --accent-warm-soft: rgba(255, 75, 10, 0.16);
   --accent-unit: #ff7c4d;
 
   --engine-chrome: #ff8250;
   --engine-firefox: #ff7ab8;
+
+  --status-success: #46c28e;
+  --status-warning: #eab64d;
+  --status-error: #ef6f68;
 
   --slant-chip-idle: #262421;
   --focus-ring: #f6f1e7;
@@ -79,6 +95,7 @@
   --surface-recessed: #20273b;
   --surface-hover: #262f46;
   --surface-active: #2e3854;
+  --surface-overlay: rgba(8, 10, 16, 0.76);
   --surface-backdrop: rgba(8, 10, 16, 0.84);
 
   --poster-bg: #1d2334;
@@ -89,28 +106,40 @@
   --poster-well: rgba(16, 19, 28, 0.58);
   --poster-bone: #f1f3f8;
 
-  --border-subtle: rgba(232, 236, 245, 0.11);
-  --border-strong: rgba(232, 236, 245, 0.44);
-  --card-border: rgba(232, 236, 245, 0.09);
-  --track-empty: rgba(232, 236, 245, 0.13);
+  --border-subtle: rgba(232, 236, 245, 0.08);
+  --border-strong: rgba(232, 236, 245, 0.38);
+  --card-border: rgba(232, 236, 245, 0.08);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-card: 0 2px 10px -2px rgba(4, 6, 12, 0.36);
+  --shadow-elevated: 0 20px 48px -12px rgba(4, 6, 12, 0.70);
+  --track-bg: #232a3d;
+  --track-empty: rgba(232, 236, 245, 0.12);
 
   --text-primary: #f1f3f8;
-  --text-secondary: #bcc5d6;
-  --text-muted: #98a4bc;
+  --text-secondary: #adb6c8;
+  --text-muted: #939eb6;
+  --text-tertiary: #8490a8;
 
-  --action-primary: #728ef8;
+  --action-primary: #7f99ff;
   --action-primary-hover: #8aa2fa;
+  --action-primary-active: #5a78f2;
   --action-primary-text: #0d1018;
-  --action-bone: #f1f3f8;
+  --action-bone: #728ef8;
   --action-bone-text: #0d1018;
-  --action-soft: rgba(114, 142, 248, 0.18);
+  --action-soft: rgba(114, 142, 248, 0.16);
 
   --accent-peak: #eab64d;
   --accent-peak-text: #0d1018;
+  --accent-warm: #eab64d;
+  --accent-warm-soft: rgba(234, 182, 77, 0.15);
   --accent-unit: #93a9ff;
 
   --engine-chrome: #93a9ff;
   --engine-firefox: #f5a35e;
+
+  --status-success: #46c28e;
+  --status-warning: #eab64d;
+  --status-error: #ef6f68;
 
   --slant-chip-idle: #232a3d;
   --focus-ring: #9bb1fb;
@@ -126,6 +155,7 @@
   --surface-recessed: #e6dfd3;
   --surface-hover: #e2dacd;
   --surface-active: #d7cebe;
+  --surface-overlay: rgba(26, 32, 44, 0.36);
   --surface-backdrop: rgba(26, 32, 44, 0.56);
 
   --poster-bg: #263142;
@@ -136,28 +166,41 @@
   --poster-well: rgba(26, 32, 44, 0.52);
   --poster-bone: #fffdf9;
 
-  --border-subtle: rgba(26, 32, 44, 0.12);
+  --border-subtle: rgba(26, 32, 44, 0.10);
+  /* Slightly firmer than app 0.49 so header borders clear 3.0:1 on #efeae0 */
   --border-strong: rgba(26, 32, 44, 0.52);
   --card-border: rgba(26, 32, 44, 0.10);
-  --track-empty: rgba(26, 32, 44, 0.13);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-card: 0 2px 8px -2px rgba(26, 32, 44, 0.08);
+  --shadow-elevated: 0 18px 42px -12px rgba(26, 32, 44, 0.18);
+  --track-bg: #d9d1c3;
+  --track-empty: rgba(26, 32, 44, 0.12);
 
   --text-primary: #1a202c;
-  --text-secondary: #364152;
+  --text-secondary: #3f4a5c;
   --text-muted: #4b5563;
+  --text-tertiary: #526072;
 
   --action-primary: #2d4ad4;
   --action-primary-hover: #243cb3;
+  --action-primary-active: #1c3094;
   --action-primary-text: #ffffff;
-  --action-bone: #fffdf9;
-  --action-bone-text: #1a202c;
+  --action-bone: #1a202c;
+  --action-bone-text: #fffdf9;
   --action-soft: rgba(45, 74, 212, 0.10);
 
-  --accent-peak: #9e6b0a;
+  --accent-peak: #8c5c00;
   --accent-peak-text: #fffdf9;
+  --accent-warm: #8c5c00;
+  --accent-warm-soft: rgba(214, 158, 46, 0.15);
   --accent-unit: #2d4ad4;
 
   --engine-chrome: #2d4ad4;
   --engine-firefox: #944308;
+
+  --status-success: #167a50;
+  --status-warning: #9a6200;
+  --status-error: #a82621;
 
   --slant-chip-idle: #e6dfd3;
   --focus-ring: #2d4ad4;

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Vela Browser: Dual-Core Ultra-Low-RAM Desktop Browser</title>
-  <meta name="description" content="Arc-style, ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust (3.47 MB binary) with live Chrome Core and Firefox Core switching, Dust Slant UI, and 12-browser migration." />
+  <meta name="description" content="Arc-style, ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust (3.48 MB binary) with live Chrome Core and Firefox Core switching, Dust Slant UI, and 12-browser migration." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='rgb(10,10,10)'/%3E%3Cpath d='M17.2 5L5.5 26h6.4l4.4-9 4.2 9H26.5L17.2 5z' fill='rgb(255,75,10)'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles/tokens.css" />
   <link rel="stylesheet" href="./styles/site.css" />
@@ -107,8 +107,8 @@
         <div class="hero-metrics">
           <div class="metric-strip-item">
             <div class="metric-label">Startup RAM (ram_probe.py)</div>
-            <div class="metric-fig tabular">185.6<span class="unit">MB</span></div>
-            <div class="metric-note">Host 7.1 MB, Chrome 178.5 MB, Firefox 0.0 MB</div>
+            <div class="metric-fig tabular">195.8<span class="unit">MB</span></div>
+            <div class="metric-note">Host 7.2 MB, Chrome 188.7 MB, Firefox 0.0 MB</div>
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">Firefox Standby</div>
@@ -117,13 +117,13 @@
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">Release Binary (Windows)</div>
-            <div class="metric-fig tabular">3.47<span class="unit">MB</span></div>
-            <div class="metric-note">3,638,272 bytes, thin LTO, stripped Rust</div>
+            <div class="metric-fig tabular">3.48<span class="unit">MB</span></div>
+            <div class="metric-note">3,649,536 bytes, thin LTO, stripped Rust</div>
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">IPC Latency (n=20)</div>
-            <div class="metric-fig tabular">3.44<span class="unit">ms</span></div>
-            <div class="metric-note">p50 3.44 ms, p95 24.41 ms, 0 errors</div>
+            <div class="metric-fig tabular">3.31<span class="unit">ms</span></div>
+            <div class="metric-note">p50 3.31 ms, p95 3.95 ms, 0 errors</div>
           </div>
         </div>
       </div>
@@ -175,7 +175,7 @@
     <section class="section-band" id="memory" aria-labelledby="memory-heading">
       <div class="container">
         <h2 class="section-title" id="memory-heading">Measured Memory Board</h2>
-        <p class="section-intro">Real Windows 11 figures captured with tests/ram_probe.py and tests/verify_live_browser.py on dist/VelaBrowser/vela-browser.exe (v0.1.0, Wave T-012).</p>
+        <p class="section-intro">Real Windows 11 figures captured with tests/ram_probe.py and tests/verify_live_browser.py on dist/VelaBrowser/vela-browser.exe (v0.1.0, Wave T-015).</p>
 
         <div class="ram-board">
           <div class="ram-controls" role="group" aria-label="Select measured benchmark state">
@@ -187,20 +187,20 @@
 
           <div class="ram-readout-grid">
             <div>
-              <div class="ram-total-big tabular" id="ram-total-val">185.6<span class="unit">MB</span></div>
+              <div class="ram-total-big tabular" id="ram-total-val">195.8<span class="unit">MB</span></div>
               <p class="ram-state-desc" id="ram-state-desc">Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.</p>
               <p class="ram-meta-line tabular" id="ram-state-meta">Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5</p>
             </div>
 
             <div class="slant-bars-lg" aria-label="Memory breakdown by process group">
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-host-val">7.1 MB</span>
+                <span class="slant-bar-val tabular" id="bar-host-val">7.2 MB</span>
                 <div class="slant-bar-track"><div class="slant-bar-fill host" id="bar-host-fill" style="height:6%;"></div></div>
                 <span class="slant-bar-name">Host</span>
               </div>
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-chrome-val">178.5 MB</span>
-                <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:51%;"></div></div>
+                <span class="slant-bar-val tabular" id="bar-chrome-val">188.7 MB</span>
+                <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:54%;"></div></div>
                 <span class="slant-bar-name">Chrome Core</span>
               </div>
               <div class="slant-bar-col">
@@ -327,7 +327,7 @@
               </tr>
               <tr data-cat="engine">
                 <th scope="row">Idle / Standby RAM Control</th>
-                <td class="col-vela">4-tier governor + per-host policy (185.6 MB startup)</td>
+                <td class="col-vela">4-tier governor + per-host policy (195.8 MB startup)</td>
                 <td>Basic sleep</td>
                 <td>Gecko tab unload</td>
                 <td>Memory Saver</td>
@@ -377,7 +377,7 @@
               </tr>
               <tr data-cat="engine">
                 <th scope="row">Cross-Platform Desktop</th>
-                <td class="col-vela">Win 10/11, macOS, Linux (3.47 MB Rust shell)</td>
+                <td class="col-vela">Win 10/11, macOS, Linux (3.48 MB Rust shell)</td>
                 <td>macOS (Win sunsetting)</td>
                 <td>Win, macOS, Linux</td>
                 <td>Win, macOS, Linux</td>
@@ -424,6 +424,17 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
 
             <p class="install-note" id="install-note">Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Latest Windows and Linux CI artifacts are on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.</p>
             </div>
+
+            <div class="spec-list">
+              <div class="spec-row">
+                <h3>Opt-In Update Checks</h3>
+                <p>Manual check against GitHub Releases (Settings or &gt; updates). Zero background telemetry.</p>
+              </div>
+              <div class="spec-row">
+                <h3>Fail-Closed Extension Guard</h3>
+                <p>Validates Chrome .crx/ZIP entry paths in Rust before extraction, rejecting traversal, drive/ADS, and corrupt archives.</p>
+              </div>
+            </div>
           </div>
 
           <div class="panel-card">
@@ -450,7 +461,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer">Packaging Checklist</a>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MITNC-1.0 License</a>
       </div>
-      <div class="footer-meta">Vela Browser v0.1.0 | Verified: 24/24 Rust, 22/22 UI QA, 31/31 E2E</div>
+      <div class="footer-meta">Vela Browser v0.1.0 | Verified: 27/27 Rust, 25/25 UI QA, 32/32 E2E</div>
     </div>
   </footer>
 

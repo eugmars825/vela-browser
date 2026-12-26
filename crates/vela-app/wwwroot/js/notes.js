@@ -53,7 +53,7 @@ function render() {
   root.innerHTML = `
     <div class="notes-hdr">
       <div class="notes-hdr-title">${icon("notes")}<span>Notes</span></div>
-      <div style="display:flex;gap:4px;">
+      <div class="row-nowrap-4">
         <button class="icon-btn" id="note-new" type="button" title="New note" aria-label="New note">${icon("plus")}</button>
         <button class="icon-btn" id="note-close" type="button" title="Close notes" aria-label="Close notes">${icon("close")}</button>
       </div>
@@ -71,24 +71,24 @@ function render() {
             ${checks.map((c) => `
               <button class="chk-item ${c.done ? "done" : ""}" type="button" data-chk-idx="${c.idx}" aria-pressed="${c.done}">
                 <span>${c.done ? icon("check") : icon("spacePersonal")}</span>
-                <span style="text-align:left;flex:1;">${esc(c.text)}</span>
+                <span class="text-left flex-fill-min">${esc(c.text)}</span>
               </button>`).join("")}
           </div>` : ""}
         <div class="notes-src-label">Markdown source</div>
         <textarea id="note-content" class="note-textarea" placeholder="Write notes or add checklist lines with - [ ] Task" aria-label="Note content">${esc(note.content)}</textarea>
         <div class="notes-toolbar">
           <div class="row-gap">
-            <button class="btn-secondary" id="note-add-chk" type="button" style="padding:5px 9px;font-size:11px;">+ Task</button>
-            <button class="btn-secondary" id="note-attach" type="button" style="padding:5px 9px;font-size:11px;">Attach</button>
-            <button class="btn-secondary" id="note-clip-page" type="button" style="padding:5px 9px;font-size:11px;">Clip</button>
-            <button class="btn-secondary" id="note-distill-page" type="button" style="padding:5px 9px;font-size:11px;">Distill</button>
-            <button class="btn-secondary" id="note-snap-page" type="button" style="padding:5px 9px;font-size:11px;" title="Capture page PNG into note">Snap</button>
+            <button class="btn-secondary btn-sm" id="note-add-chk" type="button">+ Task</button>
+            <button class="btn-secondary btn-sm" id="note-attach" type="button">Attach</button>
+            <button class="btn-secondary btn-sm" id="note-clip-page" type="button">Clip</button>
+            <button class="btn-secondary btn-sm" id="note-distill-page" type="button">Distill</button>
+            <button class="btn-secondary btn-sm" id="note-snap-page" type="button" title="Capture page PNG into note">Snap</button>
           </div>
           <button class="btn-secondary btn-danger" id="note-del" type="button" title="Delete note" aria-label="Delete note">${icon("trash")}</button>
         </div>
       </div>` : `
-      <div class="notes-body" style="justify-content:center;align-items:center;text-align:center;color:var(--text-muted);">
-        <p style="font-size:12px;">No notes in this Space yet.</p>
+      <div class="notes-body notes-empty">
+        <p>No notes in this Space yet.</p>
         <button class="btn-primary" id="note-empty-new" type="button">Create First Note</button>
       </div>`}
     <div class="notes-footer">

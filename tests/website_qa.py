@@ -299,16 +299,16 @@ def main():
 
         # 4. RAM Timing Board interactive click-through
         for key, expected in [
-            ("startup", "185.6"),
-            ("five-tabs", "354.6"),
-            ("post-trim", "276.7"),
-            ("e2e-standby", "190.78"),
+            ("startup", "195.8"),
+            ("five-tabs", "355.0"),
+            ("post-trim", "281.8"),
+            ("e2e-standby", "195.48"),
         ]:
             page.click(f'[data-ram-state="{key}"]')
             assert expected in page.inner_text("#ram-total-val"), f"RAM state {key} mismatch"
             assert page.get_attribute(f'[data-ram-state="{key}"]', "aria-pressed") == "true"
         page.click('[data-ram-state="post-trim"]')
-        checks.append("ram board: startup (185.6) -> five-tabs (354.6) -> post-trim (276.7) -> e2e-standby (190.78) OK")
+        checks.append("ram board: startup (195.8) -> five-tabs (355.0) -> post-trim (281.8) -> e2e-standby (195.48) OK")
 
         # 5. Screenshot workbench click-through (all 8 tabs) + keyboard ArrowRight + lightbox Escape + focus restore
         for i in range(8):

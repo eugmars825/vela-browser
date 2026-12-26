@@ -13,7 +13,7 @@ function render() {
   bar.innerHTML = `
     <span class="pill-tag ${esc(miniData.engine)}">${esc(miniData.engine)}</span>
     <input class="float-url" id="mini-url" type="text" value="${esc(miniData.url)}" aria-label="Mini window URL" />
-    <button class="float-cta-primary" id="mini-promote" type="button">Open in ${esc(miniData.space_name || "Space")}</button>
+    <button class="slant-chip active" id="mini-promote" type="button">Open in ${esc(miniData.space_name || "Space")}</button>
     <button class="icon-btn" id="mini-close" type="button" title="Close Mini Window (Esc)" aria-label="Close Mini Window">${icon("close")}</button>
   `;
   document.getElementById("mini-url").addEventListener("keydown", (e) => {

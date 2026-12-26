@@ -1,6 +1,6 @@
 # Vela Browser Screenshots
 
-Verified screenshots of **Vela Browser** (`dist/VelaBrowser/vela-browser.exe`, `3.47 MB` Rust binary) built with the **Dust Slant** main theme (`DESIGN.md`, centralized in `crates/vela-app/wwwroot/styles/tokens.css`), switchable themes (**Dust Slant**, **Night Sky**, **Warm Paper**, Custom Theme Builder), dual-core switching, and Wave T-012 differentiators.
+Verified screenshots of **Vela Browser** (`dist/VelaBrowser/vela-browser.exe`, `3.48 MB` Rust binary) built with the **Dust Slant** main theme (`DESIGN.md`, centralized in `crates/vela-app/wwwroot/styles/tokens.css`), switchable themes (**Dust Slant**, **Night Sky**, **Warm Paper**, Custom Theme Builder), dual-core switching, and Wave T-015 refinements.
 
 ## Current T-012 Gallery
 
@@ -59,13 +59,13 @@ Real Microsoft Edge WebView2 on the left and real Mozilla Firefox embedded chrom
 
 ![Live Dual-Core Split View](./screenshots/11_live_dual_core_split.png)
 
-## Measured T-012 Performance (`dist/VelaBrowser/vela-browser.exe`)
+## Measured T-015 Performance (`dist/VelaBrowser/vela-browser.exe`)
 
 | State | Host | Chrome Core | Firefox Core | Total |
 | :--- | ---: | ---: | ---: | ---: |
-| Live E2E Startup (`verify_live_browser.py`) | 7.02 MB | 183.76 MB | 0.0 MB | 190.78 MB |
-| RAM Probe Startup (`ram_probe.py`) | 7.1 MB | 178.5 MB | 0.0 MB | 185.6 MB |
-| Chrome Core: 5 Tabs Awake | 7.3 MB | 347.4 MB | 0.0 MB | 354.6 MB |
-| After Trim (4 Hib + 1 Active) | 7.5 MB | 269.1 MB | 0.0 MB | 276.7 MB |
+| Live E2E Startup (`verify_live_browser.py`) | 6.83 MB | 188.65 MB | 0.0 MB | 195.48 MB |
+| RAM Probe Startup (`ram_probe.py`) | 7.2 MB | 188.7 MB | 0.0 MB | 195.8 MB |
+| Chrome Core: 5 Tabs Awake | 7.4 MB | 347.6 MB | 0.0 MB | 355.0 MB |
+| After Trim (4 Hib + 1 Active) | 7.3 MB | 274.5 MB | 0.0 MB | 281.8 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.44ms`, `p95=24.41ms`, `max=27.30ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=3.95ms`, `max=4.14ms`.

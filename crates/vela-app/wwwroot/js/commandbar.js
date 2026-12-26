@@ -42,6 +42,7 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Import Old Browser Data", subtitle: "> import", action: "open_overlay", view: "migrate" },
   { kind: "action", title: "Switch Active Tab Core", subtitle: "> switch core", action: "switch_engine" },
   { kind: "action", title: "Hibernate Idle Tabs & Trim RAM", subtitle: "> trim", action: "trim_ram" },
+  { kind: "action", title: "Check for Updates", subtitle: "> updates", action: "check_for_updates" },
 ];
 
 let results = [];
@@ -53,12 +54,12 @@ function esc(s) {
 
 function renderResults() {
   if (!results.length) {
-    resultsEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">Type a URL, bang (@g, @ddg, @gh, @yt, @wiki), or &gt; for quick actions.</div>`;
+    resultsEl.innerHTML = `<div class="empty-center">Type a URL, bang (@g, @ddg, @gh, @yt, @wiki), or &gt; for quick actions.</div>`;
     return;
   }
   resultsEl.innerHTML = results.map((r, i) => `
     <button class="cmd-item ${i === selectedIdx ? "selected" : ""}" type="button" data-idx="${i}" role="option" aria-selected="${i === selectedIdx}">
-      <span style="color:var(--text-muted);">${icon(r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"))}</span>
+      <span class="text-muted">${icon(r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"))}</span>
       <div class="cmd-item-body">
         <div class="cmd-item-title">${esc(r.title)}</div>
         <div class="cmd-item-sub">${esc(r.subtitle)}</div>

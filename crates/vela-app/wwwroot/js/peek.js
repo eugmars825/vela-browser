@@ -13,8 +13,8 @@ function render() {
   bar.innerHTML = `
     <span class="pill-tag ${esc(peekData.engine)}">${esc(peekData.engine)}</span>
     <span class="float-url" title="${esc(peekData.url)}">${esc(peekData.url)}</span>
-    <button class="float-cta-round" id="pk-split" type="button" title="Expand into Split View" aria-label="Expand into Split View">${icon("split")}</button>
-    <button class="float-cta-primary" id="pk-keep" type="button">Keep in Space</button>
+    <button class="btn-secondary btn-sm" id="pk-split" type="button" title="Expand into Split View" aria-label="Expand into Split View">${icon("split")}<span>Split</span></button>
+    <button class="slant-chip active" id="pk-keep" type="button">Keep in Space</button>
     <button class="icon-btn" id="pk-close" type="button" title="Close Peek (Esc)" aria-label="Close Peek">${icon("close")}</button>
   `;
   document.getElementById("pk-split").onclick = () => post("peek_to_split");

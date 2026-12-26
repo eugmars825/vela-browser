@@ -179,6 +179,13 @@ def main():
         assert http_get(f"{base_api}/state")["snapshot"]["sidebar_mini"] is False
         results.append("3b. Pinned sidebar toggle full -> 64px mini rail -> full OK")
 
+        # Version & opt-in update check IPC smoke test
+        gs_res = http_post(f"{base_api}/command", {"action": "get_state"})
+        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.1.0", gs_res.get("snapshot", {}).get("app_version")
+        upd_res = http_post(f"{base_api}/command", {"action": "check_for_updates"})
+        assert upd_res.get("ok") is True and upd_res.get("checking") is True, upd_res
+        results.append(f"3c. app_version ({gs_res['snapshot']['app_version']}) & check_for_updates IPC OK")
+
         t1_res = http_post(f"{base_api}/command", {"action": "navigate", "url": page1})
         assert t1_res.get("ok") and t1_res.get("tab_id"), t1_res
         tab1 = t1_res["tab_id"]

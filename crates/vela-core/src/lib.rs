@@ -8,6 +8,7 @@ pub mod gecko;
 pub mod migration;
 pub mod models;
 pub mod ram;
+pub mod updater;
 
 pub use adblock::TrackerBlocker;
 pub use bidi::FirefoxBiDiClient;

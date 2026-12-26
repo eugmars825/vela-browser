@@ -1,6 +1,6 @@
 # Vela Browser
 
-An Arc-style, ultra-low-RAM, cross-platform desktop browser (**Windows 10/11, macOS, Linux**) written in Rust (`3.47 MB` release binary) with live **Chrome Core / Firefox Core** engine switching, the **Dust Slant** design system, and full old-browser data migration.
+An Arc-style, ultra-low-RAM, cross-platform desktop browser (**Windows 10/11, macOS, Linux**) written in Rust (`3.48 MB` release binary) with live **Chrome Core / Firefox Core** engine switching, the **Dust Slant** design system, and full old-browser data migration.
 
 **Website:** https://eugmars825.github.io/vela-browser/
 
@@ -31,25 +31,25 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 | Capability | Vela | Arc | Zen | Brave | Cra | SearchBrowser | Zigzag |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Dual-Core Live Switch (Chrome + Firefox) + Auto-Heal** | Yes (0 MB idle FF) | Chromium only | Gecko only | Chromium only | Chromium / single | Chromium / single | Single engine |
-| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`185.6 MB` startup) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
+| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`195.8 MB` startup) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
 | **Split Workflows** | Compare Cores + Split Search + Link-to-Right + Sync Scroll + Parity | Basic Split View | Split View | Basic Split View | Minimal | Link-to-right split | Minimal |
 | **Local-First Privacy & Sharing** | 0-disk Private Space, Site Receipt, `.vela-vault`, zero-secret `.vela-pack` | Cloud account required | Standard profiles | Built-in Shields | Lightweight | Search-first | Local-focused |
 | **Focus Curtain + Distraction Blocker** | `Ctrl+Shift+F` + domain blocker | Focus-ish sidebar hide | Compact mode | No built-in blocker | Minimal UI | Search focus | Minimal UI |
 | **Old-Browser Migration + Undo** | 12 browsers + HTML/CSV/cookies + 1-click Undo | Basic import | Firefox import | Chromium import | Basic | Basic | Basic |
-| **Cross-Platform Desktop** | Windows 10/11, macOS, Linux (`3.47 MB` Rust shell) | macOS (Win sunsetting) | Win, macOS, Linux | Win, macOS, Linux | Narrower | Narrower | Narrower |
+| **Cross-Platform Desktop** | Windows 10/11, macOS, Linux (`3.48 MB` Rust shell) | macOS (Win sunsetting) | Win, macOS, Linux | Win, macOS, Linux | Narrower | Narrower | Narrower |
 
 Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-25`); Vela's RAM and binary figures are directly measured on Windows 11 with the verification commands below.
 
-## Measured Performance (`dist/VelaBrowser/vela-browser.exe`, `3.47 MB`)
+## Measured Performance (`dist/VelaBrowser/vela-browser.exe`, `3.48 MB`)
 
 | Benchmark | Host | Chrome Core | Firefox Core | Total | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Live E2E Startup (`verify_live_browser.py`) | 7.02 MB | 183.76 MB | 0.0 MB | 190.78 MB | Standby Firefox at 0 MB |
-| RAM Probe Startup (`ram_probe.py`) | 7.1 MB | 178.5 MB | 0.0 MB | 185.6 MB | 0 awake, 5 hibernated |
-| Chrome Core: 5 Tabs Awake | 7.3 MB | 347.4 MB | 0.0 MB | 354.6 MB | Active benchmark load |
-| After Trim (4 Hib + 1 Active) | 7.5 MB | 269.1 MB | 0.0 MB | 276.7 MB | Reclaimed 77.9 MB |
+| Live E2E Startup (`verify_live_browser.py`) | 6.83 MB | 188.65 MB | 0.0 MB | 195.48 MB | Standby Firefox at 0 MB |
+| RAM Probe Startup (`ram_probe.py`) | 7.2 MB | 188.7 MB | 0.0 MB | 195.8 MB | 0 awake, 5 hibernated |
+| Chrome Core: 5 Tabs Awake | 7.4 MB | 347.6 MB | 0.0 MB | 355.0 MB | Active benchmark load |
+| After Trim (4 Hib + 1 Active) | 7.3 MB | 274.5 MB | 0.0 MB | 281.8 MB | Reclaimed 73.2 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.44ms`, `p95=24.41ms`, `max=27.30ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=3.95ms`, `max=4.14ms`.
 
 ## Quick Start
 

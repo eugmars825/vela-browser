@@ -127,32 +127,211 @@ pub fn extract_amo_slug(input: &str) -> Option<String> {
     None
 }
 
+fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
+    let end = offset.checked_add(2)?;
+    let slice = bytes.get(offset..end)?;
+    Some(u16::from_le_bytes([slice[0], slice[1]]))
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
+    let end = offset.checked_add(4)?;
+    let slice = bytes.get(offset..end)?;
+    Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+}
+
+fn validate_entry_path(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("Refused unsafe extension archive containing empty entry path.".to_string());
+    }
+    if name.contains('\0') {
+        return Err("Refused unsafe extension archive containing NUL byte in path.".to_string());
+    }
+    if name.contains(':') {
+        return Err(format!("Refused unsafe extension archive path with colon: {name}"));
+    }
+    if name.starts_with('/') || name.starts_with('\\') {
+        return Err(format!("Refused unsafe extension archive absolute path: {name}"));
+    }
+    for comp in name.split(&['/', '\\'][..]) {
+        if comp == ".." {
+            return Err(format!("Refused unsafe extension archive traversal path: {name}"));
+        }
+    }
+    Ok(())
+}
+
+fn find_zip_eocd(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < 22 {
+        return None;
+    }
+    let min_pos = bytes.len().saturating_sub(22 + 65535);
+    let mut pos = bytes.len() - 22;
+    loop {
+        if &bytes[pos..pos + 4] == b"PK\x05\x06" {
+            let comment_len = read_u16_le(bytes, pos + 20)? as usize;
+            if pos.checked_add(22).and_then(|v| v.checked_add(comment_len)) == Some(bytes.len()) {
+                return Some(pos);
+            }
+        }
+        if pos == min_pos {
+            break;
+        }
+        pos -= 1;
+    }
+    None
+}
+
+/// Parses ZIP entry filenames and rejects empty archives, malformed bounds, invalid UTF-8,
+/// absolute paths, drive/ADS colons, NUL bytes, and parent directory traversal segments.
+pub fn validate_zip_entry_paths(zip_bytes: &[u8]) -> Result<Vec<String>, String> {
+    let mut entries = Vec::new();
+    if let Some(eocd_pos) = find_zip_eocd(zip_bytes) {
+        let total_entries = read_u16_le(zip_bytes, eocd_pos + 10)
+            .ok_or("Truncated ZIP central directory count.")? as usize;
+        let cd_size = read_u32_le(zip_bytes, eocd_pos + 12)
+            .ok_or("Truncated ZIP central directory size.")? as usize;
+        let cd_offset = read_u32_le(zip_bytes, eocd_pos + 16)
+            .ok_or("Truncated ZIP central directory offset.")? as usize;
+        if total_entries == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF {
+            return Err("Unsupported ZIP64 extension archive.".to_string());
+        }
+        let cd_end = cd_offset
+            .checked_add(cd_size)
+            .ok_or("ZIP central directory bounds overflow.")?;
+        if cd_end > eocd_pos {
+            return Err("Malformed ZIP central directory bounds.".to_string());
+        }
+        let mut pos = cd_offset;
+        for _ in 0..total_entries {
+            let hdr_end = pos
+                .checked_add(46)
+                .ok_or("ZIP central directory header overflow.")?;
+            if hdr_end > cd_end || zip_bytes.get(pos..pos + 4) != Some(b"PK\x01\x02") {
+                return Err("Malformed ZIP central directory record.".to_string());
+            }
+            let name_len = read_u16_le(zip_bytes, pos + 28)
+                .ok_or("Truncated ZIP entry name length.")? as usize;
+            let extra_len = read_u16_le(zip_bytes, pos + 30)
+                .ok_or("Truncated ZIP entry extra length.")? as usize;
+            let comment_len = read_u16_le(zip_bytes, pos + 32)
+                .ok_or("Truncated ZIP entry comment length.")? as usize;
+            let name_start = hdr_end;
+            let name_end = name_start
+                .checked_add(name_len)
+                .ok_or("ZIP entry name bounds overflow.")?;
+            let next_pos = name_end
+                .checked_add(extra_len)
+                .and_then(|v| v.checked_add(comment_len))
+                .ok_or("ZIP entry record bounds overflow.")?;
+            if next_pos > cd_end {
+                return Err("ZIP entry exceeds central directory bounds.".to_string());
+            }
+            let raw_name = zip_bytes
+                .get(name_start..name_end)
+                .ok_or("ZIP entry name out of bounds.")?;
+            let name = std::str::from_utf8(raw_name)
+                .map_err(|_| "Refused extension archive with invalid UTF-8 entry name.".to_string())?;
+            validate_entry_path(name)?;
+            entries.push(name.to_string());
+            pos = next_pos;
+        }
+    } else {
+        let mut pos = 0usize;
+        while pos < zip_bytes.len() {
+            let sig = zip_bytes.get(pos..pos.checked_add(4).unwrap_or(zip_bytes.len()));
+            if sig == Some(b"PK\x01\x02") {
+                break;
+            }
+            if sig != Some(b"PK\x03\x04") {
+                if entries.is_empty() {
+                    return Err("Invalid or corrupt ZIP archive header.".to_string());
+                }
+                return Err("Corrupt trailing data in ZIP archive without central directory.".to_string());
+            }
+            let hdr_end = pos
+                .checked_add(30)
+                .ok_or("ZIP local file header overflow.")?;
+            if hdr_end > zip_bytes.len() {
+                return Err("Truncated ZIP local file header.".to_string());
+            }
+            let gp_flags = read_u16_le(zip_bytes, pos + 6)
+                .ok_or("Truncated ZIP local file flags.")?;
+            let comp_size = read_u32_le(zip_bytes, pos + 18)
+                .ok_or("Truncated ZIP local file size.")? as usize;
+            let name_len = read_u16_le(zip_bytes, pos + 26)
+                .ok_or("Truncated ZIP local file name length.")? as usize;
+            let extra_len = read_u16_le(zip_bytes, pos + 28)
+                .ok_or("Truncated ZIP local file extra length.")? as usize;
+            let name_start = hdr_end;
+            let name_end = name_start
+                .checked_add(name_len)
+                .ok_or("ZIP local file name bounds overflow.")?;
+            let data_start = name_end
+                .checked_add(extra_len)
+                .ok_or("ZIP local file extra bounds overflow.")?;
+            if data_start > zip_bytes.len() {
+                return Err("ZIP local file header exceeds archive bounds.".to_string());
+            }
+            let raw_name = zip_bytes
+                .get(name_start..name_end)
+                .ok_or("ZIP local file name out of bounds.")?;
+            let name = std::str::from_utf8(raw_name)
+                .map_err(|_| "Refused extension archive with invalid UTF-8 entry name.".to_string())?;
+            validate_entry_path(name)?;
+            entries.push(name.to_string());
+            if gp_flags & 0x0008 != 0 {
+                return Err("Refused ZIP without central directory using streaming data descriptors.".to_string());
+            }
+            pos = data_start
+                .checked_add(comp_size)
+                .ok_or("ZIP local file payload bounds overflow.")?;
+            if pos > zip_bytes.len() {
+                return Err("Truncated ZIP local file payload.".to_string());
+            }
+        }
+    }
+
+    if entries.is_empty() {
+        return Err("Refused empty or invalid extension ZIP archive.".to_string());
+    }
+    Ok(entries)
+}
+
 pub fn install_chrome_crx_bytes(
     crx_or_zip: &[u8],
     store_url: Option<String>,
     data_dir: &Path,
 ) -> Result<ExtensionEntry, String> {
     let zip_bytes = parse_crx_to_zip(crx_or_zip)?;
+    validate_zip_entry_paths(zip_bytes)?;
     let id = format!("ext-{}", Uuid::new_v4().simple());
     let dst_dir = data_dir.join("extensions").join("chrome").join(&id);
     std::fs::create_dir_all(&dst_dir).map_err(|e| e.to_string())?;
     let tmp_zip = data_dir.join("extensions").join(format!("{id}.zip"));
     std::fs::write(&tmp_zip, zip_bytes).map_err(|e| e.to_string())?;
 
-    // Reject path traversal entries before extracting.
+    // Defense-in-depth archive listing check via tar; fail closed on error or unsafe entry.
     let list_out = Command::new("tar")
         .args(["-tf", &tmp_zip.to_string_lossy()])
         .output();
-    if let Ok(out) = list_out
-        && out.status.success()
-    {
-        let listing = String::from_utf8_lossy(&out.stdout);
-        for line in listing.lines() {
-            if line.contains("..") || line.starts_with('/') || line.starts_with('\\') {
-                let _ = std::fs::remove_file(&tmp_zip);
-                let _ = std::fs::remove_dir_all(&dst_dir);
-                return Err("Refused unsafe extension archive containing traversal path.".to_string());
+    match list_out {
+        Ok(out) if out.status.success() => {
+            let listing = String::from_utf8_lossy(&out.stdout);
+            for line in listing.lines() {
+                let entry = line.trim_end_matches('\r');
+                if !entry.is_empty()
+                    && let Err(msg) = validate_entry_path(entry)
+                {
+                    let _ = std::fs::remove_file(&tmp_zip);
+                    let _ = std::fs::remove_dir_all(&dst_dir);
+                    return Err(msg);
+                }
             }
+        }
+        _ => {
+            let _ = std::fs::remove_file(&tmp_zip);
+            let _ = std::fs::remove_dir_all(&dst_dir);
+            return Err("Failed inspecting extension archive contents before extraction.".to_string());
         }
     }
 

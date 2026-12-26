@@ -341,7 +341,7 @@ function render() {
       ` : ""}
       <div class="url-row">
         ${urlInSidebar ? `
-          <div class="omni-wrap" style="flex:1;min-width:0;">
+          <div class="omni-wrap flex-fill-min">
             <form class="url-pill" id="sb-url-form" role="search">
               <button class="sb-inline-btn ${isHttps ? "https-ok" : ""}" id="sb-site-btn" type="button" title="Site Controls" aria-label="Open Site Controls">${icon(state.active_overlay ? "vela" : (isHttps ? "lock" : "globe"))}</button>
               <input id="sb-url" class="url-input" type="text" value="${esc(sbDisplayUrl)}" data-full-url="${esc(sbFullUrl)}" placeholder="Search or type URL..." autocomplete="off" spellcheck="false" aria-label="Sidebar address bar" />
@@ -365,7 +365,7 @@ function render() {
     <div class="sb-scroll">
       ${state.is_private_space ? `
         <div class="private-banner">
-          <span style="display:inline-flex;align-items:center;gap:5px;">${icon("incognito")}<span>Private Space</span></span>
+          <span class="inline-icon-label">${icon("incognito")}<span>Private Space</span></span>
           <button class="hdr-action" id="btn-end-private" type="button">End</button>
         </div>` : `
       <div class="essentials-grid">
@@ -380,7 +380,7 @@ function render() {
         <div class="section-header" data-group-drop="pinned">
           ${editingSpaceId === space?.id
             ? `<input id="space-rename-input" class="folder-rename-input" type="text" value="${esc(space?.name || "")}" aria-label="Rename space" />`
-            : `<span style="display:inline-flex;align-items:center;gap:5px;min-width:0;"><span>${esc(space?.name || "Space")}</span><span class="container-badge" title="${esc(containerTitle)}">${esc(containerLabel)}</span></span>`}
+            : `<span class="inline-icon-label"><span>${esc(space?.name || "Space")}</span><span class="container-badge" title="${esc(containerTitle)}">${esc(containerLabel)}</span></span>`}
           <div class="hdr-btns">
             <button class="hdr-action" id="btn-add-folder" type="button" title="New color folder">${icon("plus")}<span>Folder</span></button>
           </div>
@@ -420,20 +420,20 @@ function render() {
         <button class="new-tab-btn" id="btn-new-tab" type="button">${icon("plus")}<span>New Tab</span></button>
         <div class="tab-list" role="list" aria-label="Open tabs">
           ${todayTabs.length === 0
-            ? `<div style="padding:8px;font-size:11px;color:var(--text-muted);">No open tabs in Today.</div>`
+            ? `<div class="empty-copy-sm">No open tabs in Today.</div>`
             : todayTabs.map((t) => renderTabRow(t, state.active_tab_id)).join("")}
         </div>
       </div>
 
       ${state.is_private_space ? "" : `<div>
         <button class="pocket-btn" id="btn-pocket" type="button">
-          <span style="display:inline-flex;align-items:center;gap:6px;">${icon("archive")}<span>History Pocket</span></span>
+          <span class="inline-icon-label">${icon("archive")}<span>History Pocket</span></span>
           <span class="pocket-badge tabular">${state.archived_count || 0}</span>
         </button>
         ${pocketOpen ? `
           <div class="pocket-list">
             ${archivedItems.length === 0
-              ? `<div style="padding:6px;font-size:11px;color:var(--text-muted);">Cleared and auto-archived tabs appear here.</div>`
+              ? `<div class="empty-copy-sm">Cleared and auto-archived tabs appear here.</div>`
               : archivedItems.slice(0, 12).map((a) => `
                   <div class="pocket-item">
                     <span class="pocket-item-title" title="${esc(a.url)}">${esc(a.title)}</span>
@@ -457,7 +457,7 @@ function render() {
       <div class="vault-banner">
         <strong>Fill login for ${esc(state.pending_autofill.host)}</strong>
         ${(state.pending_autofill.logins || []).slice(0, 2).map((l) => `
-          <button class="btn-primary" type="button" data-fill-login="${esc(l.id)}" style="padding:5px 9px;font-size:11px;justify-content:center;">${icon("lock")}<span>${esc(l.username)}</span></button>`).join("")}
+          <button class="btn-primary btn-sm btn-block" type="button" data-fill-login="${esc(l.id)}">${icon("lock")}<span>${esc(l.username)}</span></button>`).join("")}
       </div>` : ""}
 
     ${state.pending_auto_heal ? (() => {
@@ -468,9 +468,9 @@ function render() {
         <strong>${esc(h.host)} hit ${h.errors} error${h.errors === 1 ? "" : "s"}</strong>
         <span class="muted-copy">Reload in ${tgt}, cookies kept.</span>
         <div class="row-gap">
-          <button class="btn-primary" id="btn-heal-switch" type="button" style="padding:4px 9px;font-size:11px;">Fix in ${tgt}</button>
-          <button class="btn-secondary" id="btn-heal-always" type="button" style="padding:4px 8px;font-size:11px;">Always</button>
-          <button class="btn-secondary" id="btn-heal-dismiss" type="button" style="padding:4px 8px;font-size:11px;">Dismiss</button>
+          <button class="btn-primary btn-sm" id="btn-heal-switch" type="button">Fix in ${tgt}</button>
+          <button class="btn-secondary btn-sm" id="btn-heal-always" type="button">Always</button>
+          <button class="btn-secondary btn-sm" id="btn-heal-dismiss" type="button">Dismiss</button>
         </div>
       </div>`;
     })() : ""}
@@ -480,8 +480,8 @@ function render() {
         <strong>Save login for ${esc(state.pending_save_login.host)}?</strong>
         <span class="muted-copy">${esc(state.pending_save_login.username || "Account")}</span>
         <div class="row-gap">
-          <button class="btn-primary" id="btn-save-login-yes" type="button" style="padding:4px 10px;font-size:11px;">Save</button>
-          <button class="btn-secondary" id="btn-save-login-no" type="button" style="padding:4px 10px;font-size:11px;">Dismiss</button>
+          <button class="btn-primary btn-sm" id="btn-save-login-yes" type="button">Save</button>
+          <button class="btn-secondary btn-sm" id="btn-save-login-no" type="button">Dismiss</button>
         </div>
       </div>` : ""}
 
@@ -499,7 +499,7 @@ function render() {
         <span>H ${hostMb.toFixed(0)}</span>
         <span>C ${chromeMb.toFixed(0)}</span>
         <span>F ${ram.firefox_running ? ffMb.toFixed(0) : "0 idle"}</span>
-        <button type="button" id="btn-ram-view" style="color:var(--action-primary);font-family:var(--font-ui);font-size:10px;font-weight:800;">RAM</button>
+        <button type="button" id="btn-ram-view" class="ram-detail-btn">RAM</button>
       </div>
     </div>
 

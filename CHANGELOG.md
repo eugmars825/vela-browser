@@ -2,6 +2,15 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [Unreleased]
+
+### Wave T-015 Upgrades
+- **Unified Dust Slant Styling:** Standardized design tokens (`--radius-xs`, `--radius-pill`, button rhythm, parallelogram chips, accent bars, and elevated shadows) across all 7 app shells and the website, removing ad-hoc inline button/layout style overrides.
+- **Extension Security Hardening:** Added fail-closed archive path-traversal validation when loading extension archives.
+- **Tracker Shield Fallback:** Added `Set` + `XHR` tracker shield fallback coverage.
+- **Opt-In Update Checker:** Added manual "Check for Updates" against GitHub Releases in Settings and Command Bar (`> updates`), with zero background telemetry.
+- **Release Automation & Packaging:** Added macOS universal binary creation (`lipo`) and artifact upload on `macos-15-intel`, tag-gated GitHub Release publishing with `SHA256SUMS.txt` (avoiding self-hashing), `release-please` automation (`release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`), dynamic `Cargo.toml` version extraction for macOS `Info.plist`, and Linux MIME handler plus `StartupWMClass` desktop metadata.
+
 ## [0.1.0] - 2026-12-25
 
 ### Features

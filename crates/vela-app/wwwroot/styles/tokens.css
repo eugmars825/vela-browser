@@ -11,6 +11,7 @@
   --radius-card: 22px;
   --radius-md: 12px;
   --radius-sm: 6px;
+  --radius-xs: 4px;
   --radius-pill: 999px;
   --hig-hit-min: 44px;
   --hig-safe-top: env(safe-area-inset-top, 0px);
@@ -217,7 +218,7 @@
   --poster-bone: #fffdf9;
 
   --border-subtle: rgba(26, 32, 44, 0.10);
-  --border-strong: rgba(26, 32, 44, 0.49);
+  --border-strong: rgba(26, 32, 44, 0.52);
   --card-border: rgba(26, 32, 44, 0.10);
   --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --shadow-card: 0 2px 8px -2px rgba(26, 32, 44, 0.08);

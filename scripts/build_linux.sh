@@ -19,6 +19,8 @@ Exec=vela-browser %u
 Terminal=false
 Type=Application
 Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/about;x-scheme-handler/unknown;
+StartupWMClass=vela-browser
 EOF
 
 echo "Packaged Linux bundle at: $DIST"

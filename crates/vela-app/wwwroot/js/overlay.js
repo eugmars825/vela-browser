@@ -30,6 +30,8 @@ let packFeedback = "";
 let packError = "";
 let homeOmniItems = [];
 let homeOmniIdx = -1;
+let updateStatus = null;
+let updateChecking = false;
 
 function switchHtml(id, checked, label) {
   return `<button class="toggle-switch" id="${id}" type="button" role="switch" aria-checked="${Boolean(checked)}" aria-label="${esc(label)}"></button>`;
@@ -117,7 +119,7 @@ function renderDownloads() {
       <h1 class="ov-title">Downloads</h1>
       <div class="ov-sub">Files downloaded inside Vela Browser.</div>
       <div class="card">
-        <div class="row-between" style="margin-bottom:10px;">
+        <div class="row-between mb-10">
           <strong>Recent Downloads (${list.length})</strong>
           ${list.length ? `<button class="btn-secondary" id="dl-clear" type="button">Clear List</button>` : ""}
         </div>
@@ -125,9 +127,9 @@ function renderDownloads() {
           ? `<div class="muted-copy">No downloads yet. Any file saved from a website will appear here with progress and reveal controls.</div>`
           : list.map((d) => `
               <div class="data-row">
-                <div style="min-width:0;flex:1;">
-                  <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.filename)}</div>
-                  <div class="muted-copy" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.url)}</div>
+                <div class="flex-fill-min">
+                  <div class="truncate-title bold">${esc(d.filename)}</div>
+                  <div class="truncate-sub">${esc(d.url)}</div>
                 </div>
                 <span class="pill-tag ${d.status === "completed" ? "chrome" : ""}">${esc(d.status)}</span>
                 <button class="btn-secondary" type="button" data-dl-open="${esc(d.path)}">Open</button>
@@ -156,10 +158,10 @@ function renderAllTabs() {
       <h1 class="ov-title">All Tabs</h1>
       <div class="ov-sub">Every open and hibernated tab across your Spaces in one searchable grid.</div>
       <div class="card">
-        <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-          <strong class="card-title" style="margin-bottom:0;">${icon("layers")} Workspace Snapshots (${snaps.length})</strong>
+        <div class="row-between mb-8">
+          <strong class="card-title mb-0">${icon("layers")} Workspace Snapshots (${snaps.length})</strong>
           <div class="row-gap">
-            <input id="snap-name" class="field-input" style="width:190px;" type="text" placeholder="Snapshot name..." aria-label="Snapshot name" />
+            <input id="snap-name" class="field-input field-w-lg" type="text" placeholder="Snapshot name..." aria-label="Snapshot name" />
             <button class="btn-primary" id="snap-save-btn" type="button">Save Current Space</button>
           </div>
         </div>
@@ -167,9 +169,9 @@ function renderAllTabs() {
           ? `<div class="muted-copy">Save this Space's tabs to restore later at 0 MB standby.</div>`
           : snaps.map((sn) => `
               <div class="data-row">
-                <div style="min-width:0;flex:1;">
+                <div class="flex-fill-min">
                   <strong>${esc(sn.name)}</strong>
-                  <span class="pill-tag tabular" style="margin-left:6px;">${(sn.tabs || []).length} tab${(sn.tabs || []).length === 1 ? "" : "s"}</span>
+                  <span class="pill-tag tabular ml-6">${(sn.tabs || []).length} tab${(sn.tabs || []).length === 1 ? "" : "s"}</span>
                 </div>
                 <div class="row-gap">
                   <button class="btn-secondary" type="button" data-snap-restore="${esc(sn.id)}">Restore</button>
@@ -179,9 +181,9 @@ function renderAllTabs() {
       </div>
       <div class="card">
         <strong class="card-title">${icon("exportBox")} Shareable Workspace Pack (.vela-pack)</strong>
-        <p class="muted-copy" style="margin-bottom:8px;">Export or import this Space with folders, tabs (0 MB standby), Site Boosts, and optional custom theme. Strictly zero passwords, cookies, or history.</p>
-        <div class="row-gap" style="flex-wrap:wrap;">
-          <input id="pack-path" class="field-input" style="flex:1;min-width:220px;" type="text" placeholder="File path (blank saves to Downloads)" aria-label="Workspace pack file path" />
+        <p class="muted-copy mb-8">Export or import this Space with folders, tabs (0 MB standby), Site Boosts, and optional custom theme. Strictly zero passwords, cookies, or history.</p>
+        <div class="row-gap">
+          <input id="pack-path" class="field-input flex-field-wide" type="text" placeholder="File path (blank saves to Downloads)" aria-label="Workspace pack file path" />
           <button class="btn-primary" id="pack-export-btn" type="button">${icon("exportBox")}<span>Export .vela-pack</span></button>
           <button class="btn-secondary" id="pack-import-btn" type="button">${icon("download")}<span>Import .vela-pack</span></button>
         </div>
@@ -194,7 +196,7 @@ function renderAllTabs() {
       </div>
       ${groups.map(({ sp, list }) => `
         <div class="card">
-          <div class="row-between" style="margin-bottom:10px;">
+          <div class="row-between mb-10">
             <strong>${esc(sp.name)}</strong>
             <span class="pill-tag tabular">${list.length} tab${list.length === 1 ? "" : "s"}</span>
           </div>
@@ -225,7 +227,7 @@ function renderSiteControls() {
         <div class="card">
           <strong class="card-title">No web page active</strong>
           <p class="muted-copy">Open any HTTP or HTTPS site first to configure per-site core routing, zoom, dark page, cookie auto-reject, element zapping, or compatibility mode.</p>
-          <div class="row-gap" style="margin-top:12px;">
+          <div class="row-gap mt-12">
             <button class="btn-primary" id="site-go-home" type="button">Back to Home</button>
             <button class="btn-secondary" id="site-open-settings" type="button">Traffic Rules</button>
           </div>
@@ -280,11 +282,11 @@ function renderSiteControls() {
             ${prefs.zapped_selectors?.length ? `<button class="btn-secondary btn-danger" id="site-zap-clear" type="button">Clear (${prefs.zapped_selectors.length})</button>` : ""}
           </div>
         </div>
-        <div class="row-gap" style="margin-top:8px;">
-          <input id="site-zap-sel" class="field-input" style="flex:1;min-width:180px;" type="text" placeholder="CSS selector to hide (e.g. .newsletter-banner)" aria-label="CSS selector to hide" />
+        <div class="row-gap mt-8">
+          <input id="site-zap-sel" class="field-input flex-field" type="text" placeholder="CSS selector to hide (e.g. .newsletter-banner)" aria-label="CSS selector to hide" />
           <button class="btn-secondary" id="site-zap-add" type="button">Save Selector</button>
         </div>
-        <div class="data-row" style="margin-top:8px;">
+        <div class="data-row mt-8">
           <div><strong>Compatibility Mode</strong><div class="muted-copy">Temporarily turns off Shield, cookie auto-reject, dark page, and zaps if a site breaks.</div></div>
           ${switchHtml("site-compat-toggle", prefs.compat_mode, "Compatibility mode")}
         </div>
@@ -292,7 +294,7 @@ function renderSiteControls() {
 
       <div class="card">
         <strong class="card-title">${icon("boost")} Site Boost (Font, Tint &amp; CSS)</strong>
-        <p class="muted-copy" style="margin-bottom:10px;">Persistent per-host appearance tweaks applied live on both Chrome Core and Firefox Core.</p>
+        <p class="muted-copy mb-10">Persistent per-host appearance tweaks applied live on both Chrome Core and Firefox Core.</p>
         <div class="data-row">
           <strong>Font Override</strong>
           <div class="row-gap" role="group" aria-label="Font override">
@@ -307,9 +309,9 @@ function renderSiteControls() {
               <button class="slant-chip ${(prefs.page_tint || "") === tv ? "active" : ""}" type="button" data-boost-tint="${tv}" aria-pressed="${(prefs.page_tint || "") === tv}">${tl}</button>`).join("")}
           </div>
         </div>
-        <label class="field-label" for="site-boost-css" style="margin-top:8px;">Custom CSS</label>
+        <label class="field-label mt-8" for="site-boost-css">Custom CSS</label>
         <textarea id="site-boost-css" class="field-input" rows="3" placeholder="article { max-width: 720px; margin: 0 auto; }">${esc(prefs.custom_css || "")}</textarea>
-        <div class="row-gap" style="margin-top:8px;">
+        <div class="row-gap mt-8">
           <button class="btn-primary" id="site-boost-apply" type="button">Apply Boost</button>
           <button class="btn-secondary" id="site-boost-reset" type="button">Reset Boost</button>
         </div>
@@ -317,11 +319,11 @@ function renderSiteControls() {
 
       <div class="card">
         <strong class="card-title">${icon("shield")} Privacy &amp; RAM X-Ray (Site Receipt)</strong>
-        <p class="muted-copy" style="margin-bottom:10px;">Per-host tracker receipt, memory policy, and single-site cleanup for ${esc(host)}.</p>
-        <div class="data-row" style="align-items:flex-start;">
-          <div style="min-width:0;flex:1;">
+        <p class="muted-copy mb-10">Per-host tracker receipt, memory policy, and single-site cleanup for ${esc(host)}.</p>
+        <div class="data-row row-top">
+          <div class="flex-fill-min">
             <strong>Blocked Trackers (${(state?.blocked_by_site?.[host] || []).length})</strong>
-            <div class="row-gap" style="margin-top:6px;">
+            <div class="row-gap mt-6">
               ${(state?.blocked_by_site?.[host] || []).length === 0
                 ? `<span class="muted-copy">No tracker domains blocked on ${esc(host)} yet.</span>`
                 : (state?.blocked_by_site?.[host] || []).slice(0, 20).map((d) => `<span class="pill-tag tabular">${esc(d)}</span>`).join("")}
@@ -342,13 +344,13 @@ function renderSiteControls() {
 
       <div class="card">
         <strong class="card-title">${icon("lock")} Site Permissions</strong>
-        <p class="muted-copy" style="margin-bottom:8px;">Saved per-origin rules enforced live on Chrome Core.</p>
+        <p class="muted-copy mb-8">Saved per-origin rules enforced live on Chrome Core.</p>
         ${[["camera", "Camera"], ["microphone", "Microphone"], ["geolocation", "Location"], ["notifications", "Notifications"], ["clipboard", "Clipboard"]].map(([pk, plabel]) => {
           const cur = (state?.site_permissions || []).find((p) => p.origin === host && p.permission === pk)?.setting || "ask";
           return `
             <div class="data-row">
               <strong>${plabel}</strong>
-              <select class="field-input" style="width:130px;" data-perm-kind="${pk}" aria-label="${plabel} permission for ${esc(host)}">
+              <select class="field-input field-w-sm" data-perm-kind="${pk}" aria-label="${plabel} permission for ${esc(host)}">
                 <option value="ask" ${cur === "ask" ? "selected" : ""}>Ask</option>
                 <option value="allow" ${cur === "allow" ? "selected" : ""}>Allow</option>
                 <option value="deny" ${cur === "deny" ? "selected" : ""}>Block</option>
@@ -363,18 +365,18 @@ function renderHomeRecentHtml() {
   const todayTabs = (state?.tabs || []).filter((t) => t.space_id === state?.active_space_id && t.group_kind === "today").slice(0, 4);
   const recentHist = historyItems.slice(0, 5);
   if (!todayTabs.length && !recentHist.length) {
-    return `<div style="color:var(--text-muted);font-size:12px;">Your recent tabs and visited sites will appear here.</div>`;
+    return `<div class="empty-copy">Your recent tabs and visited sites will appear here.</div>`;
   }
   return `
     ${todayTabs.map((t) => `
       <button class="data-row clickable" type="button" data-home-tab="${esc(t.id)}">
         <span class="tab-dot ${esc(t.engine)}">${icon(t.engine)}</span>
-        <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.title || t.url)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(cleanHost(t.url))}</div></div>
+        <div class="flex-fill-min"><div class="truncate-title">${esc(t.title || t.url)}</div><div class="truncate-sub">${esc(cleanHost(t.url))}</div></div>
         <span class="pill-tag">${t.sleep_state === "hibernated" ? "0 MB" : "open"}</span>
       </button>`).join("")}
     ${recentHist.map((h) => `
       <button class="data-row clickable" type="button" data-open-url="${esc(h.url)}">
-        <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.title || h.url)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.url)}</div></div>
+        <div class="flex-fill-min"><div class="truncate-title">${esc(h.title || h.url)}</div><div class="truncate-sub">${esc(h.url)}</div></div>
         <span class="pill-tag tabular">${h.visit_count}x</span>
       </button>`).join("")}`;
 }
@@ -382,11 +384,11 @@ function renderHomeRecentHtml() {
 function renderHomeBookmarksHtml() {
   const bms = bookmarkItems.slice(0, 5);
   if (!bms.length) {
-    return `<div class="card" style="margin-bottom:0;"><div class="muted-copy" style="margin-bottom:10px;">No bookmarks saved yet. Press Ctrl+D on any page or import from your previous browser.</div><button class="btn-secondary" id="home-bm-import" type="button">${icon("migrate")}<span>Import Bookmarks</span></button></div>`;
+    return `<div class="card mb-0"><div class="muted-copy mb-10">No bookmarks saved yet. Press Ctrl+D on any page or import from your previous browser.</div><button class="btn-secondary" id="home-bm-import" type="button">${icon("migrate")}<span>Import Bookmarks</span></button></div>`;
   }
   return bms.map((b) => `
     <button class="data-row clickable" type="button" data-open-url="${esc(b.url)}">
-      <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(cleanHost(b.url))}</div></div>
+      <div class="flex-fill-min"><div class="truncate-title">${esc(b.title)}</div><div class="truncate-sub">${esc(cleanHost(b.url))}</div></div>
       <span class="pill-tag">${esc(b.folder_path || "Root")}</span>
     </button>`).join("");
 }
@@ -435,7 +437,7 @@ function renderHome() {
       </div>
 
       <div class="home-section">
-        <div class="stat-label" style="margin-bottom:10px;">Quick Access</div>
+        <div class="stat-label mb-10">Quick Access</div>
         <div class="home-dial-grid">
           ${dialTabs.map((t) => `
             <button class="home-dial-tile" type="button" data-home-tab="${esc(t.id)}" title="${esc(t.url)}">
@@ -452,13 +454,13 @@ function renderHome() {
       </div>
 
       <div class="home-section">
-        <div class="grid-2" style="align-items:stretch;">
-          <div class="card" style="margin-bottom:0;">
-            <div class="stat-label" style="margin-bottom:8px;">Continue &amp; Recent</div>
+        <div class="grid-2 card-stretch">
+          <div class="card mb-0">
+            <div class="stat-label mb-8">Continue &amp; Recent</div>
             <div id="home-recent-list">${renderHomeRecentHtml()}</div>
           </div>
-          <div class="card" style="margin-bottom:0;">
-            <div class="stat-label" style="margin-bottom:8px;">Bookmarks</div>
+          <div class="card mb-0">
+            <div class="stat-label mb-8">Bookmarks</div>
             <div id="home-bm-list">${renderHomeBookmarksHtml()}</div>
           </div>
         </div>
@@ -488,11 +490,11 @@ function renderWelcome() {
   return `
     <div class="animate-in">
       <div class="poster-sheet">
-        <div class="poster-streak" style="left:6%;"></div>
-        <div class="poster-streak" style="left:28%;width:92px;"></div>
-        <div class="poster-streak" style="left:52%;width:44px;"></div>
-        <div class="poster-streak" style="left:72%;width:80px;"></div>
-        <div class="poster-streak" style="left:90%;width:52px;"></div>
+        <div class="poster-streak poster-streak-1"></div>
+        <div class="poster-streak poster-streak-2"></div>
+        <div class="poster-streak poster-streak-3"></div>
+        <div class="poster-streak poster-streak-4"></div>
+        <div class="poster-streak poster-streak-5"></div>
         ${runnerSilhouettesSvg()}
         <div class="poster-top">
           <button class="poster-well" id="w-themes-well" type="button" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
@@ -514,26 +516,26 @@ function renderWelcome() {
       </div>
 
       <div class="ov-inner">
-        <div class="grid-2" style="align-items:stretch;">
+        <div class="grid-2 card-stretch">
           <div class="card">
             <div class="stat-label">Live Memory Breakdown</div>
-            <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-top:8px;">
+            <div class="ram-hero-row">
               <div>
                 <div class="stat-val tabular">${total.toFixed(0)}<span class="unit">MB</span></div>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">Firefox Core: ${ram.firefox_running ? `${ff.toFixed(0)} MB` : "0 MB standby"}</div>
+                <div class="text-sub mt-4">Firefox Core: ${ram.firefox_running ? `${ff.toFixed(0)} MB` : "0 MB standby"}</div>
               </div>
-              <div class="slant-bars" style="width:150px;">
+              <div class="slant-bars ram-bars-w">
                 <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${hPct}%"></div><span class="slant-bar-lbl">Host</span></div>
                 <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${cPct}%"></div><span class="slant-bar-lbl">Chr</span></div>
                 <div class="slant-bar-col"><div class="slant-bar-fill ${ff > 0 ? "peak" : ""}" style="height:${fPct}%"></div><span class="slant-bar-lbl">FF</span></div>
               </div>
             </div>
           </div>
-          <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+          <div class="card card-col-between">
             <div>
               <div class="stat-label">Browser Core &amp; Quick Setup</div>
-              <p style="font-size:12px;color:var(--text-secondary);margin-top:6px;">Choose your browser engine here or anytime in Settings. Firefox stays at 0 MB when idle.</p>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;" role="group" aria-label="Default browser core">
+              <p class="text-sub mt-6">Choose your browser engine here or anytime in Settings. Firefox stays at 0 MB when idle.</p>
+              <div class="row-gap-8 mt-10" role="group" aria-label="Default browser core">
                 <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>Chrome Core</span></button>
                 <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="w-core-firefox" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>Firefox Core</span></button>
               </div>
@@ -568,39 +570,39 @@ function renderThemes() {
       <div class="ov-sub">Dust Slant is the main theme. Switch anytime or build your own palette below.</div>
       <div class="grid-3">
         ${builtins.map((t) => `
-          <button class="theme-preview-card ${cur === t.id ? "active" : ""}" type="button" data-pick-theme="${t.id}" style="text-align:left;">
+          <button class="theme-preview-card text-left ${cur === t.id ? "active" : ""}" type="button" data-pick-theme="${t.id}">
             <div class="theme-swatch-bar">${t.sw.map((c) => `<span class="${c}"></span>`).join("")}</div>
-            <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div class="row-between">
               <strong>${t.name}</strong>
               ${cur === t.id ? `<span class="slant-chip active">Active</span>` : ""}
             </div>
-            <span style="font-size:11px;color:var(--text-muted);">${t.desc}</span>
+            <span class="text-sub-sm">${t.desc}</span>
           </button>`).join("")}
       </div>
 
       ${customs.length ? `
-        <div class="card" style="margin-top:14px;">
-          <strong style="display:block;margin-bottom:8px;">Your Custom Themes</strong>
+        <div class="card mt-14">
+          <strong class="block-heading">Your Custom Themes</strong>
           ${customs.map((c) => `
             <div class="data-row">
-              <div style="display:flex;align-items:center;gap:10px;">
-                <div style="display:flex;width:64px;height:20px;border-radius:6px;overflow:hidden;">
-                  <span style="flex:1;background:${esc(c.canvas)};"></span>
-                  <span style="flex:1;background:${esc(c.panel)};"></span>
-                  <span style="flex:1;background:${esc(c.primary)};"></span>
-                  <span style="flex:1;background:${esc(c.accent)};"></span>
+              <div class="row-gap-10">
+                <div class="custom-swatch-mini">
+                  <span style="background:${esc(c.canvas)};"></span>
+                  <span style="background:${esc(c.panel)};"></span>
+                  <span style="background:${esc(c.primary)};"></span>
+                  <span style="background:${esc(c.accent)};"></span>
                 </div>
                 <strong>${esc(c.name)}</strong>
               </div>
-              <div style="display:flex;gap:6px;">
+              <div class="row-nowrap-6">
                 <button class="btn-${cur === `custom:${c.id}` ? "primary" : "secondary"}" type="button" data-pick-theme="custom:${esc(c.id)}">${cur === `custom:${c.id}` ? "Active" : "Apply"}</button>
                 <button class="btn-secondary btn-danger" type="button" data-del-theme="${esc(c.id)}">Delete</button>
               </div>
             </div>`).join("")}
         </div>` : ""}
 
-      <div class="card" style="margin-top:14px;">
-        <strong style="display:block;margin-bottom:10px;">Create Custom Theme</strong>
+      <div class="card mt-14">
+        <strong class="block-heading mb-10">Create Custom Theme</strong>
         <div class="grid-3">
           <div><label class="field-label" for="ct-name">Theme Name</label><input id="ct-name" class="field-input" type="text" placeholder="My Theme" /></div>
           <div><label class="field-label" for="ct-canvas">Canvas</label><div class="color-picker-row"><input id="ct-canvas" class="color-input" type="color" value="${esc(defCanvas)}" /><span>Background</span></div></div>
@@ -609,7 +611,7 @@ function renderThemes() {
           <div><label class="field-label" for="ct-accent">Peak Accent</label><div class="color-picker-row"><input id="ct-accent" class="color-input" type="color" value="${esc(defAccent)}" /><span>Secondary mark</span></div></div>
           <div><label class="field-label" for="ct-text">Primary Text</label><div class="color-picker-row"><input id="ct-text" class="color-input" type="color" value="${esc(defText)}" /><span>Ink color</span></div></div>
         </div>
-        <div style="margin-top:12px;">
+        <div class="mt-12">
           <button class="btn-primary" id="ct-save" type="button">Save & Apply Theme</button>
         </div>
       </div>
@@ -628,21 +630,21 @@ function renderExtensions() {
       <h1 class="ov-title">Extensions</h1>
       <div class="ov-sub">Install directly from Chrome Web Store or Firefox Add-ons, load local folders/.xpi files, or write custom JS/CSS boosts.</div>
       ${extBusy ? `<div class="loading-bar" aria-label="Installing extension"></div>` : ""}
-      ${feedbackMsg ? `<div class="ok-box" style="margin-bottom:12px;">${esc(feedbackMsg)}</div>` : ""}
-      ${extError ? `<div class="err-box" style="margin-bottom:12px;">${esc(extError)}</div>` : ""}
+      ${feedbackMsg ? `<div class="ok-box mb-12">${esc(feedbackMsg)}</div>` : ""}
+      ${extError ? `<div class="err-box mb-12">${esc(extError)}</div>` : ""}
 
       <div class="card">
         <strong class="card-title">1-Click Store Install</strong>
-        <p class="muted-copy" style="margin-bottom:8px;">Paste any Chrome Web Store URL / 32-character ID or Firefox Add-ons URL / slug.</p>
+        <p class="muted-copy mb-8">Paste any Chrome Web Store URL / 32-character ID or Firefox Add-ons URL / slug.</p>
         <div class="row-gap">
-          <input id="ext-store-url" class="field-input" style="flex:1;min-width:220px;" type="text" placeholder="https://chromewebstore.google.com/detail/... or ublock-origin" aria-label="Extension store URL or ID" />
+          <input id="ext-store-url" class="field-input flex-field-wide" type="text" placeholder="https://chromewebstore.google.com/detail/... or ublock-origin" aria-label="Extension store URL or ID" />
           <button class="btn-primary" id="ext-store-chrome-btn" type="button" ${extBusy ? "disabled" : ""}>${icon("chrome")}<span>Install Chrome</span></button>
           <button class="btn-secondary" id="ext-store-ff-btn" type="button" ${extBusy ? "disabled" : ""}>${icon("firefox")}<span>Install Firefox</span></button>
         </div>
-        <div class="all-tabs-grid" style="margin-top:12px;">
+        <div class="all-tabs-grid mt-12">
           ${curated.map((c) => `
             <div class="all-tab-card ext-curated-card">
-              <div class="row-between" style="width:100%;">
+              <div class="row-between w-full">
                 <strong>${esc(c.name)}</strong>
                 <span class="pill-tag ${esc(c.store)}">${esc(c.store)}</span>
               </div>
@@ -654,43 +656,43 @@ function renderExtensions() {
 
       <div class="grid-2">
         <div class="card">
-          <strong style="display:block;margin-bottom:6px;">Install Chrome Unpacked Extension</strong>
-          <p style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">Point to a folder containing manifest.json. Hot-loads into WebView2 Chrome Core.</p>
+          <strong class="block-heading mb-6">Install Chrome Unpacked Extension</strong>
+          <p class="text-sub-sm mb-8">Point to a folder containing manifest.json. Hot-loads into WebView2 Chrome Core.</p>
           <input id="ext-chrome-path" class="field-input" type="text" placeholder="C:\\path\\to\\extension-folder" aria-label="Chrome unpacked extension folder path" />
-          <div style="margin-top:8px;"><button class="btn-secondary" id="ext-chrome-btn" type="button">${icon("chrome")}<span>Install Folder</span></button></div>
+          <div class="mt-8"><button class="btn-secondary" id="ext-chrome-btn" type="button">${icon("chrome")}<span>Install Folder</span></button></div>
         </div>
         <div class="card">
-          <strong style="display:block;margin-bottom:6px;">Install Firefox Add-on (.xpi)</strong>
-          <p style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">Copied into your Firefox Core profile and loaded live via BiDi when Firefox is active.</p>
+          <strong class="block-heading mb-6">Install Firefox Add-on (.xpi)</strong>
+          <p class="text-sub-sm mb-8">Copied into your Firefox Core profile and loaded live via BiDi when Firefox is active.</p>
           <input id="ext-ff-path" class="field-input" type="text" placeholder="C:\\path\\to\\addon.xpi" aria-label="Firefox XPI add-on file path" />
-          <div style="margin-top:8px;"><button class="btn-secondary" id="ext-ff-btn" type="button">${icon("firefox")}<span>Install .xpi</span></button></div>
+          <div class="mt-8"><button class="btn-secondary" id="ext-ff-btn" type="button">${icon("firefox")}<span>Install .xpi</span></button></div>
         </div>
       </div>
 
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Add Custom Userscript / CSS Boost</strong>
+        <strong class="block-heading">Add Custom Userscript / CSS Boost</strong>
         <div class="grid-2">
           <div><label class="field-label" for="us-name">Name</label><input id="us-name" class="field-input" type="text" placeholder="Clean Reader CSS" /></div>
           <div><label class="field-label" for="us-pat">URL Match Pattern</label><input id="us-pat" class="field-input" type="text" placeholder="*.example.com or *" /></div>
         </div>
-        <div class="grid-2" style="margin-top:8px;">
+        <div class="grid-2 mt-8">
           <div><label class="field-label" for="us-css">Custom CSS</label><textarea id="us-css" class="field-input" rows="3" placeholder="body { max-width: 900px; }"></textarea></div>
           <div><label class="field-label" for="us-js">Custom JS</label><textarea id="us-js" class="field-input" rows="3" placeholder="// runs on matching pages"></textarea></div>
         </div>
-        <div style="margin-top:8px;"><button class="btn-primary" id="us-save-btn" type="button">Save Userscript</button></div>
+        <div class="mt-8"><button class="btn-primary" id="us-save-btn" type="button">Save Userscript</button></div>
       </div>
 
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Installed Extensions (${extItems.length})</strong>
+        <strong class="block-heading">Installed Extensions (${extItems.length})</strong>
         ${extItems.length === 0
-          ? `<div style="font-size:12px;color:var(--text-muted);">No extensions installed yet. Add a folder, .xpi, or import from an old browser.</div>`
+          ? `<div class="empty-copy">No extensions installed yet. Add a folder, .xpi, or import from an old browser.</div>`
           : extItems.map((x) => `
               <div class="data-row">
                 <div>
-                  <div style="font-weight:700;">${esc(x.name)} <span class="pill-tag ${esc(x.browser_engine)}">${esc(x.browser_engine)}</span></div>
-                  <div style="font-size:11px;color:var(--text-muted);">v${esc(x.version)} : ${esc(x.source_browser)}</div>
+                  <div class="text-bold">${esc(x.name)} <span class="pill-tag ${esc(x.browser_engine)}">${esc(x.browser_engine)}</span></div>
+                  <div class="text-sub-sm">v${esc(x.version)} : ${esc(x.source_browser)}</div>
                 </div>
-                <div style="display:flex;gap:6px;">
+                <div class="row-nowrap-6">
                   <button class="btn-secondary" type="button" data-ext-toggle="${esc(x.id)}" data-ext-next="${x.enabled ? "0" : "1"}">${x.enabled ? "Enabled" : "Disabled"}</button>
                   <button class="btn-secondary btn-danger" type="button" data-ext-del="${esc(x.id)}">Remove</button>
                 </div>
@@ -698,13 +700,13 @@ function renderExtensions() {
       </div>
 
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Custom Userscripts (${userScripts.length})</strong>
+        <strong class="block-heading">Custom Userscripts (${userScripts.length})</strong>
         ${userScripts.length === 0
-          ? `<div style="font-size:12px;color:var(--text-muted);">No custom userscripts saved yet.</div>`
+          ? `<div class="empty-copy">No custom userscripts saved yet.</div>`
           : userScripts.map((u) => `
               <div class="data-row">
-                <div><div style="font-weight:700;">${esc(u.name)}</div><div style="font-size:11px;color:var(--text-muted);">Match: ${esc(u.match_pattern)}</div></div>
-                <div style="display:flex;gap:6px;">
+                <div><div class="text-bold">${esc(u.name)}</div><div class="text-sub-sm">Match: ${esc(u.match_pattern)}</div></div>
+                <div class="row-nowrap-6">
                   <button class="btn-secondary" type="button" data-us-toggle="${esc(u.id)}" data-us-next="${u.enabled ? "0" : "1"}">${u.enabled ? "On" : "Off"}</button>
                   <button class="btn-secondary btn-danger" type="button" data-us-del="${esc(u.id)}">Delete</button>
                 </div>
@@ -721,32 +723,32 @@ function renderMigrate() {
       <div class="ov-sub">Shadow-copies open browser profiles safely without locking them. Includes pre-import backup and 1-click Undo.</div>
       ${migBusy ? `<div class="loading-bar" aria-label="Scanning or importing browser profile"></div>` : ""}
       <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+        <div class="row-between mb-10">
           <strong>Detected Old Browsers</strong>
-          <div style="display:flex;gap:6px;">
+          <div class="row-nowrap-6">
             <button class="btn-secondary" id="mig-scan" type="button">${icon("reload")}<span>Rescan</span></button>
             ${state?.can_undo_migration ? `<button class="btn-secondary" id="mig-undo" type="button">Undo Last Import</button>` : ""}
           </div>
         </div>
         ${detectedProfiles.length === 0
-          ? `<div style="font-size:12px;color:var(--text-muted);padding:10px 0;">No auto-detected profiles yet. Click Rescan or enter a custom profile folder below.</div>`
+          ? `<div class="empty-copy mt-10 mb-10">No auto-detected profiles yet. Click Rescan or enter a custom profile folder below.</div>`
           : detectedProfiles.map((p) => `
               <button type="button" class="profile-card ${selectedProfile?.profile_path === p.profile_path ? "selected" : ""}" data-prof="${esc(p.profile_path)}">
                 <div>
-                  <div style="font-weight:700;">${esc(p.browser_name)} <span class="pill-tag">${esc(p.profile_name)}</span> ${p.has_arc_sidebar ? `<span class="pill-tag chrome">Arc Spaces</span>` : ""}</div>
-                  <div class="muted-copy" style="margin-top:2px;">${esc(p.profile_path)}</div>
+                  <div class="text-bold">${esc(p.browser_name)} <span class="pill-tag">${esc(p.profile_name)}</span> ${p.has_arc_sidebar ? `<span class="pill-tag chrome">Arc Spaces</span>` : ""}</div>
+                  <div class="muted-copy mt-2">${esc(p.profile_path)}</div>
                 </div>
                 <span class="pill-tag">${esc(p.engine_family)}</span>
               </button>`).join("")}
-        <div style="display:flex;gap:8px;margin-top:10px;">
-          <input class="field-input" id="mig-custom-path" type="text" placeholder="Custom profile folder (Chrome, Edge, Arc, Firefox, Safari)" aria-label="Custom browser profile folder path" />
+        <div class="row-gap-8 mt-10">
+          <input class="field-input flex-field-wide" id="mig-custom-path" type="text" placeholder="Custom profile folder (Chrome, Edge, Arc, Firefox, Safari)" aria-label="Custom browser profile folder path" />
           <button class="btn-secondary" id="mig-preview-custom" type="button">Preview</button>
         </div>
       </div>
 
       ${previewData ? `
         <div class="card">
-          <div style="font-weight:700;margin-bottom:8px;">Preview: ${esc(previewData.browser_name)}</div>
+          <div class="text-bold mb-8">Preview: ${esc(previewData.browser_name)}</div>
           <div class="grid-3">
             <div class="stat-card"><div class="stat-label">Bookmarks / Spaces</div><div class="stat-val tabular">${c.bookmarks} / ${c.spaces}</div></div>
             <div class="stat-card"><div class="stat-label">History / Tabs</div><div class="stat-val tabular">${c.history} / ${c.open_tabs}</div></div>
@@ -763,14 +765,14 @@ function renderMigrate() {
             <label class="chk-row"><input type="checkbox" id="opt-perm" checked /> Site Permissions</label>
           </div>
           ${(previewData.warnings || []).map((w) => `<div class="warn-box">${esc(w)}</div>`).join("")}
-          <div style="margin-top:12px;"><button class="btn-primary" id="mig-run" type="button">${icon("migrate")}<span>Import Selected Data</span></button></div>
+          <div class="mt-12"><button class="btn-primary" id="mig-run" type="button">${icon("migrate")}<span>Import Selected Data</span></button></div>
         </div>` : ""}
 
       <div class="card">
-        <div style="font-weight:700;margin-bottom:8px;">Universal File Import</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input class="field-input" id="mig-file-path" type="text" placeholder="Path to bookmarks.html, passwords.csv, or cookies.txt" style="flex:1;min-width:220px;" aria-label="Universal import file path" />
-          <select id="mig-file-kind" class="field-input" style="width:165px;" aria-label="Import file format">
+        <div class="text-bold mb-8">Universal File Import</div>
+        <div class="row-gap-8">
+          <input class="field-input flex-field-wide" id="mig-file-path" type="text" placeholder="Path to bookmarks.html, passwords.csv, or cookies.txt" aria-label="Universal import file path" />
+          <select id="mig-file-kind" class="field-input field-w-md" aria-label="Import file format">
             <option value="bookmarks_html">bookmarks.html</option>
             <option value="passwords_csv">passwords.csv</option>
             <option value="cookies_txt">cookies.txt</option>
@@ -805,8 +807,8 @@ function renderRam() {
         <div class="stat-card"><div class="stat-label">Chrome Core (${ram.chrome_process_count || 0})</div><div class="stat-val tabular">${Number(ram.chrome_ram_mb || 0).toFixed(1)}<span class="unit">MB</span></div></div>
         <div class="stat-card"><div class="stat-label">Firefox Core (${ram.firefox_process_count || 0})</div><div class="stat-val ${ffActive ? "peak" : ""} tabular">${ffActive ? Number(ram.firefox_ram_mb).toFixed(1) : "0.0"}<span class="unit">MB</span></div></div>
       </div>
-      <div class="card" style="margin-top:12px;">
-        <div class="row-between" style="margin-bottom:10px;">
+      <div class="card mt-12">
+        <div class="row-between mb-10">
           <div>
             <strong>Session Peak vs Current</strong>
             <div class="muted-copy">Live memory saved by sleeping background tabs this session.</div>
@@ -816,16 +818,16 @@ function renderRam() {
             <span class="pill-tag chrome">Reclaimed ${reclaimed.toFixed(1)} MB</span>
           </div>
         </div>
-        <div class="ram-bar" role="presentation" style="height:10px;gap:4px;">
+        <div class="ram-bar ram-bar-lg" role="presentation">
           <div class="ram-seg-current" style="width:${curPct}%"></div>
           <div class="ram-seg-reclaimed" style="width:${recPct}%"></div>
         </div>
       </div>
-      <div class="card" style="margin-top:14px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+      <div class="card mt-14">
+        <div class="row-between">
           <div>
             <strong>Memory Preset</strong>
-            <div style="font-size:12px;color:var(--text-secondary);">Active: ${esc(s.preset || "ultra-low")}, cap ${s.max_total_ram_mb || 550} MB, sleep after ${s.soft_sleep_sec || 30}s, hibernate after ${s.deep_hibernate_sec || 120}s</div>
+            <div class="text-sub">Active: ${esc(s.preset || "ultra-low")}, cap ${s.max_total_ram_mb || 550} MB, sleep after ${s.soft_sleep_sec || 30}s, hibernate after ${s.deep_hibernate_sec || 120}s</div>
           </div>
           <div class="slant-pair" role="group" aria-label="Memory preset">
             <button class="slant-chip ${s.preset === "ultra-low" ? "active" : ""}" data-preset="ultra-low" type="button">Ultra-Low</button>
@@ -833,20 +835,20 @@ function renderRam() {
             <button class="slant-chip ${s.preset === "performance" ? "active" : ""}" data-preset="performance" type="button">Performance</button>
           </div>
         </div>
-        <div class="slant-pair" style="margin-top:14px;">
+        <div class="slant-pair mt-14">
           <button class="slant-btn-secondary" id="ram-trim-all" type="button">${icon("ramTrim")}<span>Hibernate Idle & Trim Now</span></button>
           <button class="btn-secondary" id="ram-sleep-stale" type="button">${icon("sleep")}<span>Sleep Idle (&gt;10m)</span></button>
           <button class="btn-secondary" id="ram-unload-ff" type="button">${icon("firefox")}<span>Unload Firefox Core (0 MB)</span></button>
         </div>
       </div>
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Tabs (${ram.awake_tabs || 0} awake, ${ram.suspended_tabs || 0} resting, ${ram.hibernated_tabs || 0} hibernated)</strong>
+        <strong class="block-heading">Tabs (${ram.awake_tabs || 0} awake, ${ram.suspended_tabs || 0} resting, ${ram.hibernated_tabs || 0} hibernated)</strong>
         ${(state?.tabs || []).map((t) => {
           const ageMin = Math.max(0, Math.floor((Date.now() - Number(t.last_active_ms || Date.now())) / 60000));
           const ageLbl = t.id === state?.active_tab_id ? "Active now" : ageMin >= 60 ? `Idle ${Math.floor(ageMin / 60)}h` : `Idle ${ageMin}m`;
           return `
           <div class="data-row">
-            <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.title)}</div><div class="muted-copy" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.url)} : ${ageLbl}</div></div>
+            <div class="flex-fill-min"><div class="truncate-title">${esc(t.title)}</div><div class="truncate-sub">${esc(t.url)} : ${ageLbl}</div></div>
             <div class="ram-tab-badges">
               <span class="pill-tag ${esc(t.engine)}">${esc(t.engine)}</span>
               <span class="pill-tag">${esc(t.sleep_state)}</span>
@@ -866,25 +868,25 @@ function renderVault() {
     <div class="animate-in">
       <h1 class="ov-title">Password Vault</h1>
       <div class="ov-sub">Encrypted at rest (${state?.os_name === "Windows" ? "Windows DPAPI + AES-256-GCM" : "0600 key + AES-256-GCM"}). Plaintext passwords are never logged.</div>
-      ${feedbackMsg ? `<div class="ok-box" style="margin-bottom:12px;">${esc(feedbackMsg)}</div>` : ""}
+      ${feedbackMsg ? `<div class="ok-box mb-12">${esc(feedbackMsg)}</div>` : ""}
       <div class="card">
-        <strong style="display:block;margin-bottom:10px;">Add Login</strong>
+        <strong class="block-heading mb-10">Add Login</strong>
         <div class="grid-3">
           <div><label class="field-label" for="v-origin">Website URL</label><input id="v-origin" class="field-input" type="text" placeholder="https://example.com" /></div>
           <div><label class="field-label" for="v-user">Username / Email</label><input id="v-user" class="field-input" type="text" placeholder="you@example.com" /></div>
           <div><label class="field-label" for="v-pass">Password</label><input id="v-pass" class="field-input" type="password" placeholder="Enter password" /></div>
         </div>
-        <div style="margin-top:10px;">
+        <div class="mt-10">
           <button class="btn-primary" id="v-save" type="button">${icon("lock")}<span>Save Encrypted Login</span></button>
         </div>
       </div>
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Saved Logins (${vaultItems.length})</strong>
+        <strong class="block-heading">Saved Logins (${vaultItems.length})</strong>
         ${vaultItems.length === 0
-          ? `<div style="color:var(--text-muted);font-size:12px;">No saved logins yet. Add one above or import from your old browser.</div>`
+          ? `<div class="empty-copy">No saved logins yet. Add one above or import from your old browser.</div>`
           : vaultItems.map((l) => `
               <div class="data-row">
-                <div style="min-width:0;flex:1;"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;">${esc(l.origin_url)}</div><div style="font-size:11px;color:var(--text-muted);">${esc(l.username)}</div></div>
+                <div class="flex-fill-min"><div class="truncate-title bold">${esc(l.origin_url)}</div><div class="truncate-sub">${esc(l.username)}</div></div>
                 <span class="pill-tag">${esc(l.source_browser || "Vela")}</span>
                 <button class="btn-secondary" type="button" data-vault-copy="${esc(l.id)}">${icon("copy")}<span>Copy</span></button>
                 <button class="btn-secondary btn-danger" type="button" data-vault-del="${esc(l.id)}" aria-label="Delete login">${icon("trash")}</button>
@@ -903,38 +905,38 @@ function renderHistory() {
         <input id="hist-search" class="field-input" type="search" value="${esc(histFilter)}" placeholder="Search by title or URL..." />
       </div>
       <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <div class="row-between mb-8">
           <strong>Archived Tabs (${archivedItems.length})</strong>
           ${archivedItems.length ? `<button class="btn-secondary" id="hist-clear-arch" type="button">Clear Archive</button>` : ""}
         </div>
         ${archivedItems.length === 0
-          ? `<div style="color:var(--text-muted);font-size:12px;">No archived tabs yet.</div>`
+          ? `<div class="empty-copy">No archived tabs yet.</div>`
           : archivedItems.slice(0, 40).map((a) => `
               <div class="data-row">
-                <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.title)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.url)}</div></div>
+                <div class="flex-fill-min"><div class="truncate-title">${esc(a.title)}</div><div class="truncate-sub">${esc(a.url)}</div></div>
                 <span class="pill-tag">${esc(a.reason)}</span>
                 <button class="btn-secondary" data-arch-restore="${esc(a.id)}" type="button">Restore</button>
               </div>`).join("")}
       </div>
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Recent History (${historyItems.length})</strong>
+        <strong class="block-heading">Recent History (${historyItems.length})</strong>
         ${historyItems.length === 0
-          ? `<div style="color:var(--text-muted);font-size:12px;">No browsing history matches.</div>`
+          ? `<div class="empty-copy">No browsing history matches.</div>`
           : historyItems.slice(0, 40).map((h) => `
               <button class="data-row clickable" type="button" data-open-url="${esc(h.url)}">
-                <div style="min-width:0;flex:1;"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.title || h.url)}</div><div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.url)}</div></div>
+                <div class="flex-fill-min"><div class="truncate-title">${esc(h.title || h.url)}</div><div class="truncate-sub">${esc(h.url)}</div></div>
                 <span class="pill-tag tabular">${h.visit_count}x</span>
               </button>`).join("")}
       </div>
       <div class="card">
-        <strong style="display:block;margin-bottom:8px;">Bookmarks (${bookmarkItems.length})</strong>
+        <strong class="block-heading">Bookmarks (${bookmarkItems.length})</strong>
         ${bookmarkItems.length === 0
-          ? `<div style="color:var(--text-muted);font-size:12px;">No bookmarks match.</div>`
+          ? `<div class="empty-copy">No bookmarks match.</div>`
           : bookmarkItems.slice(0, 40).map((b) => `
               <div class="data-row">
-                <button class="clickable" type="button" data-open-url="${esc(b.url)}" style="min-width:0;flex:1;text-align:left;">
-                  <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div>
-                  <div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.url)}</div>
+                <button class="clickable flex-fill-min text-left" type="button" data-open-url="${esc(b.url)}">
+                  <div class="truncate-title">${esc(b.title)}</div>
+                  <div class="truncate-sub">${esc(b.url)}</div>
                 </button>
                 <span class="pill-tag">${esc(b.folder_path || "Root")}</span>
                 <button class="btn-secondary btn-danger" type="button" data-bm-del="${esc(b.id)}" aria-label="Delete bookmark ${esc(b.title)}">Remove</button>
@@ -962,18 +964,18 @@ function renderSettings() {
         </div>
         <div class="data-row">
           <div><strong>Address Bar Placement</strong><div class="muted-copy">Single clean address surface with zero duplication.</div></div>
-          <select id="set-url-loc" class="field-input" style="width:155px;" aria-label="Address bar placement">
+          <select id="set-url-loc" class="field-input field-w-md" aria-label="Address bar placement">
             <option value="topbar" ${(s.url_bar_location || "topbar") !== "sidebar" ? "selected" : ""}>Top Bar</option>
             <option value="sidebar" ${s.url_bar_location === "sidebar" ? "selected" : ""}>Sidebar</option>
           </select>
         </div>
         <div class="data-row">
-          <div><strong>Switch Active Tab Core</strong><div style="font-size:11px;color:var(--text-muted);">Moves the currently open tab between Chrome Core and Firefox Core with cookies carried over.</div></div>
+          <div><strong>Switch Active Tab Core</strong><div class="text-sub-sm">Moves the currently open tab between Chrome Core and Firefox Core with cookies carried over.</div></div>
           <button class="btn-secondary" id="set-switch-active-core" type="button">Switch Active Tab</button>
         </div>
         <div class="data-row">
-          <div><strong>Auto-Archive Today Tabs</strong><div style="font-size:11px;color:var(--text-muted);">Moves stale unpinned tabs into History Pocket. Pinned tabs stay intact.</div></div>
-          <select id="set-archive" class="field-input" style="width:155px;" aria-label="Auto-archive Today tabs delay">
+          <div><strong>Auto-Archive Today Tabs</strong><div class="text-sub-sm">Moves stale unpinned tabs into History Pocket. Pinned tabs stay intact.</div></div>
+          <select id="set-archive" class="field-input field-w-md" aria-label="Auto-archive Today tabs delay">
             <option value="0" ${s.auto_archive_hours === 0 ? "selected" : ""}>Off</option>
             <option value="12" ${(s.auto_archive_hours ?? 12) === 12 ? "selected" : ""}>After 12h</option>
             <option value="24" ${s.auto_archive_hours === 24 ? "selected" : ""}>After 24h</option>
@@ -981,8 +983,8 @@ function renderSettings() {
           </select>
         </div>
         <div class="data-row">
-          <div><strong>Firefox Docking Mode</strong><div style="font-size:11px;color:var(--text-muted);">Embed inside window or Synced Overlay fallback.</div></div>
-          <select id="set-dock-mode" class="field-input" style="width:155px;" aria-label="Firefox docking mode">
+          <div><strong>Firefox Docking Mode</strong><div class="text-sub-sm">Embed inside window or Synced Overlay fallback.</div></div>
+          <select id="set-dock-mode" class="field-input field-w-md" aria-label="Firefox docking mode">
             <option value="embed" ${s.dock_mode !== "overlay" ? "selected" : ""}>Embed</option>
             <option value="overlay" ${s.dock_mode === "overlay" ? "selected" : ""}>Synced Overlay</option>
           </select>
@@ -1010,12 +1012,12 @@ function renderSettings() {
           <div><strong>Auto-Heal Broken Sites</strong><div class="muted-copy">Offers a 1-click switch to the opposite core if a page hits 3 or more script errors.</div></div>
           ${switchHtml("set-auto-heal", s.auto_heal_enabled !== false, "Auto-heal broken sites")}
         </div>
-        <div class="data-row" style="align-items:flex-start;">
-          <div style="flex:1;min-width:220px;">
+        <div class="data-row row-top">
+          <div class="flex-field-wide">
             <strong>Focus Curtain Blocked Domains</strong>
-            <div class="muted-copy" style="margin-bottom:6px;">Comma-separated hosts blocked while Focus Curtain (Ctrl+Shift+F) is active.</div>
+            <div class="muted-copy mb-6">Comma-separated hosts blocked while Focus Curtain (Ctrl+Shift+F) is active.</div>
             <div class="row-gap">
-              <input id="set-focus-domains" class="field-input" style="flex:1;min-width:180px;" type="text" value="${esc((s.focus_blocked_domains || []).join(", "))}" placeholder="x.com, reddit.com, youtube.com" aria-label="Focus mode blocked domains" />
+              <input id="set-focus-domains" class="field-input flex-field" type="text" value="${esc((s.focus_blocked_domains || []).join(", "))}" placeholder="x.com, reddit.com, youtube.com" aria-label="Focus mode blocked domains" />
               <button class="btn-secondary" id="set-focus-domains-save" type="button">Save</button>
               <button class="btn-primary" id="set-focus-enter" type="button">${icon("focus")}<span>Enter Focus Mode</span></button>
             </div>
@@ -1035,18 +1037,25 @@ function renderSettings() {
             <button class="btn-secondary" id="set-reset-welcome" type="button">Show Welcome Next Start</button>
           </div>
         </div>
+        <div class="data-row">
+          <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.1.0")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
+          <div class="row-gap">
+            ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
+            <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
+          </div>
+        </div>
       </div>
 
       <div class="card">
         <strong class="card-title">${icon("route")} Core Traffic Control</strong>
-        <p class="muted-copy" style="margin-bottom:10px;">Automatically open matching domains in Chrome Core or Firefox Core and optionally route them into a Space.</p>
-        <div class="row-gap" style="margin-bottom:10px;">
-          <input id="tc-pattern" class="field-input" style="flex:1;min-width:160px;" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
-          <select id="tc-engine" class="field-input" style="width:130px;" aria-label="Target browser core">
+        <p class="muted-copy mb-10">Automatically open matching domains in Chrome Core or Firefox Core and optionally route them into a Space.</p>
+        <div class="row-gap mb-10">
+          <input id="tc-pattern" class="field-input flex-field" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
+          <select id="tc-engine" class="field-input field-w-sm" aria-label="Target browser core">
             <option value="firefox">Firefox Core</option>
             <option value="chrome">Chrome Core</option>
           </select>
-          <select id="tc-space" class="field-input" style="width:130px;" aria-label="Target Space">
+          <select id="tc-space" class="field-input field-w-sm" aria-label="Target Space">
             <option value="">Current Space</option>
             ${spaces.map((sp) => `<option value="${esc(sp.id)}">${esc(sp.name)}</option>`).join("")}
           </select>
@@ -1063,7 +1072,7 @@ function renderSettings() {
 
       <div class="card">
         <strong class="card-title">Search Engines &amp; @Bangs</strong>
-        <p class="muted-copy" style="margin-bottom:10px;">Pick your default search engine or add custom @bang shortcuts for the URL bar and Command Bar.</p>
+        <p class="muted-copy mb-10">Pick your default search engine or add custom @bang shortcuts for the URL bar and Command Bar.</p>
         ${(state?.search_engines || []).map((se) => `
           <div class="data-row">
             <div><strong>${esc(se.name)}</strong> <span class="pill-tag">${esc(se.keyword)}</span></div>
@@ -1072,19 +1081,19 @@ function renderSettings() {
               ${(state?.search_engines || []).length > 1 ? `<button class="btn-secondary btn-danger" type="button" data-se-del="${esc(se.id)}">Remove</button>` : ""}
             </div>
           </div>`).join("")}
-        <div class="grid-3" style="margin-top:10px;">
+        <div class="grid-3 mt-10">
           <div><label class="field-label" for="se-name">Name</label><input id="se-name" class="field-input" type="text" placeholder="Crates.io" /></div>
           <div><label class="field-label" for="se-kw">Keyword</label><input id="se-kw" class="field-input" type="text" placeholder="@crates" /></div>
           <div><label class="field-label" for="se-tpl">URL Template</label><input id="se-tpl" class="field-input" type="text" placeholder="https://crates.io/search?q={q}" /></div>
         </div>
-        <div style="margin-top:8px;">
+        <div class="mt-8">
           <button class="btn-primary" id="se-add" type="button">Add Search Engine</button>
         </div>
       </div>
 
       <div class="card">
         <strong class="card-title">Clear Browsing Data</strong>
-        <p class="muted-copy" style="margin-bottom:8px;">Remove selected local browsing records from Vela's database.</p>
+        <p class="muted-copy mb-8">Remove selected local browsing records from Vela's database.</p>
         <div class="chk-grid">
           <label class="chk-row"><input type="checkbox" id="clr-history" checked /> Browsing History</label>
           <label class="chk-row"><input type="checkbox" id="clr-archived" /> Archived Tabs</label>
@@ -1096,7 +1105,7 @@ function renderSettings() {
 
       <div class="card">
         <strong class="card-title">${icon("exportBox")} Portable Encrypted Backup (.vela-vault)</strong>
-        <p class="muted-copy" style="margin-bottom:10px;">Export or import Spaces, Bookmarks, Notes, Traffic Rules, Search Engines, Themes, and optional Vault passwords as one PBKDF2 + AES-256-GCM encrypted file with zero cloud account.</p>
+        <p class="muted-copy mb-10">Export or import Spaces, Bookmarks, Notes, Traffic Rules, Search Engines, Themes, and optional Vault passwords as one PBKDF2 + AES-256-GCM encrypted file with zero cloud account.</p>
         <div class="grid-2">
           <div><label class="field-label" for="vb-path">File Path (blank saves to Downloads)</label><input id="vb-path" class="field-input" type="text" placeholder="C:\\path\\to\\backup.vela-vault" /></div>
           <div><label class="field-label" for="vb-pass">Passphrase (6+ chars)</label><input id="vb-pass" class="field-input" type="password" placeholder="Enter backup passphrase" /></div>
@@ -1111,9 +1120,9 @@ function renderSettings() {
       </div>
 
       <div class="card">
-        <div class="row-between" style="margin-bottom:8px;">
+        <div class="row-between mb-8">
           <div>
-            <strong class="card-title" style="margin-bottom:2px;">${icon("distill")} Page-to-Note Distiller (Local / BYOK)</strong>
+            <strong class="card-title mb-2">${icon("distill")} Page-to-Note Distiller (Local / BYOK)</strong>
             <div class="muted-copy">Summarize open articles into structured takeaways and checklists inside Encrypted Notes. Zero telemetry; offline extractive mode works with no network or API key.</div>
           </div>
           <div class="row-gap">
@@ -1133,8 +1142,8 @@ function renderSettings() {
           <div><label class="field-label" for="set-distiller-endpoint">Endpoint URL</label><input id="set-distiller-endpoint" class="field-input" type="text" value="${esc(s.distiller_endpoint || "http://127.0.0.1:11434/api/chat")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
           <div><label class="field-label" for="set-distiller-model">Model</label><input id="set-distiller-model" class="field-input" type="text" value="${esc(s.distiller_model || "llama3.2")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
         </div>
-        <div class="row-gap" style="margin-top:8px;">
-          <input id="set-distiller-key" class="field-input" style="flex:1;min-width:180px;" type="password" placeholder="${state?.distiller_has_key ? "API key saved encrypted (type to replace)" : "Optional Bearer API key (stored encrypted)"}" aria-label="Optional distiller API key" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} />
+        <div class="row-gap mt-8">
+          <input id="set-distiller-key" class="field-input flex-field" type="password" placeholder="${state?.distiller_has_key ? "API key saved encrypted (type to replace)" : "Optional Bearer API key (stored encrypted)"}" aria-label="Optional distiller API key" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} />
           <button class="btn-secondary" id="set-distiller-save" type="button">Save Config</button>
           ${state?.distiller_has_key ? `<button class="btn-secondary btn-danger" id="set-distiller-clear-key" type="button">Clear Key</button>` : ""}
         </div>
@@ -1142,7 +1151,7 @@ function renderSettings() {
 
       <div class="card">
         <strong class="card-title">${icon("settings")} Keyboard Shortcuts</strong>
-        <p class="muted-copy" style="margin-bottom:8px;">Customize combos (e.g. Ctrl+Shift+B, Alt+S, F9). Leave blank to use default.</p>
+        <p class="muted-copy mb-8">Customize combos (e.g. Ctrl+Shift+B, Alt+S, F9). Leave blank to use default.</p>
         <div class="grid-2">
           ${[
             ["toggle_sidebar", "Mini Sidebar", "Ctrl+B"],
@@ -1163,7 +1172,7 @@ function renderSettings() {
               <input id="sc-${act}" class="field-input" data-sc-action="${act}" type="text" value="${esc(s.shortcuts?.[act] || "")}" placeholder="${def}" />
             </div>`).join("")}
         </div>
-        <div class="row-gap" style="margin-top:10px;">
+        <div class="row-gap mt-10">
           <button class="btn-secondary" id="sc-save-btn" type="button">Save Shortcuts</button>
           <button class="btn-secondary" id="sc-reset-btn" type="button">Reset Defaults</button>
         </div>
@@ -1172,7 +1181,7 @@ function renderSettings() {
       <div class="card">
         <div class="row-between">
           <div>
-            <strong class="card-title" style="margin-bottom:2px;">${icon("plug")} Local MCP Server (Opt-In)</strong>
+            <strong class="card-title mb-2">${icon("plug")} Local MCP Server (Opt-In)</strong>
             <div class="muted-copy">Off by default. Lets coding agents list, open, navigate, and switch tabs over loopback 127.0.0.1:${mcpPort}/mcp. Never exposes Vault or Notes.</div>
           </div>
           <div class="row-gap">
@@ -1189,11 +1198,11 @@ function renderParity() {
   const rep = state?.parity_report;
   const col = (m, label) => m ? `
     <div class="card">
-      <div class="row-between" style="margin-bottom:8px;">
+      <div class="row-between mb-8">
         <strong>${label}</strong>
         <span class="pill-tag ${m.engine}">${esc(m.engine)}</span>
       </div>
-      <div class="data-row"><span class="muted-copy">Title</span><strong style="overflow:hidden;text-overflow:ellipsis;max-width:260px;white-space:nowrap;">${esc(m.title || "(none)")}</strong></div>
+      <div class="data-row"><span class="muted-copy">Title</span><strong class="parity-title">${esc(m.title || "(none)")}</strong></div>
       <div class="data-row"><span class="muted-copy">Viewport</span><span class="tabular">${m.viewport_w}x${m.viewport_h}</span></div>
       <div class="data-row"><span class="muted-copy">Scroll Height</span><span class="tabular">${m.scroll_h} px</span></div>
       <div class="data-row"><span class="muted-copy">DOM Nodes</span><span class="tabular">${m.dom_nodes}</span></div>
@@ -1204,7 +1213,7 @@ function renderParity() {
     <div class="animate-in">
       <h1 class="ov-title">Dual-Core Parity</h1>
       <div class="ov-sub">Compare real Chrome Core and Firefox Core rendering metrics side-by-side for QA and web dev verification.</div>
-      <div class="row-gap" style="margin-bottom:14px;">
+      <div class="row-gap mb-14">
         <button class="btn-primary" id="parity-rerun" type="button">${icon("reload")}<span>Re-run Inspection</span></button>
         <button class="btn-secondary" id="parity-save-note" type="button" ${rep ? "" : "disabled"}>${icon("notes")}<span>Save Report to Note</span></button>
       </div>
@@ -1664,6 +1673,16 @@ function render() {
     if (openW) openW.onclick = () => switchView("welcome");
     const resetW = document.getElementById("set-reset-welcome");
     if (resetW) resetW.onclick = () => post("reset_onboarding");
+    const chkUpd = document.getElementById("set-check-updates");
+    if (chkUpd) chkUpd.onclick = () => {
+      updateChecking = true;
+      render();
+      post("check_for_updates");
+    };
+    const openRel = document.getElementById("set-open-release");
+    if (openRel && updateStatus?.release_url) {
+      openRel.onclick = () => post("navigate", { url: updateStatus.release_url });
+    }
     const defBr = document.getElementById("set-default-browser");
     if (defBr) defBr.onclick = () => post("register_default_browser", { open_settings: true });
     const vbExp = document.getElementById("vb-export-btn");
@@ -1802,6 +1821,11 @@ on("pack_result", (d) => {
   if (d?.ok) { packFeedback = d.message || "Workspace pack operation complete."; packError = ""; }
   else { packError = d?.error || "Workspace pack operation failed."; packFeedback = ""; }
   render();
+});
+on("update_status", (d) => {
+  updateChecking = false;
+  updateStatus = d;
+  if (currentView === "settings") render();
 });
 on("omnibox_results", (d) => {
   const drop = document.getElementById("home-omni-drop");
