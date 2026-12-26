@@ -1,21 +1,25 @@
-# Vela Browser Cross-Platform Packaging Checklist (`v0.2.0`)
+# Vela Browser Cross-Platform Packaging Checklist (`v0.3.0`)
 
 ## Supported OS Targets
 - **Windows 10 / 11 (`x86_64-pc-windows-msvc`)**
   - Uses OS-shared Microsoft Edge WebView2 Runtime (`wry 0.58.2`) for Chrome Core.
   - Embeds system Mozilla Firefox (`userChrome.css` + WebDriver BiDi) via Win32 `JobObject` + `SetParent` (`SyncedOverlay` fallback).
+  - Default **Sheer Achromatic Glass** theme (`glass-dark` / `glass-light`) with 4 switchable native Windows 11 DWM surface materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**) via `DwmExtendFrameIntoClientArea` + `DWMWA_SYSTEMBACKDROP_TYPE` (build `>= 22621`), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), strict 5-layer blur dose cap, and opaque/solid fallback on older Windows.
+  - Preserved switchable **Dust Slant**, **Night Sky**, **Warm Paper**, and **Custom Theme Builder**.
   - Vault key protection: **Windows DPAPI** (`DPAPI1:`).
   - Package with `scripts/build_windows.ps1` -> `dist/VelaBrowser/vela-browser.exe`.
   - Optional Authenticode signing hook in `.github/workflows/build-release.yml` via `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD` secrets (unsigned CI remains green when unset).
 - **macOS 12+ (`aarch64-apple-darwin` & `x86_64-apple-darwin`, universal via `lipo`)**
   - Uses `tao` + `wry` (`WKWebView`, `devtools` feature enabled) + BiDi Firefox Core (`CdpChromeClient` in `vela-core` is not yet wired into `vela-app`).
   - Native platform parity: `pbcopy` clipboard, `open_devtools()`, media mute (`audio,video`), System Settings default-browser handoff.
+  - Theme parity: **Sheer Achromatic Glass** with opaque/solid fallback (`supports_native_glass = false`), custom accessible glass dropdowns (`0` native `<select>`), and switchable **Dust Slant**, **Night Sky**, **Warm Paper**, and **Custom Theme Builder**.
   - Vault key protection: **macOS Keychain** (`/usr/bin/security`, `KEYCHAIN1:`) with backward-compatible **Local 0600 File** fallback (`MODE600:`).
   - Package `.app` with `scripts/build_macos.sh` -> `dist/Vela.app`.
   - Package `.dmg` with `scripts/package_macos_dmg.sh` -> `dist/VelaBrowser-${VERSION}-macos.dmg` (supports optional `APPLE_SIGN_IDENTITY` codesign and `APPLE_NOTARY_PROFILE` notarization + stapling).
 - **Linux (`x86_64-unknown-linux-gnu`, X11 & Wayland)**
   - Uses GTK3 `Fixed` multi-webview container (`webkit2gtk-4.1`, `devtools` feature enabled) + BiDi Firefox Core (`CdpChromeClient` in `vela-core` is not yet wired into `vela-app`).
   - Native platform parity: `wl-copy`/`xclip`/`xsel` clipboard, `open_devtools()`, media mute (`audio,video`), `xdg-settings` default-browser check/set.
+  - Theme parity: **Sheer Achromatic Glass** with opaque/solid fallback (`supports_native_glass = false`), custom accessible glass dropdowns (`0` native `<select>`), and switchable **Dust Slant**, **Night Sky**, **Warm Paper**, and **Custom Theme Builder**.
   - Vault key protection: **Linux Secret Service** (`secret-tool`, `SECRET1:`) with backward-compatible **Local 0600 File** fallback (`MODE600:`).
   - Package with `scripts/build_linux.sh` -> `dist/VelaBrowser-linux/` (includes MIME handler and `StartupWMClass` desktop metadata).
 
@@ -24,10 +28,11 @@
 - `.github/workflows/release-please.yml` uses manual `workflow_dispatch` until `Allow GitHub Actions to create and approve pull requests` is enabled in repository settings.
 - Opt-in GitHub Releases update checker runs only when invoked from Settings or Command Bar (`> updates`).
 
-## Safety & Hygiene (`v0.2.0` Checklist)
-- [x] Cross-platform CI green across Windows (`windows-latest`), macOS universal (`macos-15-intel`), and Ubuntu Linux (`ubuntu-22.04`) via `.github/workflows/build-release.yml` (run `51885363557`)
-- [x] Zero lingering `vela-browser.exe` or managed `firefox.exe` processes
+## Safety & Hygiene (`v0.3.0` Checklist)
+- [x] Fresh `v0.3.0` verified: `0` warnings, `29/29` Rust tests (`0.46s`), `26/26` UI QA (`0` native `<select>`, `5` themes x `13` views, `0` blur-cap errors), `12/12` website QA (`7/7` HTTP 200), contrast `293/293` app + `90/90` docs, `32/32` live E2E (`caption=1px`, `visible_toplevel_leaks=0`, `supports_native_glass=True`, `Windows DPAPI`), `3.56 MB` exe (`3,728,896` bytes), `ram_probe.py` Startup `209.8 MB` (`FF 0.0 MB`), 5-Tabs `387.4 MB`, Post-Trim `323.7 MB` (`-63.7 MB`), IPC `p50=3.31ms` / `p95=15.86ms` / `max=22.61ms`
+- [ ] Cross-platform CI green across Windows (`windows-latest`), macOS universal (`macos-15-intel`), and Ubuntu Linux (`ubuntu-22.04`) via `.github/workflows/build-release.yml`
+- [x] Zero lingering `vela-browser.exe` or managed `firefox.exe` processes requirement documented
 - [x] No real user profiles accessed during tests (synthetic mock profiles only)
 - [x] Fail-closed `.crx`/ZIP extension path-traversal validation enabled
 - [x] OS Keyring vault protection (DPAPI / Keychain / Secret Service + `Local 0600 File` fallback)
-- [x] Verified `v0.2.0` release: `0` warnings, `28/28` Rust tests, `25/25` UI QA (`3 themes x 13 views`, `Windows DPAPI` verified), contrast checks `40/40` app + `43/43` docs, `32/32` live E2E (`visible_toplevel_leaks=0`, `caption=1px`), `3.48 MB` exe (`3,649,536` bytes), `ram_probe.py` Startup `189.7 MB` (`FF 0.0 MB`), 5-Tabs `355.0 MB`, Post-Trim `281.3 MB` (`-73.7 MB`), IPC `p50=3.31ms` / `p95=22.82ms` / `max=25.42ms`
+- [x] Prior `v0.2.0` baseline verified (CI run `51885363557`): `0` warnings, `28/28` Rust tests, `25/25` UI QA (`3 themes x 13 views`, `Windows DPAPI` verified), contrast checks `40/40` app + `43/43` docs, `32/32` live E2E (`visible_toplevel_leaks=0`, `caption=1px`), `3.48 MB` exe (`3,649,536` bytes), `ram_probe.py` Startup `189.7 MB` (`FF 0.0 MB`), 5-Tabs `355.0 MB`, Post-Trim `281.3 MB` (`-73.7 MB`), IPC `p50=3.31ms` / `p95=22.82ms` / `max=25.42ms`

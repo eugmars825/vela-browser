@@ -2,6 +2,12 @@ use super::ViewportRect;
 use std::process::Child;
 use vela_core::models::DockMode;
 
+pub fn supports_native_glass() -> bool {
+    false
+}
+pub fn apply_window_material(_window_handle: isize, _material: &str, _dark: bool) -> bool {
+    false
+}
 pub fn apply_dark_titlebar(_window_handle: isize, _dark: bool) {}
 pub fn apply_rounded_corners(_window_handle: isize) {}
 pub fn set_window_bg_color(_window_handle: isize, _r: u8, _g: u8, _b: u8) {}

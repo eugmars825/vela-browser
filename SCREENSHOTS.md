@@ -1,8 +1,8 @@
 # Vela Browser Screenshots
 
-Verified screenshots of **Vela Browser v0.2.0** (`dist/VelaBrowser/vela-browser.exe`, `3.48 MB` Rust binary) built with the unified **Dust Slant** 7-shell theme (`DESIGN.md`, centralized in `crates/vela-app/wwwroot/styles/tokens.css` across all 7 app shells and the website), switchable themes (**Dust Slant**, **Night Sky**, **Warm Paper**, Custom Theme Builder), dual-core switching, and Wave T-015/T-016 refinements.
+Verified gallery for **Vela Browser v0.3.0** (`dist/VelaBrowser/vela-browser.exe`, `3.56 MB`). The `v0.3.0` release introduces **Sheer Achromatic Glass** (`glass-dark` default, `glass-light` companion) with 4 switchable native Windows 11 DWM surface materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), and a strict 5-layer blur dose cap, while preserving switchable **Dust Slant**, **Night Sky**, **Warm Paper**, and **Custom Theme Builder**.
 
-## Current T-012 Gallery
+## Reference Gallery (`v0.3.0`)
 
 ### 1. Dust Slant Welcome Poster (`1280x820`)
 First-start poster sheet with speed streaks, magenta runner silhouettes, `Start` disc, browser core selector, and live RAM column breakdown.
@@ -59,13 +59,25 @@ Real Microsoft Edge WebView2 on the left and real Mozilla Firefox embedded chrom
 
 ![Live Dual-Core Split View](./screenshots/11_live_dual_core_split.png)
 
-## Measured v0.2.0 Performance (`dist/VelaBrowser/vela-browser.exe`, `3.48 MB`)
+### 12. Sheer Achromatic Glass Light Home (`1280x820`)
+Cool silver-sky Mica light companion theme with frosted cards, hairline specular edges, and blue-glass controls.
+
+![Glass Light Mica Home](./screenshots/12_glass_light_home.png)
+
+### 13. Sheer Achromatic Glass Dark Welcome (`1280x820`)
+Calm frosted obsidian welcome poster with centered blue-glass `Start` disc and live RAM breakdown.
+
+![Glass Dark Mica Welcome](./screenshots/13_glass_dark_welcome.png)
+
+## Measured Performance (`v0.3.0`)
+
+Measured on `dist/VelaBrowser/vela-browser.exe` (`3.56 MB`, `3,728,896` bytes):
 
 | State | Host | Chrome Core | Firefox Core | Total |
 | :--- | ---: | ---: | ---: | ---: |
-| Live E2E Startup (`verify_live_browser.py`) | 6.6 MB | 183.25 MB | 0.0 MB | 189.85 MB |
-| RAM Probe Startup (`ram_probe.py`) | 6.6 MB | 183.1 MB | 0.0 MB | 189.7 MB |
-| Chrome Core: 5 Tabs Awake | 7.4 MB | 347.6 MB | 0.0 MB | 355.0 MB |
-| After Trim (4 Hib + 1 Active) | 7.4 MB | 273.9 MB | 0.0 MB | 281.3 MB |
+| Live E2E Startup (`verify_live_browser.py`) | 7.05 MB | 205.12 MB | 0.0 MB | 212.17 MB |
+| RAM Probe Startup (`ram_probe.py`) | 6.8 MB | 203.0 MB | 0.0 MB | 209.8 MB |
+| Chrome Core: 5 Tabs Awake | 7.2 MB | 380.3 MB | 0.0 MB | 387.4 MB |
+| After Trim (4 Hib + 1 Active) | 7.2 MB | 316.5 MB | 0.0 MB | 323.7 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=22.82ms`, `max=25.42ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=15.86ms`, `max=22.61ms`.

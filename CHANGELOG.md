@@ -2,6 +2,18 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.3.0] - 2026-12-26
+
+### Sheer Achromatic Glass & Native Windows 11 DWM
+- **Sheer Achromatic Glass Default Theme:** Switched default theme to `glass-dark` with `glass-light` companion across all 7 app shells (`crates/vela-app/wwwroot/styles/tokens.css`, `shell.css`) using 8-mode glass tokens (`glass-dark` / `glass-light` x `mica` / `mica-alt` / `acrylic` / `solid`), upright Segoe UI Variable typography, 6-tier radius scale, blue-glass primary CTAs and active chips, and frosted neutral secondary surfaces.
+- **Native Windows 11 DWM Backdrop Switching:** Added Windows 11 (`build >= 22621`) DWM material switching via `DwmExtendFrameIntoClientArea` and `DWMWA_SYSTEMBACKDROP_TYPE` supporting **Mica** (`DWMSBT_MAINWINDOW`), **Mica Alt** (`DWMSBT_TABBEDWINDOW`), **Acrylic** (`DWMSBT_TRANSIENTWINDOW`), and **Solid** (`DWMSBT_NONE`), wired through `set_window_material` IPC, `supports_native_glass` state reporting, `WindowEvent::Focused(true)` restoration, and opaque/solid fallback on older Windows, macOS, and Linux.
+- **Pre-Paint Zero-Flash HTML Hydration:** Updated `make_protocol_handler(appearance)` to inject live `data-theme`, `data-material`, and `data-native-glass` attributes into served HTML before first paint, applied window material before creating chrome WebViews, and gated CSS transitions behind `data-motion-ready="true"` after initial layout ticks.
+- **Custom Accessible Glass Dropdowns:** Added `crates/vela-app/wwwroot/js/glass-select.js` and replaced all native `<select>` elements (`0` native `<select>` across the app UI) with keyboard-navigable `role="combobox"` / `role="listbox"` popovers, viewport-safe flip/clamp positioning, `<label for>` click-bounce guard, and reduced-motion support.
+- **Strict 5-Layer Blur Dose Cap:** Restricted `backdrop-filter: blur(22px) saturate(140%)` to `.glass-menu`, `.ctx-menu`, `.omni-dropdown`, `.cmd-shell`, and `.toast-bar` (cleared to `none` in `solid` mode), with zero backdrop blur on cards, tiles, or the sidebar rail.
+- **Preserved Switchable Themes:** Kept **Dust Slant**, **Night Sky**, **Warm Paper**, and the SQLite-backed **Custom Theme Builder** fully switchable alongside Glass Dark and Glass Light, mapping legacy `dark`/`light` IDs to `glass-dark`/`glass-light`.
+- **Sheer Glass Website Redesign:** Updated `docs/` to default `glass-dark` / `mica` styling with 5-theme and 4-material switchers persisted in `localStorage`, calm sheer glass hero sheet, blue-glass CTAs, strict header/drawer/lightbox blur cap, and responsive `v0.3.0` copy.
+- **Verification Note:** Exact fresh `v0.3.0` binary size, RAM figures, and automated test counts are stamped by `glass-verifier`.
+
 ## [0.2.0] - 2026-12-26
 
 ### Wave T-016 Upgrades

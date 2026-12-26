@@ -1,11 +1,11 @@
 use crate::assets::{
     MINI_SIDEBAR_W, NOTES_W, PRIVATE_SPACE_ID, TOPBAR_H, build_styled_webview, copy_to_clipboard,
-    make_protocol_handler, window_raw_handle_isize,
+    make_protocol_handler, theme_is_dark, window_raw_handle_isize,
 };
 use crate::automation::start_mcp_server;
 use crate::cli::UserEvent;
 use crate::platform;
-use crate::state::VelaState;
+use crate::state::{VelaState, apply_chrome_webview_appearance};
 use chrono::Utc;
 use dpi::{LogicalPosition, LogicalSize};
 use serde_json::{Value, json};
@@ -163,6 +163,8 @@ impl VelaState {
                                 self.push_js(cmd_wv, "omni_mode", json!({
                                     "results": results,
                                     "theme": self.settings.theme,
+                                    "window_material": self.settings.window_material,
+                                    "supports_native_glass": platform::supports_native_glass(),
                                     "custom_theme": self.active_custom_theme()
                                 }));
                             }
@@ -1265,9 +1267,11 @@ impl VelaState {
             "toggle_notes" => {
                 self.notes_open = !self.notes_open;
                 if self.notes_open && self.notes_wv.is_none() {
+                    let chrome_rgba = self.chrome_bg_rgba();
+                    let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
                     let proxy_n = self.proxy.clone();
                     let nb = WebViewBuilder::new_with_web_context(&mut self.web_context)
-                        .with_custom_protocol("vela".into(), make_protocol_handler())
+                        .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
                         .with_url("vela://localhost/notes.html")
                         .with_ipc_handler(move |req| {
                             let _ = proxy_n.send_event(UserEvent::Ipc {
@@ -1284,7 +1288,9 @@ impl VelaState {
                             position: LogicalPosition::new(900, TOPBAR_H).into(),
                             size: LogicalSize::new(NOTES_W, 600).into(),
                         },
+                        Some(chrome_rgba),
                     ) {
+                        apply_chrome_webview_appearance(&wv, chrome_rgba, is_dark);
                         self.notes_wv = Some(wv);
                     }
                 }
@@ -1333,11 +1339,24 @@ impl VelaState {
                 }
                 json!({ "ok": true, "theme": self.settings.theme })
             }
+            "set_window_material" => {
+                let mat = msg.get("material").and_then(|v| v.as_str()).unwrap_or("");
+                if !matches!(mat, "mica" | "mica-alt" | "acrylic" | "solid") {
+                    return json!({ "ok": false, "error": "invalid material" });
+                }
+                self.settings.window_material = mat.to_string();
+                let _ = self.db.save_settings(&self.settings);
+                self.apply_theme_to_window(window);
+                self.broadcast_state(window);
+                json!({ "ok": true, "window_material": self.settings.window_material })
+            }
             "toggle_theme" => {
                 self.settings.theme = match self.settings.theme.as_str() {
-                    "dust-slant" => "warm-paper".to_string(),
-                    "warm-paper" | "light" => "night-sky".to_string(),
-                    _ => "dust-slant".to_string(),
+                    "glass-dark" | "dark" => "glass-light".to_string(),
+                    "glass-light" | "light" => "dust-slant".to_string(),
+                    "dust-slant" => "night-sky".to_string(),
+                    "night-sky" => "warm-paper".to_string(),
+                    _ => "glass-dark".to_string(),
                 };
                 let _ = self.db.save_settings(&self.settings);
                 self.apply_theme_to_window(window);
@@ -1371,7 +1390,7 @@ impl VelaState {
                     let _ = self.db.delete_custom_theme(id);
                     self.custom_themes = self.db.list_custom_themes().unwrap_or_default();
                     if self.settings.theme == format!("custom:{id}") {
-                        self.settings.theme = "dust-slant".to_string();
+                        self.settings.theme = "glass-dark".to_string();
                         let _ = self.db.save_settings(&self.settings);
                         self.apply_theme_to_window(window);
                     }

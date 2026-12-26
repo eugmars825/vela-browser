@@ -111,7 +111,7 @@ input.addEventListener("keydown", (e) => {
 });
 
 on("open", (data) => {
-  applyTheme({ theme: data.theme || "dust-slant" }, data.custom_theme);
+  applyTheme({ theme: data.theme || "glass-dark", window_material: data.window_material || "mica" }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
   results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 3)];
   selectedIdx = 0;
@@ -121,7 +121,7 @@ on("open", (data) => {
 });
 
 on("omni_mode", (data) => {
-  applyTheme({ theme: data.theme || "dust-slant" }, data.custom_theme);
+  applyTheme({ theme: data.theme || "glass-dark", window_material: data.window_material || "mica" }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");
   results = data.results || [];
   selectedIdx = 0;

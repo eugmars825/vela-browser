@@ -1,4 +1,4 @@
-"""Playwright UI QA for Vela Browser (Dust Slant main theme + all T-002 views)."""
+"""Playwright UI QA for Vela Browser (Sheer Achromatic Glass + all 5 themes & 4 materials)."""
 import functools
 import http.server
 import json
@@ -39,7 +39,8 @@ MOCK_STATE = {
         "protect_audio_tabs": True,
         "adblock_enabled": True,
         "dock_mode": "embed",
-        "theme": "dust-slant",
+        "theme": "glass-dark",
+        "window_material": "mica",
         "default_engine": "chrome",
         "auto_archive_hours": 12,
         "url_bar_location": "topbar",
@@ -99,7 +100,8 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.2.0",
+    "app_version": "0.3.0",
+    "supports_native_glass": True,
     "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
     "blocked_by_site": {"developer.mozilla.org": ["ads.example.net", "metrics.example.com"]},
@@ -159,10 +161,13 @@ def main():
             if (msg.action === 'init') {{
               setTimeout(() => window.__velaReceive({{ event: 'state', data: mockState }}), 10);
             }} else if (msg.action === 'toggle_theme') {{
-              const order = ['dust-slant', 'night-sky', 'warm-paper'];
+              const order = ['glass-dark', 'glass-light', 'dust-slant', 'night-sky', 'warm-paper'];
               const idx = order.indexOf(mockState.settings.theme);
               mockState.settings.theme = order[(idx + 1) % order.length];
               mockState.active_custom_theme = null;
+              window.__velaReceive({{ event: 'state', data: mockState }});
+            }} else if (msg.action === 'set_window_material') {{
+              mockState.settings.window_material = msg.material || 'mica';
               window.__velaReceive({{ event: 'state', data: mockState }});
             }} else if (msg.action === 'set_theme') {{
               mockState.settings.theme = msg.theme;
@@ -219,14 +224,16 @@ def main():
           }};
         """)
 
-        # 1. Sidebar QA (default dust-slant + theme cycle + resize)
+        # 1. Sidebar QA (default glass-dark / mica + native glass + resize)
         page.goto(f"{base}/sidebar.html")
         page.wait_for_function("() => { const el = document.getElementById('ram-total'); return el && (el.innerText.includes('149') || el.innerText.includes('148')); }")
-        assert page.get_attribute("html", "data-theme") == "dust-slant"
+        assert page.get_attribute("html", "data-theme") == "glass-dark"
+        assert page.get_attribute("html", "data-material") == "mica"
+        assert page.get_attribute("html", "data-native-glass") == "true"
         ram_txt = page.inner_text("#ram-total")
         assert ("149" in ram_txt or "148" in ram_txt) and "MB" in ram_txt, f"unexpected ram text: {ram_txt!r}"
         assert "0 idle" in page.content() or "0 MB" in page.content()
-        checks.append("sidebar: Dust Slant default + RAM HUD + 0 MB badge")
+        checks.append("sidebar: Sheer Glass Dark default + mica + native glass + RAM HUD + 0 MB badge")
 
         # Verify NO Chrome/Firefox switcher exists on top of sidebar
         assert page.locator("#engine-toggle").count() == 0, "Sidebar top must not show Chrome/Firefox switcher"
@@ -702,7 +709,8 @@ def main():
         page.set_viewport_size({"width": 1024, "height": 820})
         page.goto(f"{base}/overlay.html")
         page.wait_for_selector("#w-launch")
-        assert page.get_attribute("html", "data-theme") == "dust-slant"
+        assert page.get_attribute("html", "data-theme") == "glass-dark"
+        assert page.get_attribute("html", "data-material") == "mica"
         assert "First-Time Setup" not in page.content(), "Welcome eyebrow pill should be removed (R-09)"
         assert page.locator("nav.ov-nav").count() == 0, "Welcome poster should hide the 8-tab nav bar"
         assert page.locator("#ov-close").count() == 1 and page.locator("main.ov-body").count() == 1
@@ -728,19 +736,26 @@ def main():
 
         page.click('[data-ov-tab="themes"]')
         page.wait_for_selector("#ct-save")
-        page.click('[data-pick-theme="night-sky"]')
-        page.wait_for_timeout(60)
-        assert page.get_attribute("html", "data-theme") == "night-sky"
-        page.click('[data-pick-theme="warm-paper"]')
-        page.wait_for_timeout(60)
-        assert page.get_attribute("html", "data-theme") == "warm-paper"
+        for mat in ("mica", "mica-alt", "acrylic", "solid"):
+            page.click(f'[data-pick-material="{mat}"]')
+            page.wait_for_timeout(40)
+            assert page.get_attribute("html", "data-material") == mat, f"Expected data-material={mat}"
+            pill_txt = page.inner_text("#material-status-pill")
+            expected_pill = "Solid / Fallback" if mat == "solid" else "Win11 DWM Active"
+            assert expected_pill in pill_txt, f"Unexpected status pill for {mat}: {pill_txt!r}"
+        page.click('[data-pick-material="mica"]')
+        page.wait_for_timeout(40)
+        for tid in ("glass-light", "dust-slant", "night-sky", "warm-paper"):
+            page.click(f'[data-pick-theme="{tid}"]')
+            page.wait_for_timeout(50)
+            assert page.get_attribute("html", "data-theme") == tid, f"Expected data-theme={tid}"
         page.click('[data-pick-theme="custom:forest"]')
-        page.wait_for_timeout(80)
-        assert page.get_attribute("html", "data-theme") == "custom"
-        page.click('[data-pick-theme="dust-slant"]')
         page.wait_for_timeout(60)
-        assert page.get_attribute("html", "data-theme") == "dust-slant"
-        checks.append("overlay: Themes switcher (dust-slant/night-sky/warm-paper/custom) OK")
+        assert page.get_attribute("html", "data-theme") == "custom"
+        page.click('[data-pick-theme="glass-dark"]')
+        page.wait_for_timeout(50)
+        assert page.get_attribute("html", "data-theme") == "glass-dark"
+        checks.append("overlay: Themes switcher (all 4 materials + all 5 built-in themes + custom) OK")
 
         page.click('[data-ov-tab="tabs"]')
         page.wait_for_selector("#tabs-filter")
@@ -785,7 +800,35 @@ def main():
         page.wait_for_selector("[data-bm-del='bm-qa-1']")
         assert page.evaluate("() => !document.querySelector('button button')"), "Nested button detected in overlay!"
         page.click('[data-ov-tab="settings"]')
+        page.wait_for_selector("#set-window-material")
         page.wait_for_selector("#set-url-loc")
+        assert page.locator("select").count() == 0, "Found native <select> in Settings!"
+        # Custom glass-select dropdown keyboard & Escape tests
+        page.evaluate("window.__posted = []")
+        page.click("#set-window-material")
+        page.wait_for_selector(".glass-menu.open")
+        menu_blur = page.evaluate("getComputedStyle(document.querySelector('.glass-menu')).backdropFilter")
+        assert "blur(" in (menu_blur or ""), f"Expected blur on .glass-menu in mica mode, got {menu_blur!r}"
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(80)
+        assert any(m.get("action") == "set_window_material" for m in page.evaluate("window.__posted")), "glass-select Enter did not post set_window_material"
+        assert page.get_attribute("html", "data-material") == "mica-alt"
+        page.click("#set-url-loc")
+        page.wait_for_selector(".glass-menu.open")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(190)
+        assert page.locator(".glass-menu.open").count() == 0, "glass-select Escape did not close menu"
+        assert page.evaluate("document.activeElement?.id") == "set-url-loc", "glass-select Escape did not restore focus to trigger"
+        page.evaluate("window.__mockStateCopy.settings.window_material = 'solid'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.click("#set-url-loc")
+        page.wait_for_selector(".glass-menu.open")
+        solid_blur = page.evaluate("getComputedStyle(document.querySelector('.glass-menu')).backdropFilter")
+        assert (solid_blur or "none") == "none", f"Expected backdrop-filter:none on .glass-menu in solid mode, got {solid_blur!r}"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(190)
+        page.evaluate("window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        checks.append("overlay: custom glass-select dropdowns (open, ArrowDown, Enter, Escape, focus restore, solid blur cleared) OK")
         page.wait_for_selector("#set-default-browser")
         page.wait_for_selector("#vb-export-btn")
         page.wait_for_selector("#vb-import-btn")
@@ -1062,8 +1105,8 @@ def main():
         for sel, act in [("#parity-rerun", "run_parity_check"), ("#parity-save-note", "save_parity_to_note")]:
             ov_click(sel, act)
 
-        # Clean up mock flags before AntiSlop audit
-        page.evaluate("window.__mockStateCopy.active_tab_id = 'ess-1'; window.__mockStateCopy.distiller_has_key = false; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        # Clean up mock flags & restore glass-dark theme before AntiSlop audit
+        page.evaluate("window.__mockStateCopy.active_tab_id = 'ess-1'; window.__mockStateCopy.distiller_has_key = false; window.__mockStateCopy.settings.theme = 'glass-dark'; window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
         checks.append(f"overlay: full 13-view button sweep ({len(ov_swept)} controls) + #home-bm-import & toast anti-wipe OK")
 
         # 7. AntiSlop zero-fail gate across all 3 themes (contrast, clipped focus rings, aria-hidden SVGs, labeled controls)
@@ -1093,12 +1136,23 @@ def main():
               const c = parseColor(cs.backgroundColor);
               if (c && c[3] > 0) stack.push(c);
               if (cur.matches('.slant-chip, .slant-btn-primary, .slant-btn-secondary, .ram-trim-btn, .note-chip')) {
-                const pb = parseColor(getComputedStyle(cur, '::before').backgroundColor);
-                if (pb && pb[3] > 0) stack.push(pb);
+                const pcs = getComputedStyle(cur, '::before');
+                if (pcs.display !== 'none' && pcs.content !== 'none') {
+                  const pb = parseColor(pcs.backgroundColor);
+                  if (pb && pb[3] > 0) stack.push(pb);
+                }
               }
               cur = cur.parentElement;
             }
-            const base = parseColor(getComputedStyle(document.body).backgroundColor) || [10, 10, 10, 1];
+            const theme = document.documentElement.getAttribute('data-theme') || '';
+            const mat = document.documentElement.getAttribute('data-material') || 'mica';
+            const bodyBg = parseColor(getComputedStyle(document.body).backgroundColor);
+            let base = (bodyBg && bodyBg[3] > 0.9) ? bodyBg : null;
+            if (!base) {
+              if (theme === 'glass-light') base = mat === 'solid' ? [243, 244, 246, 1] : [232, 236, 242, 1];
+              else if (theme === 'glass-dark') base = mat === 'solid' ? [18, 18, 21, 1] : [28, 28, 34, 1];
+              else base = [10, 10, 10, 1];
+            }
             let bg = base;
             for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
             return bg;
@@ -1139,12 +1193,23 @@ def main():
           }
           return {fails, clipped, unlabeled, svgMissing};
         }"""
-        for theme in ("dust-slant", "night-sky", "warm-paper"):
+        total_selects = 0
+        for theme in ("glass-dark", "glass-light", "dust-slant", "night-sky", "warm-paper"):
+            page.evaluate("(t) => { window.__mockStateCopy.settings.theme = t; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }", theme)
+            page.wait_for_timeout(260)
             for view_name in ("home", "welcome", "tabs", "downloads", "site", "migrate", "themes", "extensions", "ram", "vault", "history", "settings", "parity"):
                 page.set_viewport_size({"width": 1024, "height": 820})
-                page.evaluate("(t) => { window.__mockStateCopy.settings.theme = t; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }", theme)
                 page.evaluate("(v) => window.__velaReceive({ event: 'view', data: { view: v } })", view_name)
                 page.wait_for_timeout(40)
+                sel_count = page.locator("select").count()
+                total_selects += sel_count
+                assert sel_count == 0, f"Native <select> found ({theme}/{view_name}): {sel_count}"
+                if theme.startswith("glass-"):
+                    card_blurs = page.evaluate("""() => Array.from(document.querySelectorAll('.card, .stat-card, .home-dial-tile, .all-tab-card')).filter(e => {
+                      const bf = getComputedStyle(e).backdropFilter || 'none';
+                      return bf !== 'none';
+                    }).length""")
+                    assert card_blurs == 0, f"Blur dose cap violated on cards ({theme}/{view_name}): {card_blurs}"
                 aud = page.evaluate(audit_js)
                 bad_ph = page.evaluate("""() => Array.from(document.querySelectorAll('input,textarea')).map(e => e.getAttribute('placeholder') || '').filter(p => /[\t\x08]/.test(p))""")
                 assert not bad_ph, f"Corrupted control char in placeholder ({theme}/{view_name}): {bad_ph}"
@@ -1160,8 +1225,8 @@ def main():
         assert sw_heights and max(sw_heights) <= 28, f"Stretched toggle-switch at 740px: {sw_heights}"
         page.set_viewport_size({"width": 1024, "height": 820})
         assert page.locator('[data-perm-kind="camera"]').count() == 1
-        page.evaluate("() => { window.__mockStateCopy.settings.theme = 'dust-slant'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }")
-        checks.append("antislop: 0 contrast/focus/a11y/placeholder errors across 3 themes x 13 views (incl. slant controls) + compact toggles OK")
+        page.evaluate("() => { window.__mockStateCopy.settings.theme = 'glass-dark'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }")
+        checks.append(f"antislop: 0 contrast/focus/a11y/placeholder/blur-cap errors across 5 themes x 13 views, {total_selects} native <select> elements")
 
         # 8. Apple HIG Mobile (402x874) single-row scrollable nav, >=44px targets, and 200% zoom reflow on BOTH Home & Welcome
         page.set_viewport_size({"width": 402, "height": 874})

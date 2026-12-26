@@ -164,11 +164,15 @@ def main():
         ram0 = http_get(f"{base_api}/ram")
         assert ram0["ram"]["firefox_running"] is False and ram0["ram"]["firefox_ram_mb"] == 0, ram0
         st0 = http_get(f"{base_api}/state")
-        assert st0["snapshot"]["settings"]["theme"] == "dust-slant", st0["snapshot"]["settings"]
+        assert st0["snapshot"]["settings"]["theme"] == "glass-dark", st0["snapshot"]["settings"]
+        assert st0["snapshot"]["settings"]["window_material"] == "mica", st0["snapshot"]["settings"]
         assert st0["snapshot"]["sidebar_mini"] is False, st0["snapshot"]
         assert st0["snapshot"]["onboarding_completed"] is False, st0["snapshot"]
         assert st0["snapshot"]["active_overlay"] == "welcome", st0["snapshot"]
-        results.append(f"3. Startup RAM verified: Host={ram0['ram']['host_ram_mb']}MB Chrome={ram0['ram']['chrome_ram_mb']}MB Firefox=0MB (theme=dust-slant, first_start=welcome)")
+        results.append(
+            f"3. Startup RAM verified: Host={ram0['ram']['host_ram_mb']}MB Chrome={ram0['ram']['chrome_ram_mb']}MB "
+            f"Firefox=0MB (theme=glass-dark, material=mica, first_start=welcome)"
+        )
 
         # Always-pinned sidebar toggles full -> mini -> full cleanly
         ts1 = http_post(f"{base_api}/command", {"action": "toggle_sidebar"})
@@ -181,11 +185,12 @@ def main():
 
         # Version & opt-in update check IPC smoke test
         gs_res = http_post(f"{base_api}/command", {"action": "get_state"})
-        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.2.0", gs_res.get("snapshot", {}).get("app_version")
+        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.3.0", gs_res.get("snapshot", {}).get("app_version")
+        assert isinstance(gs_res["snapshot"].get("supports_native_glass"), bool), gs_res.get("snapshot")
         assert gs_res["snapshot"].get("vault_key_backend") == "Windows DPAPI", gs_res.get("snapshot", {}).get("vault_key_backend")
         upd_res = http_post(f"{base_api}/command", {"action": "check_for_updates"})
         assert upd_res.get("ok") is True and upd_res.get("checking") is True, upd_res
-        results.append(f"3c. app_version ({gs_res['snapshot']['app_version']}), vault_key_backend ({gs_res['snapshot']['vault_key_backend']}) & check_for_updates IPC OK")
+        results.append(f"3c. app_version ({gs_res['snapshot']['app_version']}), supports_native_glass ({gs_res['snapshot']['supports_native_glass']}), vault_key_backend ({gs_res['snapshot']['vault_key_backend']}) & check_for_updates IPC OK")
 
         t1_res = http_post(f"{base_api}/command", {"action": "navigate", "url": page1})
         assert t1_res.get("ok") and t1_res.get("tab_id"), t1_res
@@ -365,6 +370,11 @@ def main():
         assert mn_keep.get("ok") and mn_keep.get("tab_id"), mn_keep
         results.append("9. Mini Window open & promote to Space OK")
 
+        for mat in ("mica", "acrylic", "solid", "mica"):
+            m_res = http_post(f"{base_api}/command", {"action": "set_window_material", "material": mat})
+            assert m_res.get("ok") and m_res["window_material"] == mat, m_res
+        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "glass-light"})["theme"] == "glass-light"
+        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "dust-slant"})["theme"] == "dust-slant"
         assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "warm-paper"})["theme"] == "warm-paper"
         ct = http_post(f"{base_api}/command", {
             "action": "save_custom_theme",
@@ -380,8 +390,8 @@ def main():
             "is_dark": True,
         })
         assert ct.get("ok") and ct["theme"] == "custom:e2e-cobalt", ct
-        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "dust-slant"})["theme"] == "dust-slant"
-        results.append("10. Theme switching (dust-slant -> warm-paper -> custom -> dust-slant) OK")
+        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "glass-dark"})["theme"] == "glass-dark"
+        results.append("10. Theme & material switching (mica->acrylic->solid->mica, glass-dark->glass-light->dust-slant->warm-paper->custom->glass-dark) OK")
 
         ce = http_post(f"{base_api}/command", {"action": "install_chrome_extension", "path": str(chrome_ext)})
         assert ce.get("ok") and ce["extension"]["name"] == "Vela Test Ext", ce

@@ -1,4 +1,4 @@
-/* Vela Browser Website centralized theme tokens. Zero raw hex outside this file. */
+/* Vela Browser Website centralized theme & material tokens. Zero raw hex outside this file. */
 
 :root {
   --font-display: "Segoe UI Variable Display", "Bahnschrift", "SF Pro Compressed", "Arial Narrow", system-ui, sans-serif;
@@ -6,9 +6,19 @@
   --font-ui: "SF Pro", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
   --font-mono: "Cascadia Code", "SF Mono", ui-monospace, monospace;
 
+  --font-glass-ui: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-glass-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+
   --container-max: 1180px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
   --space-section-sm: clamp(44px, 6vw, 72px);
   --space-section-lg: clamp(64px, 9vw, 108px);
+
   --radius-poster-bottom: 38px;
   --radius-hero-card: 26px;
   --radius-card: 22px;
@@ -16,15 +26,475 @@
   --radius-sm: 6px;
   --radius-xs: 4px;
   --radius-pill: 999px;
+
+  /* Sheer Glass 6-tier radius scale */
+  --glass-r-xs: 6px;
+  --glass-r-sm: 8px;
+  --glass-r-md: 12px;
+  --glass-r-lg: 16px;
+  --glass-r-xl: 18px;
+  --glass-r-pill: 999px;
+
   --hit-min: 44px;
 
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
   --dur-mid: 210ms;
+  --dur-glass: 220ms;
+
+  --acrylic-grain-opacity: 0;
+  --glass-edge-highlight: transparent;
 }
 
-/* Primary Theme: Dust Slant */
+/* ============================================================
+   Sheer Achromatic Glass: Dark Mode (4 Material Modes)
+   ============================================================ */
+
+/* 1. Glass Dark - Mica (default) */
 :root,
+[data-theme="glass-dark"] {
+  color-scheme: dark;
+
+  --surface-recessed: rgba(0, 0, 0, 0.18);
+  --surface-base: rgba(14, 14, 16, 0.14);
+  --surface-elevated: rgba(255, 255, 255, 0.065);
+  --surface-card: rgba(255, 255, 255, 0.045);
+  --surface-hover: rgba(255, 255, 255, 0.10);
+  --surface-active: rgba(255, 255, 255, 0.14);
+  --surface-track: rgba(0, 0, 0, 0.22);
+  --surface-pill-active: rgba(255, 255, 255, 0.13);
+  --surface-popover: rgba(20, 20, 24, 0.84);
+  --surface-header: rgba(20, 20, 24, 0.78);
+  --surface-overlay: rgba(8, 8, 10, 0.62);
+  --surface-backdrop: rgba(6, 6, 8, 0.68);
+  --glass-edge-highlight: rgba(255, 255, 255, 0.09);
+
+  --ambient-base: #121215;
+  --ambient-bg:
+    radial-gradient(ellipse 68% 54% at 14% 8%, rgba(255, 255, 255, 0.075), transparent 62%),
+    radial-gradient(ellipse 58% 48% at 86% 22%, rgba(212, 212, 216, 0.055), transparent 64%),
+    radial-gradient(ellipse 72% 50% at 52% 92%, rgba(161, 161, 170, 0.05), transparent 68%),
+    #121215;
+  --acrylic-grain-opacity: 0;
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #d2d2dc;
+  --text-muted: #c2c2ce;
+  --text-tertiary: #b0b0be;
+
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-control: rgba(255, 255, 255, 0.46);
+  --card-border: rgba(255, 255, 255, 0.09);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+
+  /* Single Interactive Accent (Sheer Blue Glass) */
+  --action-primary: #2563eb;
+  --action-primary-hover: #3b82f6;
+  --action-primary-active: #1d4ed8;
+  --action-primary-text: #93c5fd;
+  --action-focus-ring: #60a5fa;
+  --focus-ring: #60a5fa;
+  --action-bone: #f4f4f6;
+  --action-bone-text: #121215;
+  --action-soft: rgba(59, 130, 246, 0.18);
+
+  --action-glass-bg: rgba(59, 130, 246, 0.34);
+  --action-glass-hover: rgba(59, 130, 246, 0.44);
+  --action-glass-active: rgba(59, 130, 246, 0.54);
+  --action-glass-fill: rgba(37, 99, 235, 0.58);
+  --action-glass-fg: #ffffff;
+  --action-glass-thumb-bg: #ffffff;
+  --action-glass-border: rgba(147, 197, 253, 0.56);
+  --action-glass-control-border: rgba(147, 197, 253, 0.68);
+  --action-glass-highlight: rgba(255, 255, 255, 0.30);
+  --action-glass-sheen: rgba(255, 255, 255, 0.08);
+  --action-glass-shade: rgba(8, 16, 48, 0.28);
+  --action-glass-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.36);
+  --action-glass-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
+  --action-glass-progress-edge: rgba(255, 255, 255, 0.42);
+
+  --action-glass-soft-bg: rgba(59, 130, 246, 0.18);
+  --action-glass-soft-hover: rgba(59, 130, 246, 0.25);
+  --action-glass-soft-border: rgba(147, 197, 253, 0.32);
+  --action-glass-soft-border-hover: rgba(147, 197, 253, 0.46);
+  --action-glass-soft-highlight: rgba(191, 219, 254, 0.24);
+
+  /* Semantic Status Glass */
+  --status-success: #6ee7b7;
+  --status-success-bg: rgba(16, 185, 129, 0.16);
+  --status-success-border: rgba(110, 231, 183, 0.28);
+  --status-warning: #fcd34d;
+  --status-warning-bg: rgba(245, 158, 11, 0.16);
+  --status-warning-border: rgba(252, 211, 77, 0.30);
+  --status-error: #fca5a5;
+  --status-error-bg: rgba(239, 68, 68, 0.16);
+  --status-error-border: rgba(252, 165, 165, 0.32);
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.20);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
+  --scrollbar-thumb-active: rgba(255, 255, 255, 0.52);
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.18);
+  --shadow-elevated: 0 20px 54px -16px rgba(0, 0, 0, 0.62);
+  --shadow-sheet: 0 24px 64px -16px rgba(0, 0, 0, 0.68);
+
+  --poster-bg: rgba(255, 255, 255, 0.032);
+  --poster-streak: transparent;
+  --poster-burn: transparent;
+  --poster-silhouette: transparent;
+  --poster-ink: #121215;
+  --poster-well: rgba(255, 255, 255, 0.08);
+  --poster-bone: #f4f4f6;
+
+  --track-bg: rgba(0, 0, 0, 0.26);
+  --track-empty: rgba(255, 255, 255, 0.10);
+  --accent-peak: #6ee7b7;
+  --accent-peak-text: #062b1f;
+  --accent-warm: #fcd34d;
+  --accent-warm-soft: rgba(245, 158, 11, 0.16);
+  --accent-unit: #93c5fd;
+  --engine-chrome: #93c5fd;
+  --engine-firefox: #6ee7b7;
+  --slant-chip-idle: rgba(255, 255, 255, 0.065);
+}
+
+/* 2. Glass Dark - Mica Alt */
+[data-theme="glass-dark"][data-material="mica-alt"] {
+  --surface-recessed: rgba(0, 0, 0, 0.28);
+  --surface-base: rgba(22, 22, 26, 0.24);
+  --surface-elevated: rgba(255, 255, 255, 0.075);
+  --surface-card: rgba(255, 255, 255, 0.055);
+  --surface-hover: rgba(255, 255, 255, 0.115);
+  --surface-track: rgba(0, 0, 0, 0.26);
+  --surface-pill-active: rgba(255, 255, 255, 0.145);
+  --surface-popover: rgba(22, 22, 26, 0.86);
+  --surface-header: rgba(22, 22, 26, 0.82);
+  --glass-edge-highlight: rgba(255, 255, 255, 0.10);
+  --border-subtle: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --border-control: rgba(255, 255, 255, 0.48);
+  --card-border: rgba(255, 255, 255, 0.10);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --ambient-base: #16161a;
+  --ambient-bg:
+    radial-gradient(ellipse 64% 52% at 18% 12%, rgba(255, 255, 255, 0.06), transparent 64%),
+    radial-gradient(ellipse 60% 48% at 84% 72%, rgba(190, 190, 198, 0.055), transparent 68%),
+    #16161a;
+  --acrylic-grain-opacity: 0;
+  --action-glass-bg: rgba(59, 130, 246, 0.36);
+  --action-glass-hover: rgba(59, 130, 246, 0.46);
+  --action-glass-active: rgba(59, 130, 246, 0.56);
+  --action-glass-fill: rgba(37, 99, 235, 0.60);
+  --action-glass-border: rgba(147, 197, 253, 0.58);
+  --action-glass-control-border: rgba(147, 197, 253, 0.70);
+  --action-glass-highlight: rgba(255, 255, 255, 0.32);
+  --action-glass-soft-bg: rgba(59, 130, 246, 0.19);
+  --action-glass-soft-hover: rgba(59, 130, 246, 0.26);
+  --action-glass-soft-border: rgba(147, 197, 253, 0.34);
+  --action-glass-soft-border-hover: rgba(147, 197, 253, 0.48);
+  --action-glass-soft-highlight: rgba(191, 219, 254, 0.26);
+  --poster-bg: rgba(0, 0, 0, 0.16);
+}
+
+/* 3. Glass Dark - Acrylic */
+[data-theme="glass-dark"][data-material="acrylic"] {
+  --surface-recessed: rgba(0, 0, 0, 0.14);
+  --surface-base: rgba(12, 12, 14, 0.06);
+  --surface-elevated: rgba(255, 255, 255, 0.075);
+  --surface-card: rgba(255, 255, 255, 0.055);
+  --surface-hover: rgba(255, 255, 255, 0.115);
+  --surface-track: rgba(0, 0, 0, 0.24);
+  --surface-pill-active: rgba(255, 255, 255, 0.145);
+  --surface-popover: rgba(18, 18, 22, 0.80);
+  --surface-header: rgba(18, 18, 22, 0.72);
+  --glass-edge-highlight: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-control: rgba(255, 255, 255, 0.50);
+  --card-border: rgba(255, 255, 255, 0.11);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --ambient-base: #101013;
+  --ambient-bg:
+    radial-gradient(ellipse 62% 48% at 10% 10%, rgba(244, 244, 246, 0.105), transparent 60%),
+    radial-gradient(ellipse 52% 44% at 88% 18%, rgba(212, 212, 218, 0.085), transparent 60%),
+    radial-gradient(ellipse 58% 48% at 32% 86%, rgba(168, 168, 176, 0.07), transparent 64%),
+    #101013;
+  --acrylic-grain-opacity: 0.024;
+  --action-glass-bg: rgba(59, 130, 246, 0.30);
+  --action-glass-hover: rgba(59, 130, 246, 0.42);
+  --action-glass-active: rgba(59, 130, 246, 0.52);
+  --action-glass-fill: rgba(37, 99, 235, 0.56);
+  --action-glass-border: rgba(147, 197, 253, 0.60);
+  --action-glass-control-border: rgba(147, 197, 253, 0.72);
+  --action-glass-highlight: rgba(255, 255, 255, 0.38);
+  --action-glass-sheen: rgba(255, 255, 255, 0.10);
+  --action-glass-soft-bg: rgba(59, 130, 246, 0.20);
+  --action-glass-soft-hover: rgba(59, 130, 246, 0.27);
+  --action-glass-soft-border: rgba(147, 197, 253, 0.38);
+  --action-glass-soft-border-hover: rgba(147, 197, 253, 0.52);
+  --action-glass-soft-highlight: rgba(191, 219, 254, 0.30);
+  --status-success-bg: rgba(16, 185, 129, 0.18);
+  --status-warning-bg: rgba(245, 158, 11, 0.18);
+  --status-error-bg: rgba(239, 68, 68, 0.18);
+  --status-success-border: rgba(110, 231, 183, 0.34);
+  --status-warning-border: rgba(252, 211, 77, 0.36);
+  --status-error-border: rgba(252, 165, 165, 0.38);
+  --poster-bg: rgba(255, 255, 255, 0.042);
+}
+
+/* 4. Glass Dark - Solid */
+[data-theme="glass-dark"][data-material="solid"] {
+  --surface-recessed: #0e0e11;
+  --surface-base: #121215;
+  --surface-elevated: #1c1c21;
+  --surface-card: #18181c;
+  --surface-hover: #25252c;
+  --surface-active: #2e2e36;
+  --surface-track: #141418;
+  --surface-pill-active: #2a2a32;
+  --surface-popover: #1a1a1f;
+  --surface-header: #16161a;
+  --surface-overlay: rgba(10, 10, 12, 0.80);
+  --surface-backdrop: rgba(10, 10, 12, 0.84);
+  --glass-edge-highlight: transparent;
+  --ambient-base: #121215;
+  --ambient-bg: #121215;
+  --acrylic-grain-opacity: 0;
+  --text-secondary: #bcbcc8;
+  --text-muted: #9e9eac;
+  --text-tertiary: #9696a4;
+  --border-control: #7a7a8a;
+  --highlight-inner: none;
+  --action-glass-bg: #2563eb;
+  --action-glass-hover: #1d4ed8;
+  --action-glass-active: #1e40af;
+  --action-glass-fill: #1e40af;
+  --action-glass-border: #2563eb;
+  --action-glass-control-border: #60a5fa;
+  --action-glass-highlight: transparent;
+  --action-glass-sheen: transparent;
+  --action-glass-shade: transparent;
+  --action-glass-shadow: none;
+  --action-glass-thumb-shadow: none;
+  --action-glass-soft-bg: rgba(59, 130, 246, 0.16);
+  --action-glass-soft-hover: rgba(59, 130, 246, 0.22);
+  --action-glass-soft-border: rgba(59, 130, 246, 0.28);
+  --action-glass-soft-border-hover: rgba(59, 130, 246, 0.40);
+  --action-glass-soft-highlight: transparent;
+  --poster-bg: #16161a;
+  --shadow-card: none;
+}
+
+/* ============================================================
+   Sheer Achromatic Glass: Light Mode (4 Material Modes)
+   ============================================================ */
+
+/* 5. Glass Light - Mica (default) */
+[data-theme="glass-light"] {
+  color-scheme: light;
+
+  --surface-recessed: rgba(255, 255, 255, 0.28);
+  --surface-base: rgba(255, 255, 255, 0.22);
+  --surface-elevated: rgba(255, 255, 255, 0.62);
+  --surface-card: rgba(255, 255, 255, 0.54);
+  --surface-hover: rgba(255, 255, 255, 0.78);
+  --surface-active: rgba(255, 255, 255, 0.88);
+  --surface-track: rgba(15, 23, 42, 0.055);
+  --surface-pill-active: rgba(255, 255, 255, 0.86);
+  --surface-popover: rgba(252, 252, 254, 0.88);
+  --surface-header: rgba(248, 249, 251, 0.82);
+  --surface-overlay: rgba(17, 18, 22, 0.32);
+  --surface-backdrop: rgba(17, 18, 22, 0.44);
+  --glass-edge-highlight: rgba(255, 255, 255, 0.72);
+
+  --ambient-base: #e7e9ee;
+  --ambient-bg:
+    radial-gradient(ellipse 68% 54% at 12% 8%, rgba(255, 255, 255, 0.82), transparent 62%),
+    radial-gradient(ellipse 62% 52% at 88% 20%, rgba(218, 222, 229, 0.68), transparent 66%),
+    radial-gradient(ellipse 70% 50% at 50% 94%, rgba(235, 237, 241, 0.76), transparent 66%),
+    #e7e9ee;
+  --acrylic-grain-opacity: 0;
+
+  --text-primary: #111216;
+  --text-secondary: #3c404a;
+  --text-muted: #4c515c;
+  --text-tertiary: #545966;
+
+  --border-subtle: rgba(17, 18, 22, 0.09);
+  --border-strong: rgba(17, 18, 22, 0.18);
+  --border-control: rgba(17, 18, 22, 0.54);
+  --card-border: rgba(17, 18, 22, 0.09);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+
+  --action-primary: #2563eb;
+  --action-primary-hover: #1d4ed8;
+  --action-primary-active: #1e40af;
+  --action-primary-text: #183aa2;
+  --action-focus-ring: #1d4ed8;
+  --focus-ring: #1d4ed8;
+  --action-bone: #111216;
+  --action-bone-text: #ffffff;
+  --action-soft: rgba(37, 99, 235, 0.12);
+
+  /* Crystal Sky-Sapphire Glass */
+  --action-glass-bg: rgba(37, 99, 235, 0.20);
+  --action-glass-hover: rgba(37, 99, 235, 0.28);
+  --action-glass-active: rgba(37, 99, 235, 0.36);
+  --action-glass-fill: rgba(37, 99, 235, 0.34);
+  --action-glass-fg: #122b73;
+  --action-glass-thumb-bg: #183eae;
+  --action-glass-border: rgba(29, 78, 216, 0.72);
+  --action-glass-control-border: rgba(29, 78, 216, 0.78);
+  --action-glass-highlight: rgba(255, 255, 255, 0.80);
+  --action-glass-sheen: rgba(255, 255, 255, 0.16);
+  --action-glass-shade: rgba(29, 78, 216, 0.18);
+  --action-glass-shadow: 0 2px 8px -3px rgba(29, 78, 216, 0.20);
+  --action-glass-thumb-shadow: 0 1px 3px rgba(18, 43, 115, 0.26);
+  --action-glass-progress-edge: rgba(29, 78, 216, 0.45);
+
+  --action-glass-soft-bg: rgba(37, 99, 235, 0.12);
+  --action-glass-soft-hover: rgba(37, 99, 235, 0.18);
+  --action-glass-soft-border: rgba(37, 99, 235, 0.28);
+  --action-glass-soft-border-hover: rgba(37, 99, 235, 0.42);
+  --action-glass-soft-highlight: rgba(255, 255, 255, 0.74);
+
+  --status-success: #065f46;
+  --status-success-bg: rgba(5, 150, 105, 0.12);
+  --status-success-border: rgba(6, 95, 70, 0.24);
+  --status-warning: #92400e;
+  --status-warning-bg: rgba(217, 119, 6, 0.13);
+  --status-warning-border: rgba(146, 64, 14, 0.24);
+  --status-error: #991b1b;
+  --status-error-bg: rgba(220, 38, 38, 0.11);
+  --status-error-border: rgba(153, 27, 27, 0.24);
+
+  --scrollbar-thumb: rgba(17, 18, 22, 0.20);
+  --scrollbar-thumb-hover: rgba(17, 18, 22, 0.36);
+  --scrollbar-thumb-active: rgba(17, 18, 22, 0.52);
+
+  --shadow-card: 0 1px 4px rgba(17, 18, 22, 0.06);
+  --shadow-elevated: 0 18px 46px -14px rgba(17, 18, 22, 0.16);
+  --shadow-sheet: 0 24px 64px -16px rgba(17, 18, 22, 0.20);
+
+  --poster-bg: rgba(255, 255, 255, 0.44);
+  --poster-streak: transparent;
+  --poster-burn: transparent;
+  --poster-silhouette: transparent;
+  --poster-ink: #ffffff;
+  --poster-well: rgba(17, 18, 22, 0.08);
+  --poster-bone: #111216;
+
+  --track-bg: rgba(15, 23, 42, 0.07);
+  --track-empty: rgba(15, 23, 42, 0.08);
+  --accent-peak: #065f46;
+  --accent-peak-text: #ffffff;
+  --accent-warm: #92400e;
+  --accent-warm-soft: rgba(217, 119, 6, 0.13);
+  --accent-unit: #183aa2;
+  --engine-chrome: #183aa2;
+  --engine-firefox: #065f46;
+  --slant-chip-idle: rgba(255, 255, 255, 0.62);
+}
+
+/* 6. Glass Light - Mica Alt */
+[data-theme="glass-light"][data-material="mica-alt"] {
+  --surface-recessed: rgba(255, 255, 255, 0.34);
+  --surface-elevated: rgba(255, 255, 255, 0.70);
+  --surface-card: rgba(255, 255, 255, 0.62);
+  --surface-hover: rgba(255, 255, 255, 0.84);
+  --surface-track: rgba(15, 23, 42, 0.06);
+  --surface-pill-active: rgba(255, 255, 255, 0.90);
+  --surface-popover: rgba(253, 253, 255, 0.90);
+  --surface-header: rgba(244, 245, 248, 0.86);
+  --glass-edge-highlight: rgba(255, 255, 255, 0.78);
+  --border-subtle: rgba(17, 18, 22, 0.10);
+  --border-strong: rgba(17, 18, 22, 0.20);
+  --card-border: rgba(17, 18, 22, 0.10);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --ambient-base: #dce0e6;
+  --ambient-bg:
+    radial-gradient(ellipse 68% 52% at 18% 10%, rgba(248, 249, 251, 0.76), transparent 64%),
+    radial-gradient(ellipse 60% 48% at 86% 78%, rgba(206, 211, 219, 0.64), transparent 66%),
+    #dce0e6;
+  --acrylic-grain-opacity: 0;
+  --action-glass-bg: rgba(37, 99, 235, 0.22);
+  --action-glass-hover: rgba(37, 99, 235, 0.30);
+  --action-glass-active: rgba(37, 99, 235, 0.38);
+  --action-glass-fill: rgba(37, 99, 235, 0.36);
+  --poster-bg: rgba(255, 255, 255, 0.56);
+}
+
+/* 7. Glass Light - Acrylic */
+[data-theme="glass-light"][data-material="acrylic"] {
+  --surface-recessed: rgba(255, 255, 255, 0.22);
+  --surface-elevated: rgba(255, 255, 255, 0.58);
+  --surface-card: rgba(255, 255, 255, 0.50);
+  --surface-hover: rgba(255, 255, 255, 0.74);
+  --surface-pill-active: rgba(255, 255, 255, 0.84);
+  --surface-popover: rgba(252, 252, 254, 0.86);
+  --surface-header: rgba(246, 247, 250, 0.74);
+  --glass-edge-highlight: rgba(255, 255, 255, 0.82);
+  --border-control: rgba(17, 18, 22, 0.56);
+  --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  --ambient-base: #e2e5ea;
+  --ambient-bg:
+    radial-gradient(ellipse 64% 48% at 10% 10%, rgba(255, 255, 255, 0.90), transparent 58%),
+    radial-gradient(ellipse 56% 46% at 88% 16%, rgba(208, 212, 220, 0.76), transparent 62%),
+    radial-gradient(ellipse 60% 48% at 32% 86%, rgba(226, 229, 234, 0.80), transparent 64%),
+    #e2e5ea;
+  --acrylic-grain-opacity: 0.016;
+  --action-glass-bg: rgba(37, 99, 235, 0.18);
+  --action-glass-hover: rgba(37, 99, 235, 0.26);
+  --action-glass-active: rgba(37, 99, 235, 0.34);
+  --action-glass-fill: rgba(37, 99, 235, 0.32);
+  --action-glass-highlight: rgba(255, 255, 255, 0.86);
+  --action-glass-sheen: rgba(255, 255, 255, 0.18);
+  --poster-bg: rgba(255, 255, 255, 0.40);
+}
+
+/* 8. Glass Light - Solid */
+[data-theme="glass-light"][data-material="solid"] {
+  --surface-recessed: #eaecf0;
+  --surface-base: #f3f4f6;
+  --surface-elevated: #ffffff;
+  --surface-card: #ffffff;
+  --surface-hover: #eef0f4;
+  --surface-active: #e4e7ed;
+  --surface-track: #e8eaef;
+  --surface-pill-active: #ffffff;
+  --surface-popover: #ffffff;
+  --surface-header: #ffffff;
+  --surface-overlay: rgba(17, 18, 22, 0.38);
+  --surface-backdrop: rgba(17, 18, 22, 0.52);
+  --glass-edge-highlight: transparent;
+  --ambient-base: #f3f4f6;
+  --ambient-bg: #f3f4f6;
+  --acrylic-grain-opacity: 0;
+  --border-control: #6a707c;
+  --highlight-inner: none;
+  --action-glass-bg: #2563eb;
+  --action-glass-hover: #1d4ed8;
+  --action-glass-active: #1e40af;
+  --action-glass-fill: #1e40af;
+  --action-glass-fg: #ffffff;
+  --action-glass-thumb-bg: #ffffff;
+  --action-glass-border: #2563eb;
+  --action-glass-control-border: #2563eb;
+  --action-glass-highlight: transparent;
+  --action-glass-sheen: transparent;
+  --action-glass-shade: transparent;
+  --action-glass-shadow: none;
+  --action-glass-thumb-shadow: none;
+  --poster-bg: #eaecf0;
+  --shadow-card: 0 1px 2px rgba(17, 18, 22, 0.05);
+}
+
+/* ============================================================
+   Preserved Legacy Switchable Themes
+   ============================================================ */
+
+/* Switchable Theme: Dust Slant */
 [data-theme="dust-slant"] {
   color-scheme: dark;
   --surface-base: #0a0a0a;
@@ -36,6 +506,11 @@
   --surface-active: #2e2c29;
   --surface-overlay: rgba(10, 10, 10, 0.80);
   --surface-backdrop: rgba(10, 10, 10, 0.86);
+  --surface-popover: #171614;
+  --glass-edge-highlight: transparent;
+  --ambient-base: #0a0a0a;
+  --ambient-bg: #0a0a0a;
+  --acrylic-grain-opacity: 0;
 
   /* Poster darkened slightly from app #cc3700/0.36 so hero body text clears 4.5:1 over streaks */
   --poster-bg: #b83000;
@@ -48,6 +523,7 @@
 
   --border-subtle: rgba(246, 241, 231, 0.12);
   --border-strong: rgba(246, 241, 231, 0.40);
+  --border-control: rgba(246, 241, 231, 0.40);
   --card-border: transparent;
   --highlight-inner: none;
   --shadow-card: none;
@@ -81,6 +557,10 @@
   --status-warning: #eab64d;
   --status-error: #ef6f68;
 
+  --scrollbar-thumb: rgba(246, 241, 231, 0.22);
+  --scrollbar-thumb-hover: rgba(246, 241, 231, 0.38);
+  --scrollbar-thumb-active: rgba(246, 241, 231, 0.54);
+
   --slant-chip-idle: #262421;
   --focus-ring: #f6f1e7;
 }
@@ -97,6 +577,11 @@
   --surface-active: #2e3854;
   --surface-overlay: rgba(8, 10, 16, 0.76);
   --surface-backdrop: rgba(8, 10, 16, 0.84);
+  --surface-popover: #1a1f2e;
+  --glass-edge-highlight: transparent;
+  --ambient-base: #10131c;
+  --ambient-bg: #10131c;
+  --acrylic-grain-opacity: 0;
 
   --poster-bg: #1d2334;
   --poster-streak: rgba(114, 142, 248, 0.18);
@@ -108,6 +593,7 @@
 
   --border-subtle: rgba(232, 236, 245, 0.08);
   --border-strong: rgba(232, 236, 245, 0.38);
+  --border-control: rgba(232, 236, 245, 0.38);
   --card-border: rgba(232, 236, 245, 0.08);
   --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --shadow-card: 0 2px 10px -2px rgba(4, 6, 12, 0.36);
@@ -141,6 +627,10 @@
   --status-warning: #eab64d;
   --status-error: #ef6f68;
 
+  --scrollbar-thumb: rgba(232, 236, 245, 0.22);
+  --scrollbar-thumb-hover: rgba(232, 236, 245, 0.38);
+  --scrollbar-thumb-active: rgba(232, 236, 245, 0.54);
+
   --slant-chip-idle: #232a3d;
   --focus-ring: #9bb1fb;
 }
@@ -157,6 +647,11 @@
   --surface-active: #d7cebe;
   --surface-overlay: rgba(26, 32, 44, 0.36);
   --surface-backdrop: rgba(26, 32, 44, 0.56);
+  --surface-popover: #fffdf9;
+  --glass-edge-highlight: transparent;
+  --ambient-base: #f7f4ee;
+  --ambient-bg: #f7f4ee;
+  --acrylic-grain-opacity: 0;
 
   --poster-bg: #263142;
   --poster-streak: rgba(214, 158, 46, 0.24);
@@ -169,6 +664,7 @@
   --border-subtle: rgba(26, 32, 44, 0.10);
   /* Slightly firmer than app 0.49 so header borders clear 3.0:1 on #efeae0 */
   --border-strong: rgba(26, 32, 44, 0.52);
+  --border-control: rgba(26, 32, 44, 0.52);
   --card-border: rgba(26, 32, 44, 0.10);
   --highlight-inner: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --shadow-card: 0 2px 8px -2px rgba(26, 32, 44, 0.08);
@@ -201,6 +697,10 @@
   --status-success: #167a50;
   --status-warning: #9a6200;
   --status-error: #a82621;
+
+  --scrollbar-thumb: rgba(26, 32, 44, 0.22);
+  --scrollbar-thumb-hover: rgba(26, 32, 44, 0.38);
+  --scrollbar-thumb-active: rgba(26, 32, 44, 0.54);
 
   --slant-chip-idle: #e6dfd3;
   --focus-ring: #2d4ad4;

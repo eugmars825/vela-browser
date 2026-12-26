@@ -1,37 +1,46 @@
 const THEME_KEY = "vela_site_theme";
-const VALID_THEMES = new Set(["dust-slant", "night-sky", "warm-paper"]);
+const MATERIAL_KEY = "vela_site_material";
+const VALID_THEMES = new Set(["glass-dark", "glass-light", "dust-slant", "night-sky", "warm-paper"]);
+const VALID_MATERIALS = new Set(["mica", "mica-alt", "acrylic", "solid"]);
+
+const MATERIAL_LABELS = {
+  mica: "Mica glass active",
+  "mica-alt": "Mica Alt active",
+  acrylic: "Acrylic frosted + grain",
+  solid: "Solid matte (0 blur)",
+};
 
 const RAM_STATES = {
   startup: {
-    total: "189.7",
-    host: 6.6,
-    chrome: 183.1,
+    total: "209.8",
+    host: 6.8,
+    chrome: 203.0,
     ff: 0.0,
     desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.",
     meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5",
   },
   "five-tabs": {
-    total: "355.0",
-    host: 7.4,
-    chrome: 347.6,
+    total: "387.4",
+    host: 7.2,
+    chrome: 380.3,
     ff: 0.0,
     desc: "Active benchmark load with 5 Chrome Core tabs awake simultaneously and 5 hibernated tabs at 0 MB.",
     meta: "Source: tests/ram_probe.py | Awake: 5 | Hibernated: 5",
   },
   "post-trim": {
-    total: "281.3",
-    host: 7.4,
-    chrome: 273.9,
+    total: "323.7",
+    host: 7.2,
+    chrome: 316.5,
     ff: 0.0,
-    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 73.7 MB.",
-    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 73.7 MB",
+    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 63.7 MB.",
+    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 63.7 MB",
   },
   "e2e-standby": {
-    total: "189.85",
-    host: 6.6,
-    chrome: 183.25,
+    total: "212.17",
+    host: 7.05,
+    chrome: 205.12,
     ff: 0.0,
-    desc: "Live desktop E2E startup inside frameless Win32 shell (caption=1px, visible_toplevel_leaks=0).",
+    desc: "Live desktop E2E startup inside frameless Win32 shell (caption=1px, visible_toplevel_leaks=0, supports_native_glass=true).",
     meta: "Source: tests/verify_live_browser.py | Standby Firefox: 0.0 MB",
   },
 };
@@ -111,7 +120,7 @@ const INSTALL_COMMANDS = {
       "powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1",
       "dist\\VelaBrowser\\Launch_Vela.cmd",
     ].join("\n"),
-    note: 'Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Prebuilt Windows .zip and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> (currently unsigned).',
+    note: 'Requires Edge WebView2 Runtime (preinstalled on Windows 11). Native DWM Mica, Mica Alt, and Acrylic require Windows 11 22H2+ (build 22621+); older builds fall back cleanly to Solid. Prebuilt Windows .zip and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> (currently unsigned).',
   },
   macos: {
     cmd: [
@@ -134,8 +143,24 @@ const INSTALL_COMMANDS = {
   },
 };
 
+function isReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function updateMaterialStatus() {
+  const statusEl = document.getElementById("material-mode-label");
+  if (!statusEl) return;
+  const theme = document.documentElement.getAttribute("data-theme") || "glass-dark";
+  const material = document.documentElement.getAttribute("data-material") || "mica";
+  if (theme.startsWith("glass-")) {
+    statusEl.textContent = MATERIAL_LABELS[material] || MATERIAL_LABELS.mica;
+  } else {
+    statusEl.textContent = "Previewing legacy theme";
+  }
+}
+
 function applyTheme(theme) {
-  const next = VALID_THEMES.has(theme) ? theme : "dust-slant";
+  const next = VALID_THEMES.has(theme) ? theme : "glass-dark";
   document.documentElement.setAttribute("data-theme", next);
   try {
     localStorage.setItem(THEME_KEY, next);
@@ -145,20 +170,84 @@ function applyTheme(theme) {
   document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.themePick === next));
   });
+  updateMaterialStatus();
 }
 
-function initThemes() {
-  let initial = "dust-slant";
+function applyMaterial(material) {
+  const next = VALID_MATERIALS.has(material) ? material : "mica";
+  document.documentElement.setAttribute("data-material", next);
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved && VALID_THEMES.has(saved)) initial = saved;
+    localStorage.setItem(MATERIAL_KEY, next);
+  } catch {
+    /* ignore storage errors */
+  }
+  document.querySelectorAll("[data-material-pick]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.materialPick === next));
+  });
+  updateMaterialStatus();
+}
+
+function initAppearance() {
+  let initialTheme = "glass-dark";
+  let initialMaterial = "mica";
+  try {
+    const savedTheme = localStorage.getItem(THEME_KEY);
+    if (savedTheme && VALID_THEMES.has(savedTheme)) initialTheme = savedTheme;
+    const savedMat = localStorage.getItem(MATERIAL_KEY);
+    if (savedMat && VALID_MATERIALS.has(savedMat)) initialMaterial = savedMat;
   } catch {
     /* ignore */
   }
-  applyTheme(initial);
+  applyTheme(initialTheme);
+  applyMaterial(initialMaterial);
+
   document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.themePick));
   });
+  document.querySelectorAll("[data-material-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const curTheme = document.documentElement.getAttribute("data-theme") || "glass-dark";
+      if (!curTheme.startsWith("glass-")) {
+        applyTheme("glass-dark");
+      }
+      applyMaterial(btn.dataset.materialPick);
+    });
+  });
+
+  // Enable cross-fade transitions only after first paint (zero startup flash)
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.documentElement.setAttribute("data-motion-ready", "true");
+    });
+  });
+}
+
+function initActiveNav() {
+  const links = Array.from(document.querySelectorAll(".nav-links .nav-link[href^='#']"));
+  if (!links.length || !("IntersectionObserver" in window)) return;
+  const targets = links
+    .map((l) => ({ link: l, section: document.getElementById(l.getAttribute("href").slice(1)) }))
+    .filter((item) => item.section);
+
+  const setActive = (id) => {
+    for (const item of targets) {
+      const on = item.section.id === id;
+      item.link.classList.toggle("is-active", on);
+      if (on) item.link.setAttribute("aria-current", "location");
+      else item.link.removeAttribute("aria-current");
+    }
+  };
+
+  const obs = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+      if (visible.length) setActive(visible[0].target.id);
+    },
+    { rootMargin: "-20% 0px -60% 0px", threshold: [0.1, 0.3, 0.6] },
+  );
+  targets.forEach((item) => obs.observe(item.section));
 }
 
 function initMobileMenu() {
@@ -238,6 +327,7 @@ function initGallery() {
   if (!tabs.length || !img) return;
 
   let currentIdx = 0;
+  let modalGen = 0;
 
   const selectShot = (idx, focusTab = false) => {
     const safeIdx = (idx + SHOTS.length) % SHOTS.length;
@@ -282,22 +372,34 @@ function initGallery() {
   });
 
   if (openBtn && modal && closeBtn && lbImg && lbTitle) {
-    openBtn.addEventListener("click", () => {
+    const openModal = () => {
+      modalGen += 1;
       const s = SHOTS[currentIdx];
       lbImg.src = s.src;
       lbImg.width = s.w;
       lbImg.height = s.h;
       lbImg.alt = s.alt;
       lbTitle.textContent = s.title;
-      modal.showModal();
+      if (!modal.open) modal.showModal();
+      requestAnimationFrame(() => {
+        modal.classList.add("open");
+      });
       closeBtn.focus();
-    });
-
-    const closeModal = () => {
-      if (modal.open) modal.close();
-      openBtn.focus();
     };
 
+    const closeModal = () => {
+      const gen = ++modalGen;
+      modal.classList.remove("open");
+      const finish = () => {
+        if (gen !== modalGen) return;
+        if (modal.open) modal.close();
+        openBtn.focus();
+      };
+      if (isReducedMotion()) finish();
+      else setTimeout(finish, 195);
+    };
+
+    openBtn.addEventListener("click", openModal);
     closeBtn.addEventListener("click", closeModal);
     modal.addEventListener("click", (e) => {
       if (e.target === modal) closeModal();
@@ -441,7 +543,8 @@ function initInstall() {
   });
 }
 
-initThemes();
+initAppearance();
+initActiveNav();
 initMobileMenu();
 initRamBoard();
 initGallery();

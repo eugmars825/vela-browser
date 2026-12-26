@@ -1,6 +1,7 @@
 use crate::assets::{
-    INSET, MINI_SIDEBAR_W, NOTES_W, PRIVATE_SPACE_ID, TOPBAR_H, build_styled_webview,
-    make_protocol_handler, parse_hex_rgb, window_raw_handle_isize,
+    AppearanceSnapshot, INSET, MINI_SIDEBAR_W, NOTES_W, PRIVATE_SPACE_ID, TOPBAR_H,
+    build_styled_webview, effective_material, make_protocol_handler, normalize_theme_id,
+    theme_fallback_rgb, theme_is_dark, window_raw_handle_isize,
 };
 #[cfg(target_os = "windows")]
 use crate::assets::{SHARED_BROWSER_ARGS, sanitize_space_profile};
@@ -101,6 +102,19 @@ pub(crate) struct VelaState {
     pub(crate) instance_port_file: Option<PathBuf>,
     pub(crate) prev_non_private_space_id: String,
     pub(crate) mcp_handle: Option<McpServerHandle>,
+    pub(crate) appearance: Arc<Mutex<AppearanceSnapshot>>,
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u8), dark: bool) {
+    use wry::{Theme, WebViewExtWindows};
+    let _ = wv.set_background_color(rgba);
+    let _ = wv.set_theme(if dark { Theme::Dark } else { Theme::Light });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u8), _dark: bool) {
+    let _ = wv.set_background_color(rgba);
 }
 
 impl VelaState {
@@ -205,9 +219,11 @@ impl VelaState {
         } else {
             self.sidebar_width.clamp(200, 360)
         };
+        let chrome_rgba = self.chrome_bg_rgba();
+        let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
         let proxy_ov = self.proxy.clone();
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_custom_protocol("vela".into(), make_protocol_handler())
+            .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
             .with_url("vela://localhost/overlay.html")
             .with_visible(true)
             .with_ipc_handler(move |req| {
@@ -222,7 +238,9 @@ impl VelaState {
                 position: LogicalPosition::new(sb_w, TOPBAR_H).into(),
                 size: LogicalSize::new((win_w - sb_w).max(200), (win_h - TOPBAR_H).max(100)).into(),
             },
+            Some(chrome_rgba),
         ) {
+            apply_chrome_webview_appearance(&wv, chrome_rgba, is_dark);
             let p_sc = self.proxy.clone();
             platform::webview_attach_accelerators(
                 &wv,
@@ -490,19 +508,64 @@ impl VelaState {
         self.custom_themes.iter().find(|t| t.id == id).cloned()
     }
 
-    pub(crate) fn apply_theme_to_window(&self, window: &Window) {
-        let (r, g, b) = if let Some(ct) = self.active_custom_theme() {
-            parse_hex_rgb(&ct.canvas)
+    pub(crate) fn chrome_bg_rgba(&self) -> (u8, u8, u8, u8) {
+        let eff = effective_material(&self.settings.theme, &self.settings.window_material);
+        if platform::supports_native_glass() && eff != "solid" {
+            (0, 0, 0, 0)
         } else {
-            match self.settings.theme.as_str() {
-                "warm-paper" | "light" => (234, 239, 245),
-                "night-sky" => (16, 19, 28),
-                _ => (10, 10, 10),
-            }
-        };
+            let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
+            (r, g, b, 255)
+        }
+    }
+
+    pub(crate) fn apply_theme_to_window(&self, window: &Window) {
+        let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
+        let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
+        let eff_mat = effective_material(&self.settings.theme, &self.settings.window_material);
         let raw = window_raw_handle_isize(window);
-        platform::set_window_bg_color(raw, r, g, b);
-        platform::apply_dark_titlebar(raw, self.settings.theme != "warm-paper" && self.settings.theme != "light");
+        let glass_on = platform::apply_window_material(raw, eff_mat, is_dark);
+        if !glass_on {
+            platform::set_window_bg_color(raw, r, g, b);
+        }
+        let native_glass = platform::supports_native_glass();
+        if let Ok(mut snap) = self.appearance.lock() {
+            snap.theme = normalize_theme_id(&self.settings.theme).to_string();
+            snap.material = eff_mat.to_string();
+            snap.native_glass = native_glass;
+        }
+        let chrome_rgba = if glass_on { (0, 0, 0, 0) } else { (r, g, b, 255) };
+        apply_chrome_webview_appearance(&self.sidebar_wv, chrome_rgba, is_dark);
+        apply_chrome_webview_appearance(&self.topbar_wv, chrome_rgba, is_dark);
+        if let Some(ref ov) = self.overlay_wv {
+            apply_chrome_webview_appearance(ov, chrome_rgba, is_dark);
+        }
+        if let Some(ref nw) = self.notes_wv {
+            apply_chrome_webview_appearance(nw, chrome_rgba, is_dark);
+        }
+        if let Some((ref cmd_w, ref cmd_wv)) = self.cmd_panel {
+            let cmd_raw = window_raw_handle_isize(cmd_w);
+            let cmd_glass = platform::apply_window_material(cmd_raw, eff_mat, is_dark);
+            if !cmd_glass {
+                platform::set_window_bg_color(cmd_raw, r, g, b);
+            }
+            apply_chrome_webview_appearance(cmd_wv, chrome_rgba, is_dark);
+        }
+        if let Some(ref pk) = self.peek_win {
+            let pk_raw = window_raw_handle_isize(&pk.window);
+            let pk_glass = platform::apply_window_material(pk_raw, eff_mat, is_dark);
+            if !pk_glass {
+                platform::set_window_bg_color(pk_raw, r, g, b);
+            }
+            apply_chrome_webview_appearance(&pk.bar_wv, chrome_rgba, is_dark);
+        }
+        if let Some(ref mn) = self.mini_win {
+            let mn_raw = window_raw_handle_isize(&mn.window);
+            let mn_glass = platform::apply_window_material(mn_raw, eff_mat, is_dark);
+            if !mn_glass {
+                platform::set_window_bg_color(mn_raw, r, g, b);
+            }
+            apply_chrome_webview_appearance(&mn.bar_wv, chrome_rgba, is_dark);
+        }
     }
 
     pub(crate) fn snapshot(&self, window: &Window) -> BrowserSnapshot {
@@ -607,6 +670,7 @@ impl VelaState {
         if let Some(obj) = val.as_object_mut() {
             obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
             obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
+            obj.insert("supports_native_glass".to_string(), json!(platform::supports_native_glass()));
         }
         val
     }
@@ -619,10 +683,12 @@ impl VelaState {
 
     pub(crate) fn broadcast_state(&self, window: &Window) {
         let snap = self.snapshot(window);
+        let native_glass = platform::supports_native_glass();
         let mut val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
         if let Some(obj) = val.as_object_mut() {
             obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
             obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
+            obj.insert("supports_native_glass".to_string(), json!(native_glass));
         }
         self.push_js(&self.sidebar_wv, "state", val.clone());
         self.push_js(&self.topbar_wv, "state", val.clone());
@@ -642,6 +708,8 @@ impl VelaState {
                     "url": pk.url,
                     "engine": pk.engine.as_str(),
                     "theme": self.settings.theme,
+                    "window_material": self.settings.window_material,
+                    "supports_native_glass": native_glass,
                     "custom_theme": self.active_custom_theme()
                 }),
             );
@@ -661,6 +729,8 @@ impl VelaState {
                     "engine": mn.engine.as_str(),
                     "space_name": sp_name,
                     "theme": self.settings.theme,
+                    "window_material": self.settings.window_material,
+                    "supports_native_glass": native_glass,
                     "custom_theme": self.active_custom_theme()
                 }),
             );
@@ -1414,6 +1484,7 @@ impl VelaState {
                         position: LogicalPosition::new(262, TOPBAR_H).into(),
                         size: LogicalSize::new(900, 700).into(),
                     },
+                    None,
                 )
                 .map_err(|e| format!("Chrome Core WebView error: {e}"))?;
 
@@ -1743,10 +1814,20 @@ impl VelaState {
                     .with_inner_size(LogicalSize::new(640.0, 420.0))
                     .build(elwt)
             {
-                platform::apply_rounded_corners(window_raw_handle_isize(&cmd_window));
+                let cmd_raw = window_raw_handle_isize(&cmd_window);
+                let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
+                let eff_mat = effective_material(&self.settings.theme, &self.settings.window_material);
+                platform::apply_rounded_corners(cmd_raw);
+                let cmd_glass = platform::apply_window_material(cmd_raw, eff_mat, is_dark);
+                let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
+                if !cmd_glass {
+                    platform::set_window_bg_color(cmd_raw, r, g, b);
+                }
+                let chrome_rgba = if cmd_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
                 let proxy_cmd = self.proxy.clone();
                 let mut b = WebViewBuilder::new_with_web_context(&mut self.web_context)
-                    .with_custom_protocol("vela".into(), make_protocol_handler())
+                    .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
+                    .with_background_color(chrome_rgba)
                     .with_url("vela://localhost/commandbar.html")
                     .with_ipc_handler(move |req| {
                         let _ = proxy_cmd.send_event(UserEvent::Ipc {
@@ -1756,10 +1837,11 @@ impl VelaState {
                     });
                 #[cfg(target_os = "windows")]
                 {
-                    use wry::WebViewBuilderExtWindows;
+                    use wry::{Theme, WebViewBuilderExtWindows};
                     b = b
                         .with_additional_browser_args(SHARED_BROWSER_ARGS)
-                        .with_browser_extensions_enabled(true);
+                        .with_browser_extensions_enabled(true)
+                        .with_theme(if is_dark { Theme::Dark } else { Theme::Light });
                 }
                 #[cfg(target_os = "linux")]
                 {
@@ -1808,6 +1890,8 @@ impl VelaState {
                     "engines": engines,
                     "default_engine": active_eng,
                     "theme": self.settings.theme,
+                    "window_material": self.settings.window_material,
+                    "supports_native_glass": platform::supports_native_glass(),
                     "custom_theme": self.active_custom_theme()
                 }),
             );
@@ -1852,12 +1936,22 @@ impl VelaState {
             .with_inner_size(LogicalSize::new(w, h))
             .build(event_loop)
             .map_err(|e| e.to_string())?;
-        platform::apply_rounded_corners(window_raw_handle_isize(&fw));
+        let fw_raw = window_raw_handle_isize(&fw);
+        let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
+        let eff_mat = effective_material(&self.settings.theme, &self.settings.window_material);
+        platform::apply_rounded_corners(fw_raw);
+        let fw_glass = platform::apply_window_material(fw_raw, eff_mat, is_dark);
+        let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
+        if !fw_glass {
+            platform::set_window_bg_color(fw_raw, r, g, b);
+        }
+        let chrome_rgba = if fw_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
 
         let proxy_b = self.proxy.clone();
         let src = if is_peek { "peek" } else { "mini" };
         let bar_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_custom_protocol("vela".into(), make_protocol_handler())
+            .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
+            .with_background_color(chrome_rgba)
             .with_url(bar_url)
             .with_bounds(Rect {
                 position: LogicalPosition::new(0, 0).into(),
@@ -1882,10 +1976,11 @@ impl VelaState {
         };
         #[cfg(target_os = "windows")]
         let bar_wv = {
-            use wry::WebViewBuilderExtWindows;
+            use wry::{Theme, WebViewBuilderExtWindows};
             bar_builder
                 .with_additional_browser_args(SHARED_BROWSER_ARGS)
                 .with_browser_extensions_enabled(true)
+                .with_theme(if is_dark { Theme::Dark } else { Theme::Light })
                 .build_as_child(&fw)
                 .map_err(|e| e.to_string())?
         };

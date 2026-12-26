@@ -2,15 +2,15 @@
   <img src="./assets/vela-icon.svg" alt="Vela Browser icon" width="84" height="84" />
 </p>
 
-<h1 align="center">Vela Browser (<code>v0.2.0</code>)</h1>
+<h1 align="center">Vela Browser (<code>v0.3.0</code>)</h1>
 
 <p align="center">
-  An Arc-style, ultra-low-RAM, cross-platform desktop browser (<strong>Windows 10/11, macOS, Linux</strong>) written in Rust (<code>3.48 MB</code> release binary) with live <strong>Chrome Core / Firefox Core</strong> engine switching, the <strong>Dust Slant</strong> design system, and full old-browser data migration.
+  An Arc-style, ultra-low-RAM, cross-platform desktop browser (<strong>Windows 10/11, macOS, Linux</strong>) written in Rust with live <strong>Chrome Core / Firefox Core</strong> engine switching, the <strong>Sheer Achromatic Glass</strong> design system (with native Windows 11 DWM materials), and full old-browser data migration.
 </p>
 
 <p align="center">
   <a href="https://eugmars825.github.io/vela-browser/">Website</a> &middot;
-  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.2.0</a> &middot;
+  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.0</a> &middot;
   <a href="./SCREENSHOTS.md">Screenshots</a> &middot;
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
@@ -29,7 +29,7 @@
 - **Shareable Zero-Secret Workspace Packs (`.vela-pack`):** Export or import a single Space with folders, tabs (restored at `0 MB` standby), Site Boosts, and optional custom theme. Strictly zero passwords, cookies, or browsing history are included.
 - **Compact Focus Curtain (`Ctrl+Shift+F`):** Hide both sidebar and topbar for distraction-free reading and block configurable distraction domains while Focus Curtain is active. Press `Esc` or `Ctrl+Shift+F` to exit.
 - **Privacy & RAM X-Ray ("Site Receipt"):** Inspect the exact tracker domains blocked on the current host, override the host's RAM policy (`Default`, `Never Sleep`, `Sleep Fast (30s)`), and wipe storage/prefs for that single host with 1-click `Clear Site Data`.
-- **Dust Slant UI & Multi-Theme Studio:** Ships with **Dust Slant** as the default theme alongside **Night Sky**, **Warm Paper**, and a SQLite-backed **Custom Theme Builder** (all tokenized in `crates/vela-app/wwwroot/styles/tokens.css`, unified across all 7 app shells and WCAG AA verified across 3 themes x 13 views).
+- **Sheer Achromatic Glass UI & Native Windows 11 DWM Materials:** Ships with **Sheer Achromatic Glass** (`glass-dark` default, `glass-light` companion) featuring 4 switchable native Windows 11 DWM surface materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**) via `DwmExtendFrameIntoClientArea` and `DWMWA_SYSTEMBACKDROP_TYPE` (with opaque/solid fallback on older Windows, macOS, and Linux), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), and a strict 5-layer blur dose cap. **Dust Slant**, **Night Sky**, **Warm Paper**, and the SQLite-backed **Custom Theme Builder** remain fully switchable.
 - **Site Boost Studio & Controls:** Per-host font overrides (`Default`, `Sans`, `Serif`, `Mono`, `Wide`), page tints (`None`, `Warm`, `Dim`, `Contrast`), custom CSS, Dark Page, persistent Element Zapper, Zoom %, Tracker Shield (EasyList/ABP + `Set` and `XHR` fallback + cookie banner auto-reject), Site Permissions (`camera`, `microphone`, `geolocation`, `notifications`, `clipboard`), and Compatibility Mode.
 - **Native Capture, Encrypted Notes & Distiller:** Capture PNG screenshots (`Ctrl+Shift+S`, WebView2 `CapturePreview` + Firefox BiDi `captureScreenshot`) directly to Downloads or Encrypted Notes (`AES-256-GCM`), clip articles, or run the **Offline / Local Ollama / BYOK Page-to-Note Distiller**.
 - **Privacy, OS Keyring Vault, Updates & Extensions:** Sealed 0-disk Private Space (zero SQLite/WAL traces), Encrypted Password Vault with in-page autofill and opt-in save prompts, OS Keyring vault key protection (**Windows DPAPI**, **macOS Keychain**, **Linux Secret Service**, with backward-compatible `Local 0600 File` fallback), portable **`.vela-vault`** encrypted backups (PBKDF2 + AES-256-GCM, optional Vault inclusion), opt-in GitHub Releases update checker (**Settings** or Command Bar `> updates`, zero background telemetry), fail-closed `.crx`/ZIP extension archive validation, 1-click Chrome Web Store / Firefox AMO installs, unpacked folder / `.xpi` loaders, custom JS/CSS userscripts, and an opt-in loopback-only local **MCP Server** (`127.0.0.1:3847/mcp`, never exposes Vault or Notes).
@@ -43,25 +43,27 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 | Capability | Vela | Arc | Zen | Brave | Cra | SearchBrowser | Zigzag |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Dual-Core Live Switch (Chrome + Firefox) + Auto-Heal** | Yes (0 MB idle FF) | Chromium only | Gecko only | Chromium only | Chromium / single | Chromium / single | Single engine |
-| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`189.7 MB` startup) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
+| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`209.8 MB` startup, `0.0 MB` FF) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
 | **Split Workflows** | Compare Cores + Split Search + Link-to-Right + Sync Scroll + Parity | Basic Split View | Split View | Basic Split View | Minimal | Link-to-right split | Minimal |
 | **Local-First Privacy & Sharing** | 0-disk Private Space, Site Receipt, `.vela-vault`, zero-secret `.vela-pack` | Cloud account required | Standard profiles | Built-in Shields | Lightweight | Search-first | Local-focused |
 | **Focus Curtain + Distraction Blocker** | `Ctrl+Shift+F` + domain blocker | Focus-ish sidebar hide | Compact mode | No built-in blocker | Minimal UI | Search focus | Minimal UI |
 | **Old-Browser Migration + Undo** | 12 browsers + HTML/CSV/cookies + 1-click Undo | Basic import | Firefox import | Chromium import | Basic | Basic | Basic |
-| **Cross-Platform Desktop** | Windows 10/11, macOS, Linux (`3.48 MB` Rust shell) | macOS (Win sunsetting) | Win, macOS, Linux | Win, macOS, Linux | Narrower | Narrower | Narrower |
+| **Cross-Platform Desktop** | Windows 10/11, macOS, Linux (native Rust shell, `3.56 MB` exe) | macOS (Win sunsetting) | Win, macOS, Linux | Win, macOS, Linux | Narrower | Narrower | Narrower |
 
-Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-25`); Vela's RAM and binary figures are directly measured on Windows 11 with the verification commands below.
+Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-26`). Vela metrics reflect fresh `v0.3.0` measurements on Windows 11.
 
-## Measured Performance (`dist/VelaBrowser/vela-browser.exe`, `3.48 MB`)
+## Measured Performance (`v0.3.0`)
+
+Measured on `dist/VelaBrowser/vela-browser.exe` (`3.56 MB`, `3,728,896` bytes, thin LTO, stripped):
 
 | Benchmark | Host | Chrome Core | Firefox Core | Total | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Live E2E Startup (`verify_live_browser.py`) | 6.6 MB | 183.25 MB | 0.0 MB | 189.85 MB | Standby Firefox at 0 MB |
-| RAM Probe Startup (`ram_probe.py`) | 6.6 MB | 183.1 MB | 0.0 MB | 189.7 MB | 0 awake, 5 hibernated |
-| Chrome Core: 5 Tabs Awake | 7.4 MB | 347.6 MB | 0.0 MB | 355.0 MB | Active benchmark load |
-| After Trim (4 Hib + 1 Active) | 7.4 MB | 273.9 MB | 0.0 MB | 281.3 MB | Reclaimed 73.7 MB |
+| Live E2E Startup (`verify_live_browser.py`) | 7.05 MB | 205.12 MB | 0.0 MB | 212.17 MB | Standby Firefox at 0 MB |
+| RAM Probe Startup (`ram_probe.py`) | 6.8 MB | 203.0 MB | 0.0 MB | 209.8 MB | 0 awake, 5 hibernated |
+| Chrome Core: 5 Tabs Awake | 7.2 MB | 380.3 MB | 0.0 MB | 387.4 MB | Active benchmark load |
+| After Trim (4 Hib + 1 Active) | 7.2 MB | 316.5 MB | 0.0 MB | 323.7 MB | Reclaimed 63.7 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=22.82ms`, `max=25.42ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=15.86ms`, `max=22.61ms`.
 
 ## Download Prebuilt Release
 

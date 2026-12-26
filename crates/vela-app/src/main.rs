@@ -10,8 +10,9 @@ mod platform;
 mod state;
 
 use assets::{
-    PRIVATE_SPACE_ID, TOPBAR_H, build_styled_webview, is_safe_zap_selector, make_protocol_handler,
-    window_raw_handle_isize,
+    AppearanceSnapshot, PRIVATE_SPACE_ID, TOPBAR_H, build_styled_webview, effective_material,
+    is_safe_zap_selector, make_protocol_handler, normalize_theme_id, theme_fallback_rgb,
+    theme_is_dark, window_raw_handle_isize,
 };
 use automation::{SharedTelemetry, start_mcp_server};
 use chrono::Utc;
@@ -22,7 +23,7 @@ use distiller_client::run_external_distiller;
 use dpi::{LogicalPosition, LogicalSize};
 use engines::FirefoxCoreHost;
 use serde_json::{Value, json};
-use state::VelaState;
+use state::{VelaState, apply_chrome_webview_appearance};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -76,7 +77,26 @@ fn main() {
     if settings.window_maximized {
         window.set_maximized(true);
     }
-    platform::apply_rounded_corners(window_raw_handle_isize(&window));
+    let custom_themes = db.list_custom_themes().unwrap_or_default();
+    let raw_hwnd = window_raw_handle_isize(&window);
+    platform::apply_rounded_corners(raw_hwnd);
+    let init_dark = theme_is_dark(&settings.theme, &custom_themes);
+    let (init_r, init_g, init_b) = theme_fallback_rgb(&settings.theme, &custom_themes);
+    let init_eff_mat = effective_material(&settings.theme, &settings.window_material);
+    let init_glass_on = platform::apply_window_material(raw_hwnd, init_eff_mat, init_dark);
+    if !init_glass_on {
+        platform::set_window_bg_color(raw_hwnd, init_r, init_g, init_b);
+    }
+    let init_chrome_rgba = if init_glass_on {
+        (0, 0, 0, 0)
+    } else {
+        (init_r, init_g, init_b, 255)
+    };
+    let appearance = Arc::new(Mutex::new(AppearanceSnapshot {
+        theme: normalize_theme_id(&settings.theme).to_string(),
+        material: init_eff_mat.to_string(),
+        native_glass: platform::supports_native_glass(),
+    }));
 
     let fullscreen_flag = Arc::new(AtomicBool::new(false));
     let custom_shortcuts = Arc::new(Mutex::new(settings.shortcuts.clone()));
@@ -106,7 +126,7 @@ fn main() {
     let proxy_sb = proxy.clone();
     let sidebar_wv = build_styled_webview(
         WebViewBuilder::new_with_web_context(&mut web_context)
-            .with_custom_protocol("vela".into(), make_protocol_handler())
+            .with_custom_protocol("vela".into(), make_protocol_handler(appearance.clone()))
             .with_url("vela://localhost/sidebar.html")
             .with_ipc_handler(move |req| {
                 let _ = proxy_sb.send_event(UserEvent::Ipc { source: "sidebar".into(), raw: req.body().clone() });
@@ -115,8 +135,10 @@ fn main() {
         #[cfg(target_os = "linux")]
         &gtk_fixed,
         Rect { position: LogicalPosition::new(0, 0).into(), size: LogicalSize::new(256, 820).into() },
+        Some(init_chrome_rgba),
     )
     .expect("sidebar webview");
+    apply_chrome_webview_appearance(&sidebar_wv, init_chrome_rgba, init_dark);
 
     let p_sb_sc = proxy.clone();
     platform::webview_attach_accelerators(
@@ -131,7 +153,7 @@ fn main() {
     let proxy_tb = proxy.clone();
     let topbar_wv = build_styled_webview(
         WebViewBuilder::new_with_web_context(&mut web_context)
-            .with_custom_protocol("vela".into(), make_protocol_handler())
+            .with_custom_protocol("vela".into(), make_protocol_handler(appearance.clone()))
             .with_url("vela://localhost/topbar.html")
             .with_ipc_handler(move |req| {
                 let _ = proxy_tb.send_event(UserEvent::Ipc { source: "topbar".into(), raw: req.body().clone() });
@@ -140,8 +162,10 @@ fn main() {
         #[cfg(target_os = "linux")]
         &gtk_fixed,
         Rect { position: LogicalPosition::new(256, 0).into(), size: LogicalSize::new(1024, TOPBAR_H).into() },
+        Some(init_chrome_rgba),
     )
     .expect("topbar webview");
+    apply_chrome_webview_appearance(&topbar_wv, init_chrome_rgba, init_dark);
 
     let p_tb_sc = proxy.clone();
     platform::webview_attach_accelerators(
@@ -156,7 +180,6 @@ fn main() {
     let spaces = db.list_spaces().unwrap_or_default();
     let folders = db.list_folders().unwrap_or_default();
     let tabs = db.list_tabs().unwrap_or_default();
-    let custom_themes = db.list_custom_themes().unwrap_or_default();
     let domain_routes = db.list_domain_routes().unwrap_or_default();
     let site_prefs = db.list_site_prefs().unwrap_or_default();
     let onboarding_completed = match db.get_setting_raw("onboarding_completed").ok().flatten().as_deref() {
@@ -293,6 +316,7 @@ fn main() {
         instance_port_file,
         prev_non_private_space_id,
         mcp_handle,
+        appearance,
     };
 
     state.apply_theme_to_window(&window);
@@ -345,6 +369,11 @@ fn main() {
                         state.last_geom_save = std::time::Instant::now();
                         state.persist_window_geometry(&window);
                     }
+                }
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
+                if window_id == window.id() {
+                    state.apply_theme_to_window(&window);
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {

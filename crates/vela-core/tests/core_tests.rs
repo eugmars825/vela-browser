@@ -534,7 +534,8 @@ fn auto_archive_stale_today_tabs_and_restore() {
 fn custom_themes_and_default_dust_slant() {
     let dir = TempDir::new("themes");
     let db = VelaDatabase::open(dir.path()).unwrap();
-    assert_eq!(RamSettings::default().theme, "dust-slant");
+    assert_eq!(RamSettings::default().theme, "glass-dark");
+    assert_eq!(RamSettings::default().window_material, "mica");
     assert_eq!(RamSettings::default().auto_archive_hours, 12);
 
     let ct = CustomTheme {
@@ -1331,4 +1332,16 @@ fn vault_key_legacy_mode600_compat() {
         reopened.reveal_vault_password("login-legacy-1").unwrap().as_deref(),
         Some("legacy_mode600_pw_339")
     );
+}
+
+#[test]
+fn glass_defaults_and_window_material_serde() {
+    let defaults = RamSettings::default();
+    assert_eq!(defaults.theme, "glass-dark");
+    assert_eq!(defaults.window_material, "mica");
+
+    let mut legacy_json = serde_json::to_value(&defaults).unwrap();
+    legacy_json.as_object_mut().unwrap().remove("window_material");
+    let parsed: RamSettings = serde_json::from_value(legacy_json).unwrap();
+    assert_eq!(parsed.window_material, "mica");
 }

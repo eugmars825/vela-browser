@@ -46,7 +46,7 @@ function scheduleSave(note) {
 }
 
 function render() {
-  if (state) applyTheme(state.settings, state.active_custom_theme);
+  if (state) applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
   const note = activeNote();
   const checks = note ? parseChecklist(note.content) : [];
 
@@ -185,7 +185,7 @@ function render() {
   }
 }
 
-on("state", (s) => { state = s; if (s) applyTheme(s.settings, s.active_custom_theme); });
+on("state", (s) => { state = s; if (s) applyTheme(s.settings, s.active_custom_theme, s.supports_native_glass); });
 on("notes_data", (d) => {
   notes = d.items || [];
   if (!activeId || !notes.some((n) => n.id === activeId)) activeId = notes[0]?.id || null;

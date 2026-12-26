@@ -1,3 +1,4 @@
+import { glassSelectHtml, wireGlassSelects } from "./glass-select.js";
 import { faviconHtml, icon, runnerSilhouettesSvg } from "./icons.js";
 import { applyTheme, on, post } from "./ipc.js";
 
@@ -350,11 +351,17 @@ function renderSiteControls() {
           return `
             <div class="data-row">
               <strong>${plabel}</strong>
-              <select class="field-input field-w-sm" data-perm-kind="${pk}" aria-label="${plabel} permission for ${esc(host)}">
-                <option value="ask" ${cur === "ask" ? "selected" : ""}>Ask</option>
-                <option value="allow" ${cur === "allow" ? "selected" : ""}>Allow</option>
-                <option value="deny" ${cur === "deny" ? "selected" : ""}>Block</option>
-              </select>
+              ${glassSelectHtml({
+                attrs: `data-perm-kind="${pk}"`,
+                value: cur,
+                options: [
+                  { value: "ask", label: "Ask" },
+                  { value: "allow", label: "Allow" },
+                  { value: "deny", label: "Block" },
+                ],
+                ariaLabel: `${plabel} permission for ${host}`,
+                className: "field-w-sm",
+              })}
             </div>`;
         }).join("")}
       </div>
@@ -551,24 +558,58 @@ function renderWelcome() {
 }
 
 function renderThemes() {
-  const cur = state?.settings?.theme || "dust-slant";
+  const rawCur = state?.settings?.theme || "glass-dark";
+  const cur = rawCur === "dark" ? "glass-dark" : rawCur === "light" ? "glass-light" : rawCur;
+  const curMat = state?.settings?.window_material || "mica";
+  const nativeGlass = Boolean(state?.supports_native_glass);
   const customs = state?.custom_themes || [];
+  const materials = [
+    { id: "mica", name: "Mica", desc: "Wallpaper-tinted translucency (default)." },
+    { id: "mica-alt", name: "Mica Alt", desc: "Deeper tint with stronger chrome contrast." },
+    { id: "acrylic", name: "Acrylic", desc: "Live frosted blur with subtle film grain." },
+    { id: "solid", name: "Solid", desc: "Opaque matte palette with zero blur." },
+  ];
   const builtins = [
+    { id: "glass-dark", name: "Sheer Glass Dark", desc: "Default achromatic dark glass with sheer blue actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
+    { id: "glass-light", name: "Sheer Glass Light", desc: "Airy daylight frosted glass with crystal blue actions.", sw: ["sw-gl-canvas", "sw-gl-panel", "sw-gl-primary", "sw-gl-accent"] },
     { id: "dust-slant", name: "Dust Slant", desc: "Blazing orange poster, magenta peaks, bone on ink.", sw: ["sw-ds-canvas", "sw-ds-panel", "sw-ds-poster", "sw-ds-accent"] },
     { id: "night-sky", name: "Night Sky", desc: "Deep charcoal navy cardstock with soft indigo accent.", sw: ["sw-ns-canvas", "sw-ns-panel", "sw-ns-primary", "sw-ns-accent"] },
     { id: "warm-paper", name: "Warm Paper", desc: "Off-white daylight paper with slate sidebar.", sw: ["sw-wp-canvas", "sw-wp-panel", "sw-wp-primary", "sw-wp-accent"] },
   ];
+  const statusActive = nativeGlass && curMat !== "solid" && cur.startsWith("glass-");
   const tok = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const defCanvas = tok("--surface-base");
-  const defPanel = tok("--surface-card");
+  const defCanvas = tok("--swatch-gd-canvas") || tok("--surface-base");
+  const defPanel = tok("--swatch-gd-panel") || tok("--surface-card");
   const defPrimary = tok("--action-primary");
   const defAccent = tok("--accent-peak");
   const defText = tok("--text-primary");
   return `
     <div class="animate-in">
       <h1 class="ov-title">Themes</h1>
-      <div class="ov-sub">Dust Slant is the main theme. Switch anytime or build your own palette below.</div>
-      <div class="grid-3">
+      <div class="ov-sub">Sheer Achromatic Glass Dark is the default theme. Choose a surface material or switch between all 5 built-in themes below.</div>
+
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <strong>Window Material</strong>
+            <div class="muted-copy">Controls native Windows 11 DWM backdrop translucency for Sheer Glass themes.</div>
+          </div>
+          <span class="material-status-pill ${statusActive ? "is-native" : ""}" id="material-status-pill">${statusActive ? "Win11 DWM Active" : "Solid / Fallback"}</span>
+        </div>
+        <div class="material-grid" role="group" aria-label="Window surface material">
+          ${materials.map((m) => `
+            <button class="material-card ${curMat === m.id ? "active" : ""}" type="button" data-pick-material="${m.id}" aria-pressed="${curMat === m.id}">
+              <span class="material-swatch mat-${m.id}" aria-hidden="true"></span>
+              <div class="row-between w-full">
+                <strong>${m.name}</strong>
+                ${curMat === m.id ? `<span class="pill-tag">Active</span>` : ""}
+              </div>
+              <span class="text-sub-sm">${m.desc}</span>
+            </button>`).join("")}
+        </div>
+      </div>
+
+      <div class="theme-grid">
         ${builtins.map((t) => `
           <button class="theme-preview-card text-left ${cur === t.id ? "active" : ""}" type="button" data-pick-theme="${t.id}">
             <div class="theme-swatch-bar">${t.sw.map((c) => `<span class="${c}"></span>`).join("")}</div>
@@ -772,11 +813,17 @@ function renderMigrate() {
         <div class="text-bold mb-8">Universal File Import</div>
         <div class="row-gap-8">
           <input class="field-input flex-field-wide" id="mig-file-path" type="text" placeholder="Path to bookmarks.html, passwords.csv, or cookies.txt" aria-label="Universal import file path" />
-          <select id="mig-file-kind" class="field-input field-w-md" aria-label="Import file format">
-            <option value="bookmarks_html">bookmarks.html</option>
-            <option value="passwords_csv">passwords.csv</option>
-            <option value="cookies_txt">cookies.txt</option>
-          </select>
+          ${glassSelectHtml({
+            id: "mig-file-kind",
+            value: "bookmarks_html",
+            options: [
+              { value: "bookmarks_html", label: "bookmarks.html" },
+              { value: "passwords_csv", label: "passwords.csv" },
+              { value: "cookies_txt", label: "cookies.txt" },
+            ],
+            ariaLabel: "Import file format",
+            className: "field-w-md",
+          })}
           <button class="btn-secondary" id="mig-file-btn" type="button">Import File</button>
         </div>
       </div>
@@ -963,11 +1010,32 @@ function renderSettings() {
           </div>
         </div>
         <div class="data-row">
+          <div><strong>Window Material</strong><div class="muted-copy">Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes.</div></div>
+          ${glassSelectHtml({
+            id: "set-window-material",
+            value: s.window_material || "mica",
+            options: [
+              { value: "mica", label: "Mica" },
+              { value: "mica-alt", label: "Mica Alt" },
+              { value: "acrylic", label: "Acrylic" },
+              { value: "solid", label: "Solid" },
+            ],
+            ariaLabel: "Window surface material",
+            className: "field-w-md",
+          })}
+        </div>
+        <div class="data-row">
           <div><strong>Address Bar Placement</strong><div class="muted-copy">Single clean address surface with zero duplication.</div></div>
-          <select id="set-url-loc" class="field-input field-w-md" aria-label="Address bar placement">
-            <option value="topbar" ${(s.url_bar_location || "topbar") !== "sidebar" ? "selected" : ""}>Top Bar</option>
-            <option value="sidebar" ${s.url_bar_location === "sidebar" ? "selected" : ""}>Sidebar</option>
-          </select>
+          ${glassSelectHtml({
+            id: "set-url-loc",
+            value: s.url_bar_location === "sidebar" ? "sidebar" : "topbar",
+            options: [
+              { value: "topbar", label: "Top Bar" },
+              { value: "sidebar", label: "Sidebar" },
+            ],
+            ariaLabel: "Address bar placement",
+            className: "field-w-md",
+          })}
         </div>
         <div class="data-row">
           <div><strong>Switch Active Tab Core</strong><div class="text-sub-sm">Moves the currently open tab between Chrome Core and Firefox Core with cookies carried over.</div></div>
@@ -975,19 +1043,31 @@ function renderSettings() {
         </div>
         <div class="data-row">
           <div><strong>Auto-Archive Today Tabs</strong><div class="text-sub-sm">Moves stale unpinned tabs into History Pocket. Pinned tabs stay intact.</div></div>
-          <select id="set-archive" class="field-input field-w-md" aria-label="Auto-archive Today tabs delay">
-            <option value="0" ${s.auto_archive_hours === 0 ? "selected" : ""}>Off</option>
-            <option value="12" ${(s.auto_archive_hours ?? 12) === 12 ? "selected" : ""}>After 12h</option>
-            <option value="24" ${s.auto_archive_hours === 24 ? "selected" : ""}>After 24h</option>
-            <option value="168" ${s.auto_archive_hours === 168 ? "selected" : ""}>After 7 days</option>
-          </select>
+          ${glassSelectHtml({
+            id: "set-archive",
+            value: String(s.auto_archive_hours ?? 12),
+            options: [
+              { value: "0", label: "Off" },
+              { value: "12", label: "After 12h" },
+              { value: "24", label: "After 24h" },
+              { value: "168", label: "After 7 days" },
+            ],
+            ariaLabel: "Auto-archive Today tabs delay",
+            className: "field-w-md",
+          })}
         </div>
         <div class="data-row">
           <div><strong>Firefox Docking Mode</strong><div class="text-sub-sm">Embed inside window or Synced Overlay fallback.</div></div>
-          <select id="set-dock-mode" class="field-input field-w-md" aria-label="Firefox docking mode">
-            <option value="embed" ${s.dock_mode !== "overlay" ? "selected" : ""}>Embed</option>
-            <option value="overlay" ${s.dock_mode === "overlay" ? "selected" : ""}>Synced Overlay</option>
-          </select>
+          ${glassSelectHtml({
+            id: "set-dock-mode",
+            value: s.dock_mode === "overlay" ? "overlay" : "embed",
+            options: [
+              { value: "embed", label: "Embed" },
+              { value: "overlay", label: "Synced Overlay" },
+            ],
+            ariaLabel: "Firefox docking mode",
+            className: "field-w-md",
+          })}
         </div>
         <div class="data-row">
           <div><strong>Default Browser &amp; External Links</strong><div class="muted-copy">Register Vela so links clicked in Slack, Discord, VS Code, or email open inside your existing window.</div></div>
@@ -1038,7 +1118,7 @@ function renderSettings() {
           </div>
         </div>
         <div class="data-row">
-          <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.1.0")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
+          <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.0")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
           <div class="row-gap">
             ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
             <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
@@ -1051,14 +1131,26 @@ function renderSettings() {
         <p class="muted-copy mb-10">Automatically open matching domains in Chrome Core or Firefox Core and optionally route them into a Space.</p>
         <div class="row-gap mb-10">
           <input id="tc-pattern" class="field-input flex-field" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
-          <select id="tc-engine" class="field-input field-w-sm" aria-label="Target browser core">
-            <option value="firefox">Firefox Core</option>
-            <option value="chrome">Chrome Core</option>
-          </select>
-          <select id="tc-space" class="field-input field-w-sm" aria-label="Target Space">
-            <option value="">Current Space</option>
-            ${spaces.map((sp) => `<option value="${esc(sp.id)}">${esc(sp.name)}</option>`).join("")}
-          </select>
+          ${glassSelectHtml({
+            id: "tc-engine",
+            value: "firefox",
+            options: [
+              { value: "firefox", label: "Firefox Core" },
+              { value: "chrome", label: "Chrome Core" },
+            ],
+            ariaLabel: "Target browser core",
+            className: "field-w-sm",
+          })}
+          ${glassSelectHtml({
+            id: "tc-space",
+            value: "",
+            options: [
+              { value: "", label: "Current Space" },
+              ...spaces.map((sp) => ({ value: sp.id, label: sp.name })),
+            ],
+            ariaLabel: "Target Space",
+            className: "field-w-sm",
+          })}
           <button class="btn-primary" id="tc-add" type="button">Add Rule</button>
         </div>
         ${routes.length === 0
@@ -1133,11 +1225,17 @@ function renderSettings() {
         <div class="grid-3">
           <div>
             <label class="field-label" for="set-distiller-provider">Provider</label>
-            <select id="set-distiller-provider" class="field-input">
-              <option value="offline" ${(s.distiller_provider || "offline") === "offline" ? "selected" : ""}>Offline (Zero Network)</option>
-              <option value="ollama" ${s.distiller_provider === "ollama" ? "selected" : ""}>Local Ollama</option>
-              <option value="openai_compat" ${s.distiller_provider === "openai_compat" ? "selected" : ""}>OpenAI-Compatible BYOK</option>
-            </select>
+            ${glassSelectHtml({
+              id: "set-distiller-provider",
+              value: s.distiller_provider || "offline",
+              options: [
+                { value: "offline", label: "Offline (Zero Network)" },
+                { value: "ollama", label: "Local Ollama" },
+                { value: "openai_compat", label: "OpenAI-Compatible BYOK" },
+              ],
+              ariaLabel: "Distiller provider",
+              className: "w-full",
+            })}
           </div>
           <div><label class="field-label" for="set-distiller-endpoint">Endpoint URL</label><input id="set-distiller-endpoint" class="field-input" type="text" value="${esc(s.distiller_endpoint || "http://127.0.0.1:11434/api/chat")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
           <div><label class="field-label" for="set-distiller-model">Model</label><input id="set-distiller-model" class="field-input" type="text" value="${esc(s.distiller_model || "llama3.2")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
@@ -1225,7 +1323,7 @@ function renderParity() {
 }
 
 function render() {
-  if (state) applyTheme(state.settings, state.active_custom_theme);
+  if (state) applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
   const prevScroll = ov.querySelector(".ov-body")?.scrollTop || 0;
   let body = "";
   let fullBleed = false;
@@ -1244,6 +1342,7 @@ function render() {
   else { body = renderWelcome(); fullBleed = true; }
 
   ov.innerHTML = `${currentView === "welcome" ? "" : renderNav()}<main class="ov-body ${fullBleed ? "full-bleed" : ""}">${body}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
+  wireGlassSelects(ov);
 
   document.getElementById("ov-close").onclick = () => post("close_overlay");
   ov.querySelectorAll("[data-ov-tab]").forEach((b) => {
@@ -1440,7 +1539,10 @@ function render() {
       const clrSite = document.getElementById("site-clear-data");
       if (clrSite) clrSite.onclick = () => post("clear_site_data", { host });
       ov.querySelectorAll("[data-perm-kind]").forEach((sel) => {
-        sel.onchange = () => post("set_site_permission", { host, permission: sel.dataset.permKind, setting: sel.value });
+        sel.addEventListener("change", (e) => {
+          const val = e.detail?.value ?? sel.value;
+          post("set_site_permission", { host, permission: sel.dataset.permKind, setting: val });
+        });
       });
     }
   } else if (currentView === "welcome") {
@@ -1454,6 +1556,9 @@ function render() {
     document.getElementById("w-themes-well").onclick = () => switchView("themes");
     document.getElementById("w-ext-well").onclick = () => switchView("extensions");
   } else if (currentView === "themes") {
+    ov.querySelectorAll("[data-pick-material]").forEach((b) => {
+      b.onclick = () => post("set_window_material", { material: b.dataset.pickMaterial });
+    });
     ov.querySelectorAll("[data-pick-theme]").forEach((b) => {
       b.onclick = () => post("set_theme", { theme: b.dataset.pickTheme });
     });
@@ -1612,13 +1717,15 @@ function render() {
     document.getElementById("set-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
     document.getElementById("set-core-firefox").onclick = () => post("update_settings", { default_engine: "firefox" });
     document.getElementById("set-switch-active-core").onclick = () => post("switch_engine", { carry_cookies: true });
-    document.getElementById("set-url-loc").onchange = (e) => post("update_settings", { url_bar_location: e.target.value });
+    const matSel = document.getElementById("set-window-material");
+    if (matSel) matSel.addEventListener("change", (e) => post("set_window_material", { material: e.detail?.value ?? matSel.value }));
+    document.getElementById("set-url-loc").addEventListener("change", (e) => post("update_settings", { url_bar_location: e.detail?.value ?? e.target.value }));
     const openVault = document.getElementById("set-open-vault");
     if (openVault) openVault.onclick = () => switchView("vault");
     const openImp = document.getElementById("set-open-import");
     if (openImp) openImp.onclick = () => switchView("migrate");
-    document.getElementById("set-archive").onchange = (e) => post("update_settings", { auto_archive_hours: Number(e.target.value) });
-    document.getElementById("set-dock-mode").onchange = (e) => post("update_settings", { dock_mode: e.target.value });
+    document.getElementById("set-archive").addEventListener("change", (e) => post("update_settings", { auto_archive_hours: Number(e.detail?.value ?? e.target.value) }));
+    document.getElementById("set-dock-mode").addEventListener("change", (e) => post("update_settings", { dock_mode: e.detail?.value ?? e.target.value }));
     document.getElementById("set-adblock").onclick = () => post("toggle_adblock");
     document.getElementById("set-update-filters").onclick = () => post("update_filter_lists");
     document.getElementById("set-cookie-reject").onclick = () => post("update_settings", { cookie_reject_enabled: state?.settings?.cookie_reject_enabled === false });
@@ -1771,8 +1878,9 @@ on("state", (snap) => {
     }
   }
   const active = document.activeElement;
-  if (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
-    applyTheme(state.settings, state.active_custom_theme);
+  const selectOpen = Boolean(ov.querySelector('[data-glass-select][aria-expanded="true"]'));
+  if (selectOpen || (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))) {
+    applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
     return;
   }
   render();
@@ -1857,7 +1965,8 @@ on("omnibox_results", (d) => {
 on("toast", (d) => {
   feedbackMsg = d?.message || "";
   const active = document.activeElement;
-  if (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
+  const selectOpen = Boolean(ov.querySelector('[data-glass-select][aria-expanded="true"]'));
+  if (selectOpen || (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))) {
     return;
   }
   render();

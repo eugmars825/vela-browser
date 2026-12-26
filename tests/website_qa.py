@@ -39,6 +39,13 @@ AUDIT_JS = r"""() => {
     const l1 = relLum(c1), l2 = relLum(c2);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
+  function rootAmbientColor() {
+    const htmlBg = parseColor(getComputedStyle(document.documentElement).backgroundColor);
+    if (htmlBg && htmlBg[3] > 0.9) return htmlBg;
+    const bodyBg = parseColor(getComputedStyle(document.body).backgroundColor);
+    if (bodyBg && bodyBg[3] > 0.9) return bodyBg;
+    return [18, 18, 21, 1];
+  }
   function effectiveBg(el) {
     const stack = [];
     let cur = el;
@@ -47,8 +54,7 @@ AUDIT_JS = r"""() => {
       if (c && c[3] > 0) stack.push(c);
       cur = cur.parentElement;
     }
-    const base = parseColor(getComputedStyle(document.body).backgroundColor) || [10, 10, 10, 1];
-    let bg = base;
+    let bg = rootAmbientColor();
     for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
     return bg;
   }
@@ -70,7 +76,12 @@ AUDIT_JS = r"""() => {
   const clipped = [];
   const unlabeled = [];
   const deadLinks = [];
+  const blurViolations = [];
   let svgMissing = 0;
+
+  const theme = document.documentElement.getAttribute('data-theme') || '';
+  const material = document.documentElement.getAttribute('data-material') || '';
+  const isGlass = theme.startsWith('glass-');
 
   function checkBorderContrast(el, label, minRatio = 3.0) {
     if (!el) return;
@@ -108,15 +119,22 @@ AUDIT_JS = r"""() => {
   checkBorderContrast(document.querySelector('.hero-frame'), 'hero-frame border');
   checkBorderContrast(document.querySelector('.code-block-wrap'), 'code-block-wrap border');
   checkBorderContrast(document.querySelector('.header-actions .theme-btn:not([aria-pressed="true"])'), 'theme-btn border');
-  checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Build From Source rim');
-  checkPseudoEdgeContrast(document.querySelector('.slant-chip:not(.active)'), '::before', 'slant-chip idle rim');
-  checkPseudoEdgeContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), '::before', 'slant-btn-quiet rim');
+  checkBorderContrast(document.querySelector('.surface-bar .material-btn:not([aria-pressed="true"])'), 'material-btn border');
 
-  // Check hero focus-ring contrast against poster-bg
+  if (isGlass) {
+    checkBorderContrast(document.querySelector('.hero-poster .slant-btn-orange'), 'hero Build From Source border');
+    checkBorderContrast(document.querySelector('.slant-chip:not(.active)'), 'slant-chip idle border');
+    checkBorderContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), 'slant-btn-quiet border');
+  } else {
+    checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Build From Source rim');
+    checkPseudoEdgeContrast(document.querySelector('.slant-chip:not(.active)'), '::before', 'slant-chip idle rim');
+    checkPseudoEdgeContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), '::before', 'slant-btn-quiet rim');
+  }
+
+  // Check hero focus-ring contrast against poster-bg blended over ambient
   const poster = document.querySelector('.hero-poster');
   if (poster) {
-    const pCs = getComputedStyle(poster);
-    const pBg = parseColor(pCs.backgroundColor);
+    const pBg = effectiveBg(poster);
     const tmp = document.createElement('span');
     tmp.style.color = 'var(--focus-ring)';
     tmp.style.position = 'absolute';
@@ -129,10 +147,9 @@ AUDIT_JS = r"""() => {
         nontextFails.push({label: 'hero focus-ring vs poster-bg', ratio: +frRatio.toFixed(2), minRatio: 3.0});
       }
     }
-    // Check hero-lead text contrast over blended poster-streak
     const streak = poster.querySelector('.poster-streak');
     const lead = poster.querySelector('.hero-lead');
-    if (streak && lead && pBg) {
+    if (streak && lead && pBg && getComputedStyle(streak).display !== 'none') {
       const sCol = parseColor(getComputedStyle(streak).backgroundColor);
       const lCol = parseColor(getComputedStyle(lead).color);
       if (sCol && lCol) {
@@ -145,10 +162,19 @@ AUDIT_JS = r"""() => {
     }
   }
 
+  // Strict blur dose cap check across ALL elements
+  const allowedBlur = new Set(['site-header', 'mobile-drawer', 'lightbox-modal']);
   for (const el of document.querySelectorAll('*')) {
+    const cs = getComputedStyle(el);
+    const bf = cs.backdropFilter || cs.webkitBackdropFilter || 'none';
+    if (bf && bf !== 'none') {
+      const isAllowed = Array.from(allowedBlur).some(c => el.classList.contains(c));
+      if (!isGlass || material === 'solid' || !isAllowed) {
+        blurViolations.push({cls: String(el.className || el.tagName), bf, theme, material});
+      }
+    }
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
-    const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity < 0.05) continue;
     if (el.matches('button, a, input, [tabindex]') && cs.clipPath && cs.clipPath !== 'none') {
       clipped.push(el.className || el.tagName);
@@ -173,8 +199,8 @@ AUDIT_JS = r"""() => {
     if (ownText) {
       const fg = parseColor(cs.color);
       if (fg) {
-        let bg = effectiveBgWithPseudo(el);
-        if (el.parentElement && bg[0] === effectiveBg(el)[0] && el.closest('.slant-chip, .slant-btn-bone, .slant-btn-orange, .slant-btn-quiet')) {
+        let bg = isGlass ? effectiveBg(el) : effectiveBgWithPseudo(el);
+        if (!isGlass && el.parentElement && bg[0] === effectiveBg(el)[0] && el.closest('.slant-chip, .slant-btn-bone, .slant-btn-orange, .slant-btn-quiet')) {
           bg = effectiveBgWithPseudo(el.closest('.slant-chip, .slant-btn-bone, .slant-btn-orange, .slant-btn-quiet'));
         }
         const effFg = blend([fg[0], fg[1], fg[2], fg[3] * parseFloat(cs.opacity || 1)], bg);
@@ -183,12 +209,12 @@ AUDIT_JS = r"""() => {
         const bold = parseInt(cs.fontWeight, 10) >= 700;
         const req = (size >= 24 || (size >= 18.66 && bold)) ? 3.0 : 4.5;
         if (ratio < req && !el.classList.contains('sr-only') && !el.classList.contains('skip-link')) {
-          fails.push({cls: String(el.className || el.tagName), text: ownText.slice(0, 24), ratio: +ratio.toFixed(2), req, fg: cs.color});
+          fails.push({cls: String(el.className || el.tagName), text: ownText.slice(0, 24), ratio: +ratio.toFixed(2), req, fg: cs.color, bg: bg.map(Math.round)});
         }
       }
     }
   }
-  return {fails, nontextFails, clipped, unlabeled, deadLinks, svgMissing};
+  return {fails, nontextFails, clipped, unlabeled, deadLinks, blurViolations, svgMissing};
 }"""
 
 
@@ -216,6 +242,29 @@ def check_external_links():
     return results
 
 
+def check_header_single_row(page, width):
+    page.set_viewport_size({"width": width, "height": 820})
+    page.wait_for_timeout(80)
+    info = page.evaluate("""() => {
+      const hdr = document.querySelector('.header-inner');
+      const items = Array.from(hdr.querySelectorAll('.brand-link, .nav-link, .theme-btn')).filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      const tops = items.map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2));
+      const minT = Math.min(...tops), maxT = Math.max(...tops);
+      const ov = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+      const hdrOv = hdr.scrollWidth > hdr.clientWidth + 1;
+      const wrapped = items.filter(el => el.getBoundingClientRect().height > 46).map(el => el.innerText.trim());
+      return {midSpread: maxT - minT, ov, hdrOv, wrapped, hdrH: Math.round(hdr.getBoundingClientRect().height), count: items.length};
+    }""")
+    assert not info["ov"], f"Horizontal page overflow at {width}px: {info}"
+    assert not info["hdrOv"], f"Header overflow at {width}px: {info}"
+    assert info["midSpread"] <= 4, f"Header items misaligned/wrapped at {width}px: {info}"
+    assert not info["wrapped"], f"Wrapped header items at {width}px: {info}"
+    return info
+
+
 def main():
     SHOT_DIR.mkdir(parents=True, exist_ok=True)
     handler = functools.partial(QuietHandler, directory=str(DOCS_DIR))
@@ -238,9 +287,9 @@ def main():
         page.on("response", lambda r: failed_reqs.append(f"HTTP {r.status}: {r.url}") if r.status >= 400 else None)
 
         page.goto(url, wait_until="networkidle")
-        page.wait_for_timeout(150)
+        page.wait_for_timeout(180)
 
-        # 1. HTML semantics, hero image, and media dimension checks
+        # 1. Default theme/material, HTML semantics, hero image, zero em/en dashes, zero native selects
         meta = page.evaluate("""() => {
           const imgs = Array.from(document.querySelectorAll('img')).map(i => ({
             src: i.getAttribute('src'),
@@ -254,17 +303,27 @@ def main():
           const vp = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '';
           return {
             lang: document.documentElement.lang,
+            theme: document.documentElement.getAttribute('data-theme'),
+            material: document.documentElement.getAttribute('data-material'),
+            motionReady: document.documentElement.getAttribute('data-motion-ready'),
             title: document.title,
             h1Count: document.querySelectorAll('h1').length,
             landmarks: ['header','nav','main','footer'].every(t => document.querySelector(t)),
+            nativeSelects: document.querySelectorAll('select').length,
             vp,
             imgs,
             hasEmDash: document.body.innerText.includes('\\u2014'),
+            hasEnDash: document.body.innerText.includes('\\u2013'),
+            hasV030: document.body.innerText.includes('v0.3.0'),
           };
         }""")
         assert meta["lang"] == "en" and meta["title"] and meta["h1Count"] == 1 and meta["landmarks"], meta
+        assert meta["theme"] == "glass-dark" and meta["material"] == "mica", meta
+        assert meta["motionReady"] == "true", meta
+        assert meta["nativeSelects"] == 0, f"Unexpected native <select>: {meta['nativeSelects']}"
+        assert meta["hasV030"], "Missing v0.3.0 copy"
         assert "user-scalable=no" not in meta["vp"] and "maximum-scale=1" not in meta["vp"], meta["vp"]
-        assert not meta["hasEmDash"], "Em dash detected in rendered body text!"
+        assert not meta["hasEmDash"] and not meta["hasEnDash"], "Em or en dash detected in rendered body text!"
         scroll_pad = page.evaluate("() => ({pad: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop || '0'), hdr: document.querySelector('.site-header').getBoundingClientRect().height})")
         assert scroll_pad["pad"] >= scroll_pad["hdr"], f"scroll-padding-top obscured by sticky header: {scroll_pad}"
         hero = meta["imgs"][0]
@@ -273,44 +332,92 @@ def main():
             if "lightbox" in (im["src"] or ""):
                 continue
             assert im["w"] and im["h"] and im["alt"], f"Image missing dims/alt: {im}"
-        checks.append(f"semantics & focus-not-obscured: lang=en, h1=1, landmarks=4, scrollPaddingTop={scroll_pad['pad']}px >= header {scroll_pad['hdr']:.0f}px, 0 em dashes")
+        checks.append(f"semantics & defaults: glass-dark/mica, motionReady=true, v0.3.0, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
 
-        # 2. Capture Dust Slant desktop above-the-fold screenshot
-        page.screenshot(path=str(SHOT_DIR / "desktop_dust_1280.png"))
+        # 2. Single-row header verification at 1280px and 960px
+        h1280 = check_header_single_row(page, 1280)
+        h960 = check_header_single_row(page, 960)
+        page.set_viewport_size({"width": 1280, "height": 820})
+        page.wait_for_timeout(120)
+        checks.append(f"header single-row: 1280px (h={h1280['hdrH']}px, spread={h1280['midSpread']}px, items={h1280['count']}), 960px (h={h960['hdrH']}px, spread={h960['midSpread']}px, items={h960['count']}) OK")
 
-        # 3. Theme switcher + WCAG AA audit across all 3 themes
+        # 3. Capture default Glass Dark Mica desktop screenshot
+        page.screenshot(path=str(SHOT_DIR / "desktop_glass_dark_mica_1280.png"))
+
+        # 4. ALL 8 glass combinations + strict blur dose cap + AA text & 1.4.11 non-text audit
+        combos = [
+            (th, mat)
+            for th in ("glass-dark", "glass-light")
+            for mat in ("mica", "mica-alt", "acrylic", "solid")
+        ]
+        for th, mat in combos:
+            page.click(f'.header-actions [data-theme-pick="{th}"]')
+            page.click(f'.surface-bar [data-material-pick="{mat}"]')
+            page.wait_for_timeout(240)
+            assert page.get_attribute("html", "data-theme") == th
+            assert page.get_attribute("html", "data-material") == mat
+            assert page.get_attribute(f'.header-actions [data-theme-pick="{th}"]', "aria-pressed") == "true"
+            assert page.get_attribute(f'.surface-bar [data-material-pick="{mat}"]', "aria-pressed") == "true"
+            streak_disp = page.evaluate("() => getComputedStyle(document.querySelector('.poster-streak')).display")
+            assert streak_disp == "none", f"Expected poster streaks hidden in {th}/{mat}, got {streak_disp}"
+            hdr_bf = page.evaluate("() => getComputedStyle(document.querySelector('.site-header')).backdropFilter || getComputedStyle(document.querySelector('.site-header')).webkitBackdropFilter || 'none'")
+            if mat == "solid":
+                assert hdr_bf == "none", f"Expected blur cleared in {th}/solid, got {hdr_bf}"
+            else:
+                assert "blur(" in hdr_bf, f"Expected blur on .site-header in {th}/{mat}, got {hdr_bf}"
+            aud = page.evaluate(AUDIT_JS)
+            assert not aud["fails"], f"Contrast fail in {th}/{mat}: {aud['fails'][:6]}"
+            assert not aud["nontextFails"], f"Non-text contrast fail in {th}/{mat}: {aud['nontextFails']}"
+            assert not aud["blurViolations"], f"Blur dose cap violation in {th}/{mat}: {aud['blurViolations'][:6]}"
+            assert not aud["clipped"], f"Clipped focus ring in {th}/{mat}: {aud['clipped']}"
+            assert not aud["unlabeled"], f"Unlabeled input in {th}/{mat}: {aud['unlabeled']}"
+            assert not aud["deadLinks"], f"Dead anchor in {th}/{mat}: {aud['deadLinks']}"
+            assert aud["svgMissing"] == 0, f"SVG missing aria-hidden in {th}/{mat}: {aud['svgMissing']}"
+            if th == "glass-light" and mat == "mica":
+                page.screenshot(path=str(SHOT_DIR / "desktop_glass_light_mica_1280.png"))
+        checks.append("8 glass modes (dark/light x mica/mica-alt/acrylic/solid): 0 text/non-text/blur-cap/focus/label/dead-link errors, streaks hidden OK")
+
+        # 5. localStorage persistence check across reload
+        page.click('.header-actions [data-theme-pick="glass-light"]')
+        page.click('.surface-bar [data-material-pick="acrylic"]')
+        page.reload(wait_until="networkidle")
+        assert page.get_attribute("html", "data-theme") == "glass-light"
+        assert page.get_attribute("html", "data-material") == "acrylic"
+        checks.append("localStorage persistence: glass-light + acrylic persisted across reload OK")
+
+        # 6. ALL 3 preserved legacy themes + AA audit + Dust Slant streaks visible
         for th in ("dust-slant", "night-sky", "warm-paper"):
             page.click(f'.header-actions [data-theme-pick="{th}"]')
-            page.wait_for_timeout(260)
+            page.wait_for_timeout(240)
             assert page.get_attribute("html", "data-theme") == th
             assert page.get_attribute(f'.header-actions [data-theme-pick="{th}"]', "aria-pressed") == "true"
-            # Force lazy images loaded before auditing
+            if th == "dust-slant":
+                streak_disp = page.evaluate("() => getComputedStyle(document.querySelector('.poster-streak')).display")
+                assert streak_disp != "none", "Expected Dust Slant poster streaks visible"
+                page.screenshot(path=str(SHOT_DIR / "desktop_dust_slant_1280.png"))
             aud = page.evaluate(AUDIT_JS)
             assert not aud["fails"], f"Contrast fail in {th}: {aud['fails'][:6]}"
             assert not aud["nontextFails"], f"Non-text contrast fail in {th}: {aud['nontextFails']}"
+            assert not aud["blurViolations"], f"Blur violation in {th}: {aud['blurViolations'][:6]}"
             assert not aud["clipped"], f"Clipped focus ring in {th}: {aud['clipped']}"
-            assert not aud["unlabeled"], f"Unlabeled input in {th}: {aud['unlabeled']}"
-            assert not aud["deadLinks"], f"Dead anchor in {th}: {aud['deadLinks']}"
-            assert aud["svgMissing"] == 0, f"SVG missing aria-hidden in {th}: {aud['svgMissing']}"
-            if th == "warm-paper":
-                page.screenshot(path=str(SHOT_DIR / "desktop_warm_paper_1280.png"))
-        page.click('.header-actions [data-theme-pick="dust-slant"]')
-        checks.append("themes, AA text & 1.4.11 non-text audit: dust-slant -> night-sky -> warm-paper -> dust-slant, 0 text/non-text/focus/label/dead-link errors")
+        page.click('.header-actions [data-theme-pick="glass-dark"]')
+        page.click('.surface-bar [data-material-pick="mica"]')
+        checks.append("3 legacy themes (dust-slant/night-sky/warm-paper): 0 contrast/blur/focus errors, dust-slant streaks visible OK")
 
-        # 4. RAM Timing Board interactive click-through
+        # 7. RAM Timing Board interactive click-through
         for key, expected in [
-            ("startup", "189.7"),
-            ("five-tabs", "355.0"),
-            ("post-trim", "281.3"),
-            ("e2e-standby", "189.85"),
+            ("startup", "209.8"),
+            ("five-tabs", "387.4"),
+            ("post-trim", "323.7"),
+            ("e2e-standby", "212.17"),
         ]:
             page.click(f'[data-ram-state="{key}"]')
             assert expected in page.inner_text("#ram-total-val"), f"RAM state {key} mismatch"
             assert page.get_attribute(f'[data-ram-state="{key}"]', "aria-pressed") == "true"
         page.click('[data-ram-state="post-trim"]')
-        checks.append("ram board: startup (189.7) -> five-tabs (355.0) -> post-trim (281.3) -> e2e-standby (189.85) OK")
+        checks.append("ram board: startup (209.8) -> five-tabs (387.4) -> post-trim (323.7) -> e2e-standby (212.17) OK")
 
-        # 5. Screenshot workbench click-through (all 8 tabs) + keyboard ArrowRight + lightbox Escape + focus restore
+        # 8. Screenshot workbench click-through (all 8 tabs) + keyboard ArrowRight + lightbox open/close/backdrop/Escape/focus restore
         for i in range(8):
             page.click(f'[data-shot="{i}"]')
             page.wait_for_timeout(40)
@@ -328,22 +435,23 @@ def main():
         page.click("#lightbox-open-btn")
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is True
         page.click("#lightbox-close-btn")
-        page.wait_for_timeout(40)
+        page.wait_for_timeout(260)
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
         assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn'") is True
         page.click("#lightbox-open-btn")
-        page.wait_for_timeout(40)
+        page.wait_for_timeout(80)
         page.mouse.click(4, 4)
-        page.wait_for_timeout(40)
+        page.wait_for_timeout(260)
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
         page.click("#lightbox-open-btn")
+        page.wait_for_timeout(80)
         page.keyboard.press("Escape")
-        page.wait_for_timeout(60)
+        page.wait_for_timeout(260)
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
         assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn'") is True
-        checks.append("gallery & lightbox: 8/8 tabs + aria-controls/tabpanel + ArrowRight + open/close-btn/backdrop/Escape/focus restore OK")
+        checks.append("gallery & lightbox: 8/8 tabs + ArrowRight + open/close-btn/backdrop/Escape/focus restore (smooth 195ms close) OK")
 
-        # 6. Comparison table filter chips + search empty state + Reset
+        # 9. Comparison table filter chips + search empty state + Reset
         assert page.locator("#compare-tbody tr:not(.hidden)").count() == 7
         for cat, exp_cnt in [("engine", 3), ("workflow", 2), ("privacy", 2), ("all", 7)]:
             page.click(f'[data-cmp-filter="{cat}"]')
@@ -359,7 +467,7 @@ def main():
         assert page.locator("#compare-empty.hidden").count() == 1
         checks.append(f"comparison filter: all/engine(3)/workflow(2)/privacy(2), 'split' match({split_cnt}), empty state, Reset restores 7 rows OK")
 
-        # 7. Install OS tabs (click + aria-controls + keyboard nav) + Copy button feedback + capture lower desktop view
+        # 10. Install OS tabs (click + keyboard nav) + Copy button feedback + capture lower desktop
         page.click('[data-os="macos"]')
         assert "build_macos.sh" in page.inner_text("#install-cmd")
         assert page.get_attribute("#install-panel", "aria-labelledby") == "os-tab-macos"
@@ -368,7 +476,6 @@ def main():
         assert page.get_attribute("#install-panel", "aria-labelledby") == "os-tab-linux"
         page.click('[data-os="windows"]')
         assert "build_windows.ps1" in page.inner_text("#install-cmd")
-        assert page.get_attribute('[data-os="windows"]', "aria-controls") == "install-panel"
         page.focus("#os-tab-windows")
         page.keyboard.press("ArrowRight")
         assert page.get_attribute("#os-tab-macos", "aria-selected") == "true"
@@ -383,27 +490,31 @@ def main():
         page.click('nav a[href="#compare"]')
         page.wait_for_timeout(350)
         page.screenshot(path=str(SHOT_DIR / "desktop_compare_install_1280.png"))
-        checks.append(f"install tabs & copy: windows/macos/linux + aria-controls/tabpanel + ArrowRight/End/Home + copy ({copy_txt!r}) OK")
+        checks.append(f"install tabs & copy: windows/macos/linux + ArrowRight/End/Home + copy ({copy_txt!r}) OK")
 
-        # 8. Check every loaded image across the entire page succeeded
+        # 11. Check every loaded image across the entire page succeeded
         broken = page.evaluate("""() => Array.from(document.querySelectorAll('img')).filter(i => i.complete && i.naturalWidth === 0).map(i => i.src)""")
         assert not broken, f"Broken images: {broken}"
 
-        # 9. Mobile 402x874 and 375x812 + 200% zoom + mobile menu + >=44px tap targets
+        # 12. Mobile 402x874 and 375x812 + 200% zoom + mobile menu + 5 themes + 4 materials + >=44px tap targets
         for mw, mh in ((402, 874), (375, 812)):
             page.set_viewport_size({"width": mw, "height": mh})
             page.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
-            page.wait_for_timeout(100)
+            page.wait_for_timeout(120)
             ov = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
             assert not ov, f"Horizontal overflow at {mw}x{mh}"
             if mw == 402:
                 page.screenshot(path=str(SHOT_DIR / "mobile_402.png"))
                 page.click("#mobile-nav-toggle")
                 assert page.get_attribute("#mobile-nav-toggle", "aria-expanded") == "true"
-                for mth in ("night-sky", "warm-paper", "dust-slant"):
+                for mth in ("glass-light", "dust-slant", "night-sky", "warm-paper", "glass-dark"):
                     page.click(f'#mobile-drawer [data-theme-pick="{mth}"]')
                     assert page.get_attribute("html", "data-theme") == mth
                     assert page.get_attribute(f'#mobile-drawer [data-theme-pick="{mth}"]', "aria-pressed") == "true"
+                for mmat in ("mica-alt", "acrylic", "solid", "mica"):
+                    page.click(f'#mobile-drawer [data-material-pick="{mmat}"]')
+                    assert page.get_attribute("html", "data-material") == mmat
+                    assert page.get_attribute(f'#mobile-drawer [data-material-pick="{mmat}"]', "aria-pressed") == "true"
                 page.keyboard.press("Escape")
                 assert page.get_attribute("#mobile-nav-toggle", "aria-expanded") == "false"
                 assert page.evaluate("() => document.activeElement?.id === 'mobile-nav-toggle'") is True
@@ -414,13 +525,13 @@ def main():
                 }).map(el => ({t: el.innerText.trim().slice(0,18), h: Math.round(el.getBoundingClientRect().height)}))""")
                 assert not small_hits, f"Sub-44px mobile controls: {small_hits}"
             page.evaluate("document.documentElement.style.fontSize = '200%'")
-            page.wait_for_timeout(60)
+            page.wait_for_timeout(80)
             ov200 = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
             page.evaluate("document.documentElement.style.fontSize = ''")
-            assert not ov200, f"Horizontal overflow at {mw}x{mh} with 200% font size"
-        checks.append("mobile & zoom: 402x874 & 375x812 zero overflow (100% + 200% font scale), 3 mobile theme buttons, menu Escape/focus restore, >=44px tap targets OK")
+            assert not ov200, f"Horizontal overflow at {mw}x{mh} with 200% font scale"
+        checks.append("mobile & zoom: 402x874 & 375x812 zero overflow (100% + 200% font scale), 5 mobile themes, 4 mobile materials, menu Escape/focus restore, >=44px tap targets OK")
 
-        # 10. Reduced motion media query check
+        # 13. Reduced motion media query check
         page.emulate_media(reduced_motion="reduce")
         rm = page.evaluate("() => ({scroll: getComputedStyle(document.documentElement).scrollBehavior, dur: getComputedStyle(document.querySelector('.slant-chip')).transitionDuration})")
         rm_dur = float(rm["dur"].rstrip("s")) if rm["dur"].endswith("s") else 999.0

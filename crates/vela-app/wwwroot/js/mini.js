@@ -2,14 +2,14 @@ import { icon } from "./icons.js";
 import { applyTheme, on, post } from "./ipc.js";
 
 const bar = document.getElementById("mini-bar");
-let miniData = { url: "about:blank", engine: "chrome", space_name: "Personal", theme: "dust-slant" };
+let miniData = { url: "about:blank", engine: "chrome", space_name: "Personal", theme: "glass-dark", window_material: "mica", supports_native_glass: false };
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function render() {
-  applyTheme({ theme: miniData.theme }, miniData.custom_theme);
+  applyTheme({ theme: miniData.theme, window_material: miniData.window_material }, miniData.custom_theme, miniData.supports_native_glass);
   bar.innerHTML = `
     <span class="pill-tag ${esc(miniData.engine)}">${esc(miniData.engine)}</span>
     <input class="float-url" id="mini-url" type="text" value="${esc(miniData.url)}" aria-label="Mini window URL" />

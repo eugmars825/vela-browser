@@ -241,7 +241,7 @@ function mount() {
 function update() {
   if (!state) return;
   mount();
-  applyTheme(state.settings, state.active_custom_theme);
+  applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
 
   const tab = state.tabs?.find((t) => t.id === state.active_tab_id);
   const ov = state.active_overlay || null;

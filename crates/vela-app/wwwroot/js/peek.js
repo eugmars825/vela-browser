@@ -2,14 +2,14 @@ import { icon } from "./icons.js";
 import { applyTheme, on, post } from "./ipc.js";
 
 const bar = document.getElementById("peek-bar");
-let peekData = { url: "about:blank", engine: "chrome", theme: "dust-slant" };
+let peekData = { url: "about:blank", engine: "chrome", theme: "glass-dark", window_material: "mica", supports_native_glass: false };
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function render() {
-  applyTheme({ theme: peekData.theme }, peekData.custom_theme);
+  applyTheme({ theme: peekData.theme, window_material: peekData.window_material }, peekData.custom_theme, peekData.supports_native_glass);
   bar.innerHTML = `
     <span class="pill-tag ${esc(peekData.engine)}">${esc(peekData.engine)}</span>
     <span class="float-url" title="${esc(peekData.url)}">${esc(peekData.url)}</span>

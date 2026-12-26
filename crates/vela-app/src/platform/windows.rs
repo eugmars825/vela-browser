@@ -27,6 +27,100 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_core::{BOOL, PCWSTR, PWSTR};
 
+pub fn supports_native_glass() -> bool {
+    static SUPPORTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTS.get_or_init(|| {
+        use windows::Win32::System::Registry::{
+            HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
+            RegQueryValueExW,
+        };
+        use windows_core::HSTRING;
+        let mut hkey = HKEY::default();
+        let subkey = HSTRING::from(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        let open = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, &subkey, None, KEY_READ, &mut hkey) };
+        if open.is_err() {
+            return false;
+        }
+        let val_name = HSTRING::from("CurrentBuildNumber");
+        let mut buf = [0u16; 32];
+        let mut byte_len = (buf.len() * std::mem::size_of::<u16>()) as u32;
+        let mut kind = REG_VALUE_TYPE::default();
+        let res = unsafe {
+            RegQueryValueExW(
+                hkey,
+                &val_name,
+                None,
+                Some(&mut kind),
+                Some(buf.as_mut_ptr() as *mut u8),
+                Some(&mut byte_len),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        if res.is_err() {
+            return false;
+        }
+        let units = (byte_len as usize) / std::mem::size_of::<u16>();
+        let s = String::from_utf16_lossy(&buf[..units.min(buf.len())]);
+        let build = s.trim_end_matches('\0').trim().parse::<u32>().unwrap_or(0);
+        build >= 22621
+    })
+}
+
+pub fn apply_window_material(hwnd_raw: isize, material: &str, dark: bool) -> bool {
+    use windows::Win32::Graphics::Dwm::{
+        DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
+        DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DwmExtendFrameIntoClientArea,
+    };
+    use windows::Win32::UI::Controls::MARGINS;
+
+    apply_dark_titlebar(hwnd_raw, dark);
+    let hwnd = HWND(hwnd_raw as *mut _);
+    if supports_native_glass() && material != "solid" {
+        let margins = MARGINS {
+            cxLeftWidth: -1,
+            cxRightWidth: -1,
+            cyTopHeight: -1,
+            cyBottomHeight: -1,
+        };
+        let backdrop: DWM_SYSTEMBACKDROP_TYPE = match material {
+            "mica-alt" => DWMSBT_TABBEDWINDOW,
+            "acrylic" => DWMSBT_TRANSIENTWINDOW,
+            _ => DWMSBT_MAINWINDOW,
+        };
+        unsafe {
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                &backdrop as *const _ as *const _,
+                std::mem::size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+            );
+        }
+        set_window_bg_color(hwnd_raw, 0, 0, 0);
+        true
+    } else {
+        let backdrop: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_NONE;
+        let margins = MARGINS {
+            cxLeftWidth: 0,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            cyBottomHeight: 0,
+        };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                &backdrop as *const _ as *const _,
+                std::mem::size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+            );
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        }
+        false
+    }
+}
+
 pub fn apply_dark_titlebar(hwnd_raw: isize, dark: bool) {
     let hwnd = HWND(hwnd_raw as *mut _);
     let val: i32 = if dark { 1 } else { 0 };

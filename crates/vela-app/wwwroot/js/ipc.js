@@ -23,10 +23,32 @@ function hexLuminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function applyTheme(settings, customTheme) {
-  const raw = (settings && settings.theme) || "dust-slant";
-  const mapped = raw === "dark" ? "dust-slant" : raw === "light" ? "warm-paper" : raw;
+const VALID_MATERIALS = new Set(["mica", "mica-alt", "acrylic", "solid"]);
+let motionArmed = false;
+
+function armMotionReady() {
+  if (motionArmed) return;
+  motionArmed = true;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.documentElement.setAttribute("data-motion-ready", "true");
+    });
+  });
+}
+
+export function applyTheme(settings, customTheme, supportsNativeGlass) {
+  const raw = (settings && settings.theme) || "glass-dark";
+  const mapped = raw === "dark" ? "glass-dark" : raw === "light" ? "glass-light" : raw;
+  const rawMat = (settings && settings.window_material) || "mica";
+  const material = VALID_MATERIALS.has(rawMat) ? rawMat : "mica";
   const root = document.documentElement;
+  const nativeGlass = typeof supportsNativeGlass === "boolean"
+    ? supportsNativeGlass
+    : root.getAttribute("data-native-glass") === "true";
+
+  root.setAttribute("data-material", material);
+  root.setAttribute("data-native-glass", nativeGlass ? "true" : "false");
+
   if (mapped.startsWith("custom:") && customTheme) {
     const isDark = hexLuminance(customTheme.canvas) < 0.5;
     root.setAttribute("data-theme", "custom");
@@ -63,6 +85,8 @@ export function applyTheme(settings, customTheme) {
     root.removeAttribute("style");
     root.setAttribute("data-theme", mapped);
   }
+
+  armMotionReady();
 }
 
 window.__velaReceive = function (envelope) {

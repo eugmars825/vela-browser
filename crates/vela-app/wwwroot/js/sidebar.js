@@ -5,6 +5,8 @@ const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
 let state = null;
 let toastTimer = null;
+let toastLeaveTimer = null;
+let toastGen = 0;
 let colorPickerFolderId = null;
 let editingFolderId = null;
 let editingSpaceId = null;
@@ -47,8 +49,30 @@ function cleanHost(url) {
   }
 }
 
+function dismissToast() {
+  const gen = ++toastGen;
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) {
+    toastEl.classList.remove("toast-leaving");
+    toastEl.classList.add("hidden");
+    return;
+  }
+  toastEl.classList.add("toast-leaving");
+  toastLeaveTimer = setTimeout(() => {
+    if (gen !== toastGen) return;
+    toastEl.classList.remove("toast-leaving");
+    toastEl.classList.add("hidden");
+  }, 180);
+}
+
 function showToast(data) {
   if (!data || !data.message) return;
+  toastGen += 1;
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  toastEl.classList.remove("toast-leaving");
   toastEl.innerHTML = `<span>${esc(data.message)}</span>` +
     (data.undo_action ? `<button class="toast-undo" type="button" id="toast-undo-btn">Undo</button>` : "");
   toastEl.classList.remove("hidden");
@@ -56,11 +80,10 @@ function showToast(data) {
   if (btn) {
     btn.onclick = () => {
       post(data.undo_action);
-      toastEl.classList.add("hidden");
+      dismissToast();
     };
   }
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 4500);
+  toastTimer = setTimeout(dismissToast, 4500);
 }
 
 function ensureCtxMenu() {
@@ -196,13 +219,13 @@ function render() {
   const activeId = document.activeElement?.id;
   if (activeId === "sb-url" || activeId === "folder-rename-input" || activeId === "space-rename-input") {
     pendingRenderAfterBlur = true;
-    applyTheme(state.settings, state.active_custom_theme);
+    applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
     patchRamOnly();
     return;
   }
   pendingRenderAfterBlur = false;
   const prevScroll = app.querySelector(".sb-scroll")?.scrollTop || 0;
-  applyTheme(state.settings, state.active_custom_theme);
+  applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
 
   const space = state.spaces.find((s) => s.id === state.active_space_id) || state.spaces[0];
   const spaceTabs = state.tabs.filter((t) => t.space_id === state.active_space_id);

@@ -1,7 +1,9 @@
 use crate::platform;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::borrow::Cow;
+use std::sync::{Arc, Mutex};
 use tao::window::Window;
+use vela_core::models::CustomTheme;
 use wry::{Rect, WebView, WebViewBuilder};
 
 // All WebViews sharing a WebContext on Windows must pass identical browser args and extension settings.
@@ -24,6 +26,7 @@ const TOKENS_CSS: &str = include_str!("../wwwroot/styles/tokens.css");
 const SHELL_CSS: &str = include_str!("../wwwroot/styles/shell.css");
 const ICONS_JS: &str = include_str!("../wwwroot/js/icons.js");
 const IPC_JS: &str = include_str!("../wwwroot/js/ipc.js");
+const GLASS_SELECT_JS: &str = include_str!("../wwwroot/js/glass-select.js");
 const SIDEBAR_JS: &str = include_str!("../wwwroot/js/sidebar.js");
 const TOPBAR_JS: &str = include_str!("../wwwroot/js/topbar.js");
 const NOTES_JS: &str = include_str!("../wwwroot/js/notes.js");
@@ -82,6 +85,94 @@ pub(crate) fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
     (10, 10, 10)
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct AppearanceSnapshot {
+    pub(crate) theme: String,
+    pub(crate) material: String,
+    pub(crate) native_glass: bool,
+}
+
+pub(crate) fn is_glass_theme(theme: &str) -> bool {
+    matches!(theme, "glass-dark" | "glass-light" | "dark" | "light")
+}
+
+pub(crate) fn normalize_theme_id(theme: &str) -> &str {
+    match theme {
+        "dark" => "glass-dark",
+        "light" => "glass-light",
+        other => other,
+    }
+}
+
+pub(crate) fn normalize_material_id(material: &str) -> &'static str {
+    match material {
+        "mica-alt" => "mica-alt",
+        "acrylic" => "acrylic",
+        "solid" => "solid",
+        _ => "mica",
+    }
+}
+
+pub(crate) fn effective_material(theme: &str, material: &str) -> &'static str {
+    if is_glass_theme(theme) {
+        normalize_material_id(material)
+    } else {
+        "solid"
+    }
+}
+
+pub(crate) fn theme_is_dark(theme: &str, custom_themes: &[CustomTheme]) -> bool {
+    if let Some(id) = theme.strip_prefix("custom:")
+        && let Some(ct) = custom_themes.iter().find(|t| t.id == id)
+    {
+        return ct.is_dark;
+    }
+    !matches!(theme, "glass-light" | "warm-paper" | "light")
+}
+
+pub(crate) fn theme_fallback_rgb(theme: &str, custom_themes: &[CustomTheme]) -> (u8, u8, u8) {
+    if let Some(id) = theme.strip_prefix("custom:")
+        && let Some(ct) = custom_themes.iter().find(|t| t.id == id)
+    {
+        return parse_hex_rgb(&ct.canvas);
+    }
+    match theme {
+        "glass-dark" | "dark" => (18, 18, 21),
+        "glass-light" | "light" => (243, 244, 246),
+        "dust-slant" => (10, 10, 10),
+        "night-sky" => (16, 19, 28),
+        "warm-paper" => (247, 244, 238),
+        _ => (18, 18, 21),
+    }
+}
+
+fn sanitize_html_attr(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+        .collect()
+}
+
+fn hydrate_html(html: String, snap: &AppearanceSnapshot) -> String {
+    let Some(start) = html.find("<html") else {
+        return html;
+    };
+    let Some(rel_end) = html[start..].find('>') else {
+        return html;
+    };
+    let end = start + rel_end;
+    let theme = sanitize_html_attr(normalize_theme_id(&snap.theme));
+    let material = sanitize_html_attr(normalize_material_id(&snap.material));
+    let native = if snap.native_glass { "true" } else { "false" };
+    let replacement = format!(
+        "<html lang=\"en\" data-theme=\"{theme}\" data-material=\"{material}\" data-native-glass=\"{native}\""
+    );
+    let mut out = String::with_capacity(html.len() + 64);
+    out.push_str(&html[..start]);
+    out.push_str(&replacement);
+    out.push_str(&html[end..]);
+    out
+}
+
 pub(crate) fn serve_vela_asset(req_path: &str) -> (String, &'static str) {
     let path = req_path.split('?').next().unwrap_or("/");
     match path {
@@ -96,6 +187,7 @@ pub(crate) fn serve_vela_asset(req_path: &str) -> (String, &'static str) {
         "/styles/shell.css" => (SHELL_CSS.to_string(), "text/css; charset=utf-8"),
         "/js/icons.js" => (ICONS_JS.to_string(), "application/javascript; charset=utf-8"),
         "/js/ipc.js" => (IPC_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/glass-select.js" => (GLASS_SELECT_JS.to_string(), "application/javascript; charset=utf-8"),
         "/js/sidebar.js" => (SIDEBAR_JS.to_string(), "application/javascript; charset=utf-8"),
         "/js/topbar.js" => (TOPBAR_JS.to_string(), "application/javascript; charset=utf-8"),
         "/js/notes.js" => (NOTES_JS.to_string(), "application/javascript; charset=utf-8"),
@@ -107,9 +199,21 @@ pub(crate) fn serve_vela_asset(req_path: &str) -> (String, &'static str) {
     }
 }
 
-pub(crate) fn make_protocol_handler() -> impl Fn(&str, http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> + Send + Sync + 'static {
-    |_id: &str, req: http::Request<Vec<u8>>| {
-        let (body, mime) = serve_vela_asset(req.uri().path());
+pub(crate) fn make_protocol_handler(
+    appearance: Arc<Mutex<AppearanceSnapshot>>,
+) -> impl Fn(&str, http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> + Send + Sync + 'static {
+    move |_id: &str, req: http::Request<Vec<u8>>| {
+        let (raw_body, mime) = serve_vela_asset(req.uri().path());
+        let body = if mime.starts_with("text/html") {
+            let snap = appearance.lock().ok().map(|g| g.clone());
+            if let Some(s) = snap {
+                hydrate_html(raw_body, &s)
+            } else {
+                raw_body
+            }
+        } else {
+            raw_body
+        };
         http::Response::builder()
             .header("Content-Type", mime)
             .header("Cache-Control", "no-store")
@@ -123,8 +227,12 @@ pub(crate) fn build_styled_webview<'a>(
     window: &'a Window,
     #[cfg(target_os = "linux")] gtk_fixed: &'a gtk::Fixed,
     bounds: Rect,
+    bg_rgba: Option<(u8, u8, u8, u8)>,
 ) -> wry::Result<WebView> {
     builder = builder.with_bounds(bounds);
+    if let Some(rgba) = bg_rgba {
+        builder = builder.with_background_color(rgba);
+    }
     #[cfg(target_os = "windows")]
     {
         use wry::WebViewBuilderExtWindows;
