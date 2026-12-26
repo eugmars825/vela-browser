@@ -99,7 +99,8 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.1.0",
+    "app_version": "0.2.0",
+    "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
     "blocked_by_site": {"developer.mozilla.org": ["ads.example.net", "metrics.example.com"]},
 }
@@ -808,6 +809,7 @@ def main():
         page.click("#set-core-chrome")
         page.wait_for_timeout(60)
         assert page.get_attribute("#set-core-chrome", "aria-pressed") == "true"
+        assert "Windows DPAPI" in page.content(), "Expected vault_key_backend in Settings"
         assert page.locator(".ov-tab").count() == 8, f"Expected trimmed 8-tab overlay nav, got {page.locator('.ov-tab').count()}"
         checks.append("overlay: 8-tab nav, RAM Peak/Reclaimed, Vault, History, Settings (no duplicate Core select, Traffic Control, MCP) OK")
 

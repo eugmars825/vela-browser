@@ -1024,7 +1024,7 @@ function renderSettings() {
           </div>
         </div>
         <div class="data-row">
-          <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari.</div></div>
+          <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari. Key protection: ${esc(state?.vault_key_backend || "Windows DPAPI / OS Keyring")}.</div></div>
           <div class="row-gap">
             <button class="btn-secondary" id="set-open-vault" type="button">${icon("lock")}<span>Password Vault</span></button>
             <button class="btn-secondary" id="set-open-import" type="button">${icon("migrate")}<span>Import Data</span></button>

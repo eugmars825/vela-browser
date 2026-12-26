@@ -1245,3 +1245,90 @@ fn updater_compare_versions_and_parse_github_release() {
     let invalid = parse_github_release_json("not json", "0.1.0");
     assert_eq!(invalid.status, "offline_or_error");
 }
+
+#[test]
+fn vault_key_backend_and_roundtrip_crypto() {
+    let allowed = [
+        "Windows DPAPI",
+        "macOS Keychain",
+        "Linux Secret Service",
+        "Local 0600 File",
+    ];
+    let dir = TempDir::new("vault-backend");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    let backend = db.vault_key_backend();
+    assert!(allowed.contains(&backend), "unexpected backend: {backend}");
+
+    let note = NoteEntry {
+        id: "note-reopen-1".into(),
+        space_id: "space-personal".into(),
+        tab_id: None,
+        title: "Persisted Note".into(),
+        content: "roundtrip_note_secret_5512".into(),
+        updated_ms: Utc::now().timestamp_millis(),
+    };
+    db.upsert_note(&note).unwrap();
+
+    let login = VaultLoginSecret {
+        id: "login-reopen-1".into(),
+        origin_url: "https://vault.example.org".into(),
+        username: "alice".into(),
+        password: "roundtrip_pw_secret_8841".into(),
+        created_ms: Utc::now().timestamp_millis(),
+        source_browser: Some("Vela".into()),
+    };
+    db.save_vault_login(&login).unwrap();
+    drop(db);
+
+    let reopened = VelaDatabase::open(dir.path()).unwrap();
+    assert_eq!(reopened.vault_key_backend(), backend);
+    let notes = reopened.list_notes("space-personal").unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].content, "roundtrip_note_secret_5512");
+    assert_eq!(
+        reopened.reveal_vault_password("login-reopen-1").unwrap().as_deref(),
+        Some("roundtrip_pw_secret_8841")
+    );
+}
+
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn vault_key_legacy_mode600_compat() {
+    let dir = TempDir::new("vault-mode600");
+    let mut legacy = b"MODE600:".to_vec();
+    legacy.extend_from_slice(&[0x42u8; 32]);
+    std::fs::write(dir.path().join(".vault.key"), &legacy).unwrap();
+
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    assert_eq!(db.vault_key_backend(), "Local 0600 File");
+
+    let note = NoteEntry {
+        id: "note-legacy-1".into(),
+        space_id: "space-personal".into(),
+        tab_id: None,
+        title: "Legacy Note".into(),
+        content: "legacy_mode600_note_771".into(),
+        updated_ms: Utc::now().timestamp_millis(),
+    };
+    db.upsert_note(&note).unwrap();
+    let login = VaultLoginSecret {
+        id: "login-legacy-1".into(),
+        origin_url: "https://legacy.example.org".into(),
+        username: "bob".into(),
+        password: "legacy_mode600_pw_339".into(),
+        created_ms: Utc::now().timestamp_millis(),
+        source_browser: Some("Vela".into()),
+    };
+    db.save_vault_login(&login).unwrap();
+    drop(db);
+
+    let reopened = VelaDatabase::open(dir.path()).unwrap();
+    assert_eq!(reopened.vault_key_backend(), "Local 0600 File");
+    let notes = reopened.list_notes("space-personal").unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].content, "legacy_mode600_note_771");
+    assert_eq!(
+        reopened.reveal_vault_password("login-legacy-1").unwrap().as_deref(),
+        Some("legacy_mode600_pw_339")
+    );
+}

@@ -32,6 +32,7 @@ pub struct VelaDatabase {
     db_path: PathBuf,
     backup_path: PathBuf,
     vault_key: [u8; 32],
+    vault_key_backend: &'static str,
 }
 
 impl VelaDatabase {
@@ -45,12 +46,13 @@ impl VelaDatabase {
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;",
         )?;
-        let vault_key = load_or_create_vault_key(data_dir)?;
+        let (vault_key, vault_key_backend) = load_or_create_vault_key(data_dir)?;
         let mut db = Self {
             conn,
             db_path,
             backup_path,
             vault_key,
+            vault_key_backend,
         };
         db.init_schema()?;
         db.seed_defaults_if_empty()?;
@@ -59,6 +61,10 @@ impl VelaDatabase {
 
     pub fn db_path(&self) -> &Path {
         &self.db_path
+    }
+
+    pub fn vault_key_backend(&self) -> &'static str {
+        self.vault_key_backend
     }
 
     fn init_schema(&self) -> Result<()> {
@@ -2290,7 +2296,65 @@ fn url_encode(s: &str) -> String {
     out
 }
 
-fn load_or_create_vault_key(data_dir: &Path) -> Result<[u8; 32]> {
+fn generate_vault_key() -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(Uuid::new_v4().as_bytes());
+    h.update(Uuid::new_v4().as_bytes());
+    h.update(Utc::now().timestamp_nanos_opt().unwrap_or(0).to_le_bytes());
+    h.finalize().into()
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn keyring_account_id(data_dir: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let canonical = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let digest = Sha256::digest(canonical.as_os_str().as_bytes());
+    let mut hex16 = String::with_capacity(16);
+    for b in &digest[..8] {
+        hex16.push_str(&format!("{b:02x}"));
+    }
+    format!("vela-vault-{hex16}")
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn encode_hex_32(bytes: &[u8; 32]) -> String {
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
+    let s = s.trim();
+    if s.len() != 64 || !s.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+#[cfg(unix)]
+fn write_key_file_0600(key_path: &Path, data: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(key_path)?;
+    f.write_all(data)?;
+    let _ = std::fs::set_permissions(key_path, std::fs::Permissions::from_mode(0o600));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn load_or_create_vault_key(data_dir: &Path) -> Result<([u8; 32], &'static str)> {
     let key_path = data_dir.join(".vault.key");
     if key_path.is_file() {
         let raw = std::fs::read(&key_path)?;
@@ -2299,23 +2363,13 @@ fn load_or_create_vault_key(data_dir: &Path) -> Result<[u8; 32]> {
         {
             let mut key = [0u8; 32];
             key.copy_from_slice(&dec);
-            return Ok(key);
+            return Ok((key, "Windows DPAPI"));
         }
     }
-    // Derive 32 random bytes from two UUID v4s + SHA-256
-    let mut h = Sha256::new();
-    h.update(Uuid::new_v4().as_bytes());
-    h.update(Uuid::new_v4().as_bytes());
-    h.update(Utc::now().timestamp_nanos_opt().unwrap_or(0).to_le_bytes());
-    let key_bytes: [u8; 32] = h.finalize().into();
+    let key_bytes = generate_vault_key();
     let protected = protect_local_key(&key_bytes)?;
     std::fs::write(&key_path, protected)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(key_bytes)
+    Ok((key_bytes, "Windows DPAPI"))
 }
 
 #[cfg(target_os = "windows")]
@@ -2363,16 +2417,139 @@ fn unprotect_local_key(stored: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
-fn protect_local_key(raw: &[u8]) -> Result<Vec<u8>> {
-    let mut out = b"MODE600:".to_vec();
-    out.extend_from_slice(raw);
-    Ok(out)
+#[cfg(target_os = "macos")]
+fn load_or_create_vault_key(data_dir: &Path) -> Result<([u8; 32], &'static str)> {
+    use std::process::{Command, Stdio};
+    let key_path = data_dir.join(".vault.key");
+    if key_path.is_file() {
+        let raw = std::fs::read(&key_path)?;
+        if let Some(acct_bytes) = raw.strip_prefix(b"KEYCHAIN1:")
+            && let Ok(account) = std::str::from_utf8(acct_bytes).map(str::trim)
+            && !account.is_empty()
+            && let Ok(out) = Command::new("/usr/bin/security")
+                .args(["find-generic-password", "-a", account, "-s", "vela-browser-vault", "-w"])
+                .stderr(Stdio::null())
+                .output()
+            && out.status.success()
+            && let Ok(hex) = std::str::from_utf8(&out.stdout)
+            && let Some(key) = decode_hex_32(hex)
+        {
+            return Ok((key, "macOS Keychain"));
+        }
+        if let Some(payload) = raw.strip_prefix(b"MODE600:")
+            && payload.len() == 32
+        {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(payload);
+            return Ok((key, "Local 0600 File"));
+        }
+    }
+    let key_bytes = generate_vault_key();
+    let account = keyring_account_id(data_dir);
+    let hex = encode_hex_32(&key_bytes);
+    let stored_in_keychain = Command::new("/usr/bin/security")
+        .args(["add-generic-password", "-U", "-a", &account, "-s", "vela-browser-vault", "-w", &hex])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if stored_in_keychain {
+        let marker = format!("KEYCHAIN1:{account}");
+        write_key_file_0600(&key_path, marker.as_bytes())?;
+        return Ok((key_bytes, "macOS Keychain"));
+    }
+    let mut fallback = b"MODE600:".to_vec();
+    fallback.extend_from_slice(&key_bytes);
+    write_key_file_0600(&key_path, &fallback)?;
+    Ok((key_bytes, "Local 0600 File"))
 }
 
-#[cfg(not(target_os = "windows"))]
-fn unprotect_local_key(stored: &[u8]) -> Option<Vec<u8>> {
-    stored.strip_prefix(b"MODE600:").map(|s| s.to_vec())
+#[cfg(target_os = "linux")]
+fn load_or_create_vault_key(data_dir: &Path) -> Result<([u8; 32], &'static str)> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let key_path = data_dir.join(".vault.key");
+    if key_path.is_file() {
+        let raw = std::fs::read(&key_path)?;
+        if let Some(acct_bytes) = raw.strip_prefix(b"SECRET1:")
+            && let Ok(account) = std::str::from_utf8(acct_bytes).map(str::trim)
+            && !account.is_empty()
+            && let Ok(out) = Command::new("secret-tool")
+                .args(["lookup", "service", "vela-browser-vault", "account", account])
+                .stderr(Stdio::null())
+                .output()
+            && out.status.success()
+            && let Ok(hex) = std::str::from_utf8(&out.stdout)
+            && let Some(key) = decode_hex_32(hex)
+        {
+            return Ok((key, "Linux Secret Service"));
+        }
+        if let Some(payload) = raw.strip_prefix(b"MODE600:")
+            && payload.len() == 32
+        {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(payload);
+            return Ok((key, "Local 0600 File"));
+        }
+    }
+    let key_bytes = generate_vault_key();
+    let account = keyring_account_id(data_dir);
+    let hex = encode_hex_32(&key_bytes);
+    let stored_in_keyring = match Command::new("secret-tool")
+        .args([
+            "store",
+            "--label=Vela Browser Vault",
+            "service",
+            "vela-browser-vault",
+            "account",
+            &account,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(mut child) => {
+            let wrote = child
+                .stdin
+                .take()
+                .is_some_and(|mut stdin| stdin.write_all(hex.as_bytes()).is_ok());
+            child.wait().is_ok_and(|s| wrote && s.success())
+        }
+        Err(_) => false,
+    };
+    if stored_in_keyring {
+        let marker = format!("SECRET1:{account}");
+        write_key_file_0600(&key_path, marker.as_bytes())?;
+        return Ok((key_bytes, "Linux Secret Service"));
+    }
+    let mut fallback = b"MODE600:".to_vec();
+    fallback.extend_from_slice(&key_bytes);
+    write_key_file_0600(&key_path, &fallback)?;
+    Ok((key_bytes, "Local 0600 File"))
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "macos"), not(target_os = "linux")))]
+fn load_or_create_vault_key(data_dir: &Path) -> Result<([u8; 32], &'static str)> {
+    let key_path = data_dir.join(".vault.key");
+    if key_path.is_file() {
+        let raw = std::fs::read(&key_path)?;
+        if let Some(payload) = raw.strip_prefix(b"MODE600:")
+            && payload.len() == 32
+        {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(payload);
+            return Ok((key, "Local 0600 File"));
+        }
+    }
+    let key_bytes = generate_vault_key();
+    let mut fallback = b"MODE600:".to_vec();
+    fallback.extend_from_slice(&key_bytes);
+    #[cfg(unix)]
+    write_key_file_0600(&key_path, &fallback)?;
+    #[cfg(not(unix))]
+    std::fs::write(&key_path, &fallback)?;
+    Ok((key_bytes, "Local 0600 File"))
 }
 
 /// Matches a target URL against enabled Core Traffic Control rules.

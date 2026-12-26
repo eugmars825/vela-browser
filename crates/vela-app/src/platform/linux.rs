@@ -101,7 +101,32 @@ pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Res
     Err("Unpacked Chrome extensions are not yet supported on Linux (WebKitGTK).".to_string())
 }
 
-pub fn copy_text_native(_text: &str) -> bool {
+pub fn copy_text_native(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    for (bin, args) in candidates {
+        let Ok(mut child) = Command::new(bin)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            continue;
+        };
+        let wrote_ok = child
+            .stdin
+            .take()
+            .is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+        if child.wait().is_ok_and(|s| wrote_ok && s.success()) {
+            return true;
+        }
+    }
     false
 }
 
@@ -109,7 +134,11 @@ pub fn webview_audio_state(_webview: &wry::WebView) -> (bool, bool) {
     (false, false)
 }
 
-pub fn webview_set_muted(_webview: &wry::WebView, _muted: bool) {}
+pub fn webview_set_muted(webview: &wry::WebView, muted: bool) {
+    let flag = if muted { "true" } else { "false" };
+    let script = format!("document.querySelectorAll('audio,video').forEach(m=>{{m.muted={flag};}});");
+    let _ = webview.evaluate_script(&script);
+}
 pub fn webview_attach_accelerators(
     _webview: &wry::WebView,
     _fullscreen_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -117,7 +146,9 @@ pub fn webview_attach_accelerators(
     _on_shortcut: impl Fn(&str) + 'static,
 ) {
 }
-pub fn webview_open_devtools(_webview: &wry::WebView) {}
+pub fn webview_open_devtools(webview: &wry::WebView) {
+    webview.open_devtools();
+}
 pub fn webview_attach_fullscreen_handler(_webview: &wry::WebView, _on_change: impl Fn(bool) + 'static) {}
 pub fn webview_print(webview: &wry::WebView) {
     let _ = webview.evaluate_script("window.print()");
@@ -128,11 +159,32 @@ pub fn webview_attach_context_menu(
     _on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
 ) {
 }
-pub fn register_default_browser(_exe_path: &std::path::Path, _open_os_settings: bool) -> Result<String, String> {
+pub fn register_default_browser(_exe_path: &std::path::Path, open_os_settings: bool) -> Result<String, String> {
+    if open_os_settings {
+        let out = std::process::Command::new("xdg-settings")
+            .args(["set", "default-web-browser", "vela-browser.desktop"])
+            .output()
+            .map_err(|e| format!("Failed to run xdg-settings: {e}"))?;
+        if out.status.success() {
+            return Ok("Registered Vela Browser as default via xdg-settings.".to_string());
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let detail = stderr.trim();
+        if detail.is_empty() {
+            return Err("xdg-settings exited with a non-zero status while setting default browser.".to_string());
+        }
+        return Err(format!("xdg-settings failed: {detail}"));
+    }
     Ok("Set Vela Browser via xdg-settings set default-web-browser vela-browser.desktop.".to_string())
 }
 pub fn is_default_browser_registered() -> bool {
-    false
+    std::process::Command::new("xdg-settings")
+        .args(["get", "default-web-browser"])
+        .output()
+        .is_ok_and(|out| {
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout).contains("vela-browser.desktop")
+        })
 }
 pub fn focus_window_native(_hwnd_raw: isize) {}
 pub fn show_window_no_activate(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
@@ -146,5 +198,5 @@ pub fn webview_capture_png(
     _dest_path: std::path::PathBuf,
     on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
 ) {
-    on_done(Err("Native WebView PNG capture is available on Windows Chrome Core and Firefox Core.".to_string()));
+    on_done(Err("Native WebKitGTK PNG capture is unavailable on Linux; Firefox Core supports cross-platform BiDi PNG capture.".to_string()));
 }

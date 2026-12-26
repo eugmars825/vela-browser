@@ -101,15 +101,35 @@ pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Res
     Err("Unpacked Chrome extensions are not yet supported on macOS (WKWebView).".to_string())
 }
 
-pub fn copy_text_native(_text: &str) -> bool {
-    false
+pub fn copy_text_native(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("/usr/bin/pbcopy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(text.as_bytes()).is_err()
+    {
+        let _ = child.wait();
+        return false;
+    }
+    child.wait().is_ok_and(|s| s.success())
 }
 
 pub fn webview_audio_state(_webview: &wry::WebView) -> (bool, bool) {
     (false, false)
 }
 
-pub fn webview_set_muted(_webview: &wry::WebView, _muted: bool) {}
+pub fn webview_set_muted(webview: &wry::WebView, muted: bool) {
+    let flag = if muted { "true" } else { "false" };
+    let script = format!("document.querySelectorAll('audio,video').forEach(m=>{{m.muted={flag};}});");
+    let _ = webview.evaluate_script(&script);
+}
 pub fn webview_attach_accelerators(
     _webview: &wry::WebView,
     _fullscreen_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -117,7 +137,9 @@ pub fn webview_attach_accelerators(
     _on_shortcut: impl Fn(&str) + 'static,
 ) {
 }
-pub fn webview_open_devtools(_webview: &wry::WebView) {}
+pub fn webview_open_devtools(webview: &wry::WebView) {
+    webview.open_devtools();
+}
 pub fn webview_attach_fullscreen_handler(_webview: &wry::WebView, _on_change: impl Fn(bool) + 'static) {}
 pub fn webview_print(webview: &wry::WebView) {
     let _ = webview.evaluate_script("window.print()");
@@ -128,7 +150,14 @@ pub fn webview_attach_context_menu(
     _on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
 ) {
 }
-pub fn register_default_browser(_exe_path: &std::path::Path, _open_os_settings: bool) -> Result<String, String> {
+pub fn register_default_browser(_exe_path: &std::path::Path, open_os_settings: bool) -> Result<String, String> {
+    if open_os_settings {
+        std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.Desktop-Settings.extension")
+            .spawn()
+            .map_err(|e| format!("Failed to open System Settings: {e}"))?;
+        return Ok("Opened System Settings > Desktop & Dock to set Vela Browser as default.".to_string());
+    }
     Ok("Set Vela Browser as default in System Settings > Desktop & Dock.".to_string())
 }
 pub fn is_default_browser_registered() -> bool {
@@ -146,5 +175,5 @@ pub fn webview_capture_png(
     _dest_path: std::path::PathBuf,
     on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
 ) {
-    on_done(Err("Native WebView PNG capture is available on Windows Chrome Core and Firefox Core.".to_string()));
+    on_done(Err("Native WKWebView PNG capture is unavailable on macOS; Firefox Core supports cross-platform BiDi PNG capture.".to_string()));
 }

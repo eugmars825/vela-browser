@@ -21,6 +21,26 @@ jobs:
         run: cargo test --workspace --release
       - name: Build release binary
         run: cargo build --release --target x86_64-pc-windows-msvc -p vela-app
+      - name: Sign Windows binary (optional)
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        shell: pwsh
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX) {
+            Write-Host "Unsigned build (WINDOWS_CERT_PFX not set)"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "vela-sign.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signtool) { throw "signtool.exe not found" }
+            & $signtool sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "target/x86_64-pc-windows-msvc/release/vela-browser.exe"
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -121,8 +141,12 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" \
-            --repo "${{ github.repository }}" \
-            --title "Vela Browser $TAG" \
-            --generate-notes \
-            dist-release/*
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "${{ github.repository }}" --clobber dist-release/*
+          else
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --title "Vela Browser $TAG" \
+              --generate-notes \
+              dist-release/*
+          fi

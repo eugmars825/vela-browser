@@ -108,7 +108,7 @@ AUDIT_JS = r"""() => {
   checkBorderContrast(document.querySelector('.hero-frame'), 'hero-frame border');
   checkBorderContrast(document.querySelector('.code-block-wrap'), 'code-block-wrap border');
   checkBorderContrast(document.querySelector('.header-actions .theme-btn:not([aria-pressed="true"])'), 'theme-btn border');
-  checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Inspect GitHub rim');
+  checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Build From Source rim');
   checkPseudoEdgeContrast(document.querySelector('.slant-chip:not(.active)'), '::before', 'slant-chip idle rim');
   checkPseudoEdgeContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), '::before', 'slant-btn-quiet rim');
 
@@ -299,16 +299,16 @@ def main():
 
         # 4. RAM Timing Board interactive click-through
         for key, expected in [
-            ("startup", "195.8"),
+            ("startup", "189.7"),
             ("five-tabs", "355.0"),
-            ("post-trim", "281.8"),
-            ("e2e-standby", "195.48"),
+            ("post-trim", "281.3"),
+            ("e2e-standby", "189.85"),
         ]:
             page.click(f'[data-ram-state="{key}"]')
             assert expected in page.inner_text("#ram-total-val"), f"RAM state {key} mismatch"
             assert page.get_attribute(f'[data-ram-state="{key}"]', "aria-pressed") == "true"
         page.click('[data-ram-state="post-trim"]')
-        checks.append("ram board: startup (195.8) -> five-tabs (355.0) -> post-trim (281.8) -> e2e-standby (195.48) OK")
+        checks.append("ram board: startup (189.7) -> five-tabs (355.0) -> post-trim (281.3) -> e2e-standby (189.85) OK")
 
         # 5. Screenshot workbench click-through (all 8 tabs) + keyboard ArrowRight + lightbox Escape + focus restore
         for i in range(8):

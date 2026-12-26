@@ -1,4 +1,4 @@
-# Vela Browser
+# Vela Browser (`v0.2.0`)
 
 An Arc-style, ultra-low-RAM, cross-platform desktop browser (**Windows 10/11, macOS, Linux**) written in Rust (`3.48 MB` release binary) with live **Chrome Core / Firefox Core** engine switching, the **Dust Slant** design system, and full old-browser data migration.
 
@@ -18,10 +18,11 @@ An Arc-style, ultra-low-RAM, cross-platform desktop browser (**Windows 10/11, ma
 - **Shareable Zero-Secret Workspace Packs (`.vela-pack`):** Export or import a single Space with folders, tabs (restored at `0 MB` standby), Site Boosts, and optional custom theme. Strictly zero passwords, cookies, or browsing history are included.
 - **Compact Focus Curtain (`Ctrl+Shift+F`):** Hide both sidebar and topbar for distraction-free reading and block configurable distraction domains while Focus Curtain is active. Press `Esc` or `Ctrl+Shift+F` to exit.
 - **Privacy & RAM X-Ray ("Site Receipt"):** Inspect the exact tracker domains blocked on the current host, override the host's RAM policy (`Default`, `Never Sleep`, `Sleep Fast (30s)`), and wipe storage/prefs for that single host with 1-click `Clear Site Data`.
-- **Dust Slant UI & Multi-Theme Studio:** Ships with **Dust Slant** as the default theme alongside **Night Sky**, **Warm Paper**, and a SQLite-backed **Custom Theme Builder** (all tokenized in `crates/vela-app/wwwroot/styles/tokens.css`, WCAG AA verified across 3 themes x 12 views).
-- **Site Boost Studio & Controls:** Per-host font overrides (`Default`, `Sans`, `Serif`, `Mono`, `Wide`), page tints (`None`, `Warm`, `Dim`, `Contrast`), custom CSS, Dark Page, persistent Element Zapper, Zoom %, Tracker Shield (EasyList/ABP + cookie banner auto-reject), Site Permissions (`camera`, `microphone`, `geolocation`, `notifications`, `clipboard`), and Compatibility Mode.
+- **Dust Slant UI & Multi-Theme Studio:** Ships with **Dust Slant** as the default theme alongside **Night Sky**, **Warm Paper**, and a SQLite-backed **Custom Theme Builder** (all tokenized in `crates/vela-app/wwwroot/styles/tokens.css`, unified across all 7 app shells and WCAG AA verified across 3 themes x 13 views).
+- **Site Boost Studio & Controls:** Per-host font overrides (`Default`, `Sans`, `Serif`, `Mono`, `Wide`), page tints (`None`, `Warm`, `Dim`, `Contrast`), custom CSS, Dark Page, persistent Element Zapper, Zoom %, Tracker Shield (EasyList/ABP + `Set` and `XHR` fallback + cookie banner auto-reject), Site Permissions (`camera`, `microphone`, `geolocation`, `notifications`, `clipboard`), and Compatibility Mode.
 - **Native Capture, Encrypted Notes & Distiller:** Capture PNG screenshots (`Ctrl+Shift+S`, WebView2 `CapturePreview` + Firefox BiDi `captureScreenshot`) directly to Downloads or Encrypted Notes (`AES-256-GCM`), clip articles, or run the **Offline / Local Ollama / BYOK Page-to-Note Distiller**.
-- **Privacy, Backups & Extensions:** Sealed 0-disk Private Space (zero SQLite/WAL traces), Encrypted Password Vault with in-page autofill and opt-in save prompts, portable **`.vela-vault`** encrypted backups (PBKDF2 + AES-256-GCM, optional Vault inclusion), 1-click Chrome Web Store / Firefox AMO installs, unpacked folder / `.xpi` loaders, custom JS/CSS userscripts, and an opt-in loopback-only local **MCP Server** (`127.0.0.1:3847/mcp`, never exposes Vault or Notes).
+- **Privacy, OS Keyring Vault, Updates & Extensions:** Sealed 0-disk Private Space (zero SQLite/WAL traces), Encrypted Password Vault with in-page autofill and opt-in save prompts, OS Keyring vault key protection (**Windows DPAPI**, **macOS Keychain**, **Linux Secret Service**, with backward-compatible `Local 0600 File` fallback), portable **`.vela-vault`** encrypted backups (PBKDF2 + AES-256-GCM, optional Vault inclusion), opt-in GitHub Releases update checker (**Settings** or Command Bar `> updates`, zero background telemetry), fail-closed `.crx`/ZIP extension archive validation, 1-click Chrome Web Store / Firefox AMO installs, unpacked folder / `.xpi` loaders, custom JS/CSS userscripts, and an opt-in loopback-only local **MCP Server** (`127.0.0.1:3847/mcp`, never exposes Vault or Notes).
+- **Cross-Platform Parity & Modular Architecture:** Native DevTools (`wry` `devtools` feature), native clipboard (`pbcopy` on macOS; `wl-copy`/`xclip`/`xsel` on Linux), page media mute controls, Linux `xdg-settings` default-browser integration, and modular `vela-app` source layout (`main.rs`, `cli.rs`, `assets.rs`, `state.rs`, `ipc.rs`, `distiller_client.rs`).
 - **Full Old-Browser Migration:** Safe read-only shadow-copy import from **Chrome, Edge, Brave, Arc** (including `StorableSidebar.json` Spaces/Folders/Tabs), **Safari** (macOS), **Vivaldi, Opera/GX, Chromium, Firefox, Zen, LibreWolf, Floorp**, plus `bookmarks.html`, `passwords.csv`, and `cookies.txt`. Includes honest Windows `v20` App-Bound reporting, pre-import backup, and 1-click Undo rollback.
 
 See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site Boost & Site Receipt, Workspace Packs & Snapshots, 220px sidebar mode, Extensions, Dual-Core Parity, and `402x874` mobile layout.
@@ -31,7 +32,7 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 | Capability | Vela | Arc | Zen | Brave | Cra | SearchBrowser | Zigzag |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Dual-Core Live Switch (Chrome + Firefox) + Auto-Heal** | Yes (0 MB idle FF) | Chromium only | Gecko only | Chromium only | Chromium / single | Chromium / single | Single engine |
-| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`195.8 MB` startup) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
+| **Idle / Standby RAM Control** | 4-tier governor + per-host policy (`189.7 MB` startup) | Basic sleep | Gecko tab unload | Memory Saver | Minimalist shell | Tab-focused | Lightweight |
 | **Split Workflows** | Compare Cores + Split Search + Link-to-Right + Sync Scroll + Parity | Basic Split View | Split View | Basic Split View | Minimal | Link-to-right split | Minimal |
 | **Local-First Privacy & Sharing** | 0-disk Private Space, Site Receipt, `.vela-vault`, zero-secret `.vela-pack` | Cloud account required | Standard profiles | Built-in Shields | Lightweight | Search-first | Local-focused |
 | **Focus Curtain + Distraction Blocker** | `Ctrl+Shift+F` + domain blocker | Focus-ish sidebar hide | Compact mode | No built-in blocker | Minimal UI | Search focus | Minimal UI |
@@ -44,12 +45,21 @@ Notes: Competitor descriptions reflect publicly known capabilities at the time o
 
 | Benchmark | Host | Chrome Core | Firefox Core | Total | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Live E2E Startup (`verify_live_browser.py`) | 6.83 MB | 188.65 MB | 0.0 MB | 195.48 MB | Standby Firefox at 0 MB |
-| RAM Probe Startup (`ram_probe.py`) | 7.2 MB | 188.7 MB | 0.0 MB | 195.8 MB | 0 awake, 5 hibernated |
+| Live E2E Startup (`verify_live_browser.py`) | 6.6 MB | 183.25 MB | 0.0 MB | 189.85 MB | Standby Firefox at 0 MB |
+| RAM Probe Startup (`ram_probe.py`) | 6.6 MB | 183.1 MB | 0.0 MB | 189.7 MB | 0 awake, 5 hibernated |
 | Chrome Core: 5 Tabs Awake | 7.4 MB | 347.6 MB | 0.0 MB | 355.0 MB | Active benchmark load |
-| After Trim (4 Hib + 1 Active) | 7.3 MB | 274.5 MB | 0.0 MB | 281.8 MB | Reclaimed 73.2 MB |
+| After Trim (4 Hib + 1 Active) | 7.4 MB | 273.9 MB | 0.0 MB | 281.3 MB | Reclaimed 73.7 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=3.95ms`, `max=4.14ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=22.82ms`, `max=25.42ms`.
+
+## Download Prebuilt Release
+
+Prebuilt binaries for Windows, macOS (universal), and Linux are published on GitHub Releases:
+
+- **Latest Release:** https://github.com/eugmars825/vela-browser/releases/latest
+- **Assets:** Windows `.zip`, macOS universal `.tar.gz`, Linux `.tar.gz`, and `SHA256SUMS.txt`
+
+Binaries are currently unsigned while optional signing hooks are in place (secret-gated Windows Authenticode signing in CI; macOS `codesign` and `notarytool` support in `scripts/package_macos_dmg.sh`). Verify downloads against `SHA256SUMS.txt` before running.
 
 ## Quick Start
 
@@ -65,6 +75,10 @@ Requires Microsoft Edge WebView2 Runtime (preinstalled on Windows 11). Install M
 ```bash
 ./scripts/build_macos.sh
 open dist/Vela.app
+```
+To build a `.dmg` installer (with optional `APPLE_SIGN_IDENTITY` signing and `APPLE_NOTARY_PROFILE` notarization):
+```bash
+./scripts/package_macos_dmg.sh
 ```
 
 ### Linux (X11 & Wayland)

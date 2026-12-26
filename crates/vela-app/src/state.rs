@@ -1,0 +1,2033 @@
+use crate::assets::{
+    INSET, MINI_SIDEBAR_W, NOTES_W, PRIVATE_SPACE_ID, TOPBAR_H, build_styled_webview,
+    make_protocol_handler, parse_hex_rgb, window_raw_handle_isize,
+};
+#[cfg(target_os = "windows")]
+use crate::assets::{SHARED_BROWSER_ARGS, sanitize_space_profile};
+use crate::automation::{McpServerHandle, SharedTelemetry};
+use crate::cli::UserEvent;
+use crate::engines::FirefoxCoreHost;
+use crate::platform;
+use chrono::Utc;
+use dpi::{LogicalPosition, LogicalSize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tao::event_loop::EventLoopProxy;
+use tao::window::{Window, WindowBuilder};
+use uuid::Uuid;
+use vela_core::adblock::normalize_host;
+use vela_core::db::match_domain_route;
+use vela_core::extensions::build_userscript_injection;
+use vela_core::models::*;
+use vela_core::{
+    ProcessMemoryInspector, RamGovernor, RamGovernorAction, TrackerBlocker, VelaDatabase,
+};
+use wry::{Rect, WebContext, WebView, WebViewBuilder};
+
+pub(crate) struct FloatWindow {
+    pub(crate) window: Window,
+    pub(crate) bar_wv: WebView,
+    pub(crate) content_wv: WebView,
+    pub(crate) url: String,
+    pub(crate) engine: CoreEngine,
+}
+
+pub(crate) struct VelaState {
+    pub(crate) data_dir: PathBuf,
+    pub(crate) db: VelaDatabase,
+    pub(crate) blocker: Arc<TrackerBlocker>,
+    pub(crate) firefox: FirefoxCoreHost,
+    pub(crate) web_context: WebContext,
+    pub(crate) sidebar_wv: WebView,
+    pub(crate) topbar_wv: WebView,
+    pub(crate) notes_wv: Option<WebView>,
+    pub(crate) overlay_wv: Option<WebView>,
+    pub(crate) cmd_panel: Option<(Window, WebView)>,
+    pub(crate) peek_win: Option<FloatWindow>,
+    pub(crate) mini_win: Option<FloatWindow>,
+    pub(crate) chrome_tabs: HashMap<String, WebView>,
+    pub(crate) chrome_pids: HashSet<u32>,
+    pub(crate) spaces: Vec<Space>,
+    pub(crate) folders: Vec<Folder>,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) active_space_id: String,
+    pub(crate) active_tab_id: Option<String>,
+    pub(crate) split: SplitViewState,
+    pub(crate) settings: RamSettings,
+    pub(crate) ram: RamSnapshot,
+    pub(crate) ram_peak_mb: f64,
+    pub(crate) sidebar_width: i32,
+    pub(crate) sidebar_collapsed: bool,
+    pub(crate) notes_open: bool,
+    pub(crate) overlay_view: Option<String>,
+    pub(crate) onboarding_completed: bool,
+    pub(crate) cmd_visible: bool,
+    pub(crate) cmd_opened_at: Option<std::time::Instant>,
+    pub(crate) last_cleared_today: Vec<Tab>,
+    pub(crate) closed_tabs_stack: Vec<Tab>,
+    pub(crate) telemetry: SharedTelemetry,
+    pub(crate) proxy: EventLoopProxy<UserEvent>,
+    pub(crate) firefox_available: bool,
+    pub(crate) firefox_path: Option<String>,
+    pub(crate) chrome_available: bool,
+    pub(crate) last_ff_poll_ms: i64,
+    pub(crate) last_archive_ms: i64,
+    pub(crate) custom_themes: Vec<CustomTheme>,
+    pub(crate) active_folder_color: Option<String>,
+    pub(crate) space_last_tab: HashMap<String, String>,
+    pub(crate) domain_routes: Vec<DomainRouteRule>,
+    pub(crate) site_prefs: Vec<SitePrefs>,
+    pub(crate) muted_tab_ids: HashSet<String>,
+    pub(crate) downloads: Vec<DownloadEntry>,
+    pub(crate) zap_armed_tab_id: Option<String>,
+    pub(crate) clip_armed_tab_id: Option<String>,
+    pub(crate) clip_mode: String,
+    pub(crate) is_fullscreen: bool,
+    pub(crate) html_fullscreen: bool,
+    pub(crate) fullscreen_flag: Arc<AtomicBool>,
+    pub(crate) custom_shortcuts: Arc<Mutex<HashMap<String, String>>>,
+    pub(crate) perm_cache: Arc<Mutex<HashMap<(String, String), String>>>,
+    pub(crate) pending_autofill: Option<PendingAutofill>,
+    pub(crate) pending_save_login: Option<(PendingSaveLoginMeta, String, std::time::Instant)>,
+    pub(crate) parity_report: Option<ParityReport>,
+    pub(crate) focus_mode: bool,
+    pub(crate) pending_auto_heal: Option<PendingAutoHeal>,
+    pub(crate) omni_popup_open: bool,
+    pub(crate) last_geom_save: std::time::Instant,
+    pub(crate) instance_port_file: Option<PathBuf>,
+    pub(crate) prev_non_private_space_id: String,
+    pub(crate) mcp_handle: Option<McpServerHandle>,
+}
+
+impl VelaState {
+    pub(crate) fn mark_onboarding_completed(&mut self) {
+        if !self.onboarding_completed {
+            self.onboarding_completed = true;
+            let _ = self.db.set_setting_raw("onboarding_completed", "true");
+        }
+    }
+
+    pub(crate) fn default_idle_overlay(&self) -> String {
+        if self.onboarding_completed {
+            "home".to_string()
+        } else {
+            "welcome".to_string()
+        }
+    }
+
+    pub(crate) fn push_overlay_js(&self, event: &str, data: Value) {
+        if let Some(ref ov) = self.overlay_wv {
+            self.push_js(ov, event, data);
+        }
+    }
+
+    pub(crate) fn ensure_overlay_wv(
+        &mut self,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        if self.overlay_wv.is_some() {
+            return;
+        }
+        let scale = window.scale_factor();
+        let phys = window.inner_size();
+        let win_w = (phys.width as f64 / scale).max(400.0) as i32;
+        let win_h = (phys.height as f64 / scale).max(320.0) as i32;
+        let fs_active = (self.is_fullscreen || self.html_fullscreen || self.focus_mode) && self.overlay_view.is_none();
+        if fs_active {
+            let _ = self.sidebar_wv.set_visible(false);
+            let _ = self.topbar_wv.set_visible(false);
+            if let Some(ref nw) = self.notes_wv {
+                let _ = nw.set_visible(false);
+            }
+            if let Some(ref ov) = self.overlay_wv {
+                let _ = ov.set_visible(false);
+            }
+            let (primary_id, secondary_id) = if self.split.active {
+                (
+                    self.split.primary_tab_id.clone().or_else(|| self.active_tab_id.clone()),
+                    self.split.secondary_tab_id.clone(),
+                )
+            } else {
+                (self.active_tab_id.clone(), None)
+            };
+            let mut visible_chrome: HashMap<String, (i32, i32, i32, i32)> = HashMap::new();
+            let mut visible_ff: Option<(i32, i32, i32, i32)> = None;
+            if let Some(ref pid) = primary_id {
+                if let Some(ref sid) = secondary_id {
+                    let lw = ((win_w as f64) * self.split.split_ratio.clamp(0.25, 0.75)) as i32;
+                    for (tid, rx, rw) in [(pid, 0, lw), (sid, lw, win_w - lw)] {
+                        if let Some(t) = self.tabs.iter().find(|x| &x.id == tid) {
+                            match t.engine {
+                                CoreEngine::Chrome => { visible_chrome.insert(tid.clone(), (rx, 0, rw, win_h)); }
+                                CoreEngine::Firefox => { visible_ff = Some((rx, 0, rw, win_h)); }
+                            }
+                        }
+                    }
+                } else if let Some(t) = self.tabs.iter().find(|x| &x.id == pid) {
+                    match t.engine {
+                        CoreEngine::Chrome => { visible_chrome.insert(pid.clone(), (0, 0, win_w, win_h)); }
+                        CoreEngine::Firefox => { visible_ff = Some((0, 0, win_w, win_h)); }
+                    }
+                }
+            }
+            for (tid, wv) in &self.chrome_tabs {
+                if let Some(&(rx, ry, rw, rh)) = visible_chrome.get(tid) {
+                    let _ = wv.set_bounds(Rect {
+                        position: LogicalPosition::new(rx, ry).into(),
+                        size: LogicalSize::new(rw.max(50), rh.max(50)).into(),
+                    });
+                    let _ = wv.set_visible(true);
+                } else {
+                    let _ = wv.set_visible(false);
+                }
+            }
+            let parent_raw = window_raw_handle_isize(window);
+            if let Some((rx, ry, rw, rh)) = visible_ff {
+                let phys_rect = platform::ViewportRect {
+                    x: (rx as f64 * scale) as i32,
+                    y: (ry as f64 * scale) as i32,
+                    width: (rw as f64 * scale) as i32,
+                    height: (rh as f64 * scale) as i32,
+                };
+                let _ = self.firefox.sync_dock(parent_raw, phys_rect, true, self.settings.dock_mode);
+            } else {
+                let _ = self.firefox.sync_dock(parent_raw, self.current_viewport_rect(window), false, self.settings.dock_mode);
+            }
+            return;
+        }
+        let sb_w = if self.sidebar_collapsed {
+            MINI_SIDEBAR_W
+        } else {
+            self.sidebar_width.clamp(200, 360)
+        };
+        let proxy_ov = self.proxy.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("vela".into(), make_protocol_handler())
+            .with_url("vela://localhost/overlay.html")
+            .with_visible(true)
+            .with_ipc_handler(move |req| {
+                let _ = proxy_ov.send_event(UserEvent::Ipc { source: "overlay".into(), raw: req.body().clone() });
+            });
+        if let Ok(wv) = build_styled_webview(
+            builder,
+            window,
+            #[cfg(target_os = "linux")]
+            gtk_fixed,
+            Rect {
+                position: LogicalPosition::new(sb_w, TOPBAR_H).into(),
+                size: LogicalSize::new((win_w - sb_w).max(200), (win_h - TOPBAR_H).max(100)).into(),
+            },
+        ) {
+            let p_sc = self.proxy.clone();
+            platform::webview_attach_accelerators(
+                &wv,
+                self.fullscreen_flag.clone(),
+                self.custom_shortcuts.clone(),
+                move |cmd| {
+                    let _ = p_sc.send_event(UserEvent::Shortcut(cmd.to_string()));
+                },
+            );
+            self.overlay_wv = Some(wv);
+        }
+    }
+
+    pub(crate) fn persist_tab(&self, tab: &Tab) {
+        if tab.space_id != PRIVATE_SPACE_ID {
+            let _ = self.db.upsert_tab(tab);
+        }
+    }
+
+    pub(crate) fn collect_cookies_for_tab(&self, tab_id: &str, url: &str, engine: CoreEngine) -> Vec<PortableCookie> {
+        let mut cookies_to_carry: Vec<PortableCookie> = Vec::new();
+        if let Ok(parsed) = url::Url::parse(url)
+            && let Some(domain) = parsed.host_str()
+        {
+            match engine {
+                CoreEngine::Chrome => {
+                    if let Some(wv) = self.chrome_tabs.get(tab_id)
+                        && let Ok(list) = wv.cookies_for_url(url)
+                    {
+                        for c in list {
+                            cookies_to_carry.push(PortableCookie {
+                                name: c.name().to_string(),
+                                value: c.value().to_string(),
+                                domain: c.domain().unwrap_or(domain).to_string(),
+                                path: c.path().unwrap_or("/").to_string(),
+                                expires_unix: None,
+                                is_secure: c.secure().unwrap_or(false),
+                                is_http_only: c.http_only().unwrap_or(false),
+                                same_site: "lax".to_string(),
+                            });
+                        }
+                    }
+                }
+                CoreEngine::Firefox => {
+                    cookies_to_carry = self.firefox.export_cookies(Some(domain));
+                }
+            }
+        }
+        cookies_to_carry
+    }
+
+    pub(crate) fn apply_cookies_to_tab(&mut self, tab_id: &str, engine: CoreEngine, cookies: &[PortableCookie], window: &Window) {
+        if cookies.is_empty() {
+            return;
+        }
+        match engine {
+            CoreEngine::Firefox => {
+                let dock_ctx = Some(self.firefox_dock_ctx(window));
+                let _ = self.firefox.ensure_started(dock_ctx);
+                self.firefox.import_cookies(cookies);
+            }
+            CoreEngine::Chrome => {
+                if let Some(wv) = self.chrome_tabs.get(tab_id) {
+                    for pc in cookies.iter().take(100) {
+                        let ck = cookie::Cookie::build((pc.name.clone(), pc.value.clone()))
+                            .path(if pc.path.is_empty() { "/".to_string() } else { pc.path.clone() })
+                            .domain(pc.domain.clone())
+                            .secure(pc.is_secure)
+                            .http_only(pc.is_http_only)
+                            .build();
+                        let _ = wv.set_cookie(&ck);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn eval_on_tab(&self, tab_id: &str, js: &str) {
+        if let Some(t) = self.tabs.iter().find(|x| x.id == tab_id) {
+            match t.engine {
+                CoreEngine::Chrome => {
+                    if let Some(wv) = self.chrome_tabs.get(tab_id) {
+                        let _ = wv.evaluate_script(js);
+                    }
+                }
+                CoreEngine::Firefox => {
+                    let _ = self.firefox.eval_tab_script(tab_id, js);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn close_private_space(
+        &mut self,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        let priv_ids: Vec<String> = self
+            .tabs
+            .iter()
+            .filter(|t| t.space_id == PRIVATE_SPACE_ID)
+            .map(|t| t.id.clone())
+            .collect();
+        for tid in &priv_ids {
+            self.chrome_tabs.remove(tid);
+            self.firefox.close_tab(tid);
+        }
+        self.tabs.retain(|t| t.space_id != PRIVATE_SPACE_ID);
+        self.spaces.retain(|s| s.id != PRIVATE_SPACE_ID);
+        self.firefox.remove_space_container(PRIVATE_SPACE_ID);
+        if self.split.active
+            && (self.split.primary_tab_id.as_ref().is_some_and(|id| priv_ids.contains(id))
+                || self.split.secondary_tab_id.as_ref().is_some_and(|id| priv_ids.contains(id)))
+        {
+            self.split.active = false;
+            self.split.secondary_tab_id = None;
+        }
+        let restore_sp = if self.spaces.iter().any(|s| s.id == self.prev_non_private_space_id) {
+            self.prev_non_private_space_id.clone()
+        } else {
+            self.spaces
+                .first()
+                .map(|s| s.id.clone())
+                .unwrap_or_else(|| "space-personal".to_string())
+        };
+        self.active_space_id = restore_sp.clone();
+        if let Some(tid) = self
+            .tabs
+            .iter()
+            .find(|t| t.space_id == restore_sp)
+            .map(|t| t.id.clone())
+        {
+            let _ = self.activate_tab(&tid, window, #[cfg(target_os = "linux")] gtk_fixed);
+        } else {
+            self.active_tab_id = None;
+            let v = self.default_idle_overlay();
+            self.overlay_view = Some(v.clone());
+            self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+            if v == "home" {
+                self.push_home_data();
+            }
+            self.push_overlay_js("view", json!({ "view": v, "snapshot": self.snapshot_json(window) }));
+        }
+        self.broadcast_state(window);
+        self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Private Space closed & cleared" }));
+    }
+
+    pub(crate) fn handle_shortcut(
+        &mut self,
+        cmd: &str,
+        window: &Window,
+        elwt: &tao::event_loop::EventLoopWindowTarget<UserEvent>,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        let action_msg = match cmd {
+            "focus_url" => ("focus_url_bar", json!({})),
+            "new_tab" => ("new_tab_focus", json!({})),
+            "reopen_closed" => ("reopen_closed_tab", json!({})),
+            "close_tab" => ("close_active_tab", json!({})),
+            "command_bar" => ("open_command_bar", json!({})),
+            "open_find" => ("open_find", json!({})),
+            "toggle_bookmark" => ("toggle_bookmark", json!({})),
+            "reload" => ("nav_reload", json!({})),
+            "reader_mode" => ("toggle_reader_mode", json!({})),
+            "capture_page" => ("capture_page", json!({})),
+            "focus_mode" => ("toggle_focus_mode", json!({})),
+            "switch_engine" => ("switch_engine", json!({})),
+            "devtools" => ("open_devtools", json!({})),
+            "toggle_notes" => ("toggle_notes", json!({})),
+            "toggle_sidebar" => ("toggle_sidebar", json!({})),
+            "toggle_fullscreen" => ("toggle_fullscreen", json!({})),
+            "exit_fullscreen" => ("set_fullscreen", json!({ "active": false })),
+            "new_window" => ("new_window", json!({})),
+            "print_page" => ("print_page", json!({})),
+            "toggle_private_space" => ("toggle_private_space", json!({})),
+            "copy_url" => ("copy_active_url", json!({})),
+            "all_tabs" => ("open_overlay", json!({ "view": "tabs" })),
+            "nav_back" => ("nav_back", json!({})),
+            "nav_forward" => ("nav_forward", json!({})),
+            "open_mini" => ("open_mini_window", json!({})),
+            "tab_next" | "tab_prev" => {
+                let sp_tabs: Vec<String> = self
+                    .tabs
+                    .iter()
+                    .filter(|t| t.space_id == self.active_space_id)
+                    .map(|t| t.id.clone())
+                    .collect();
+                if !sp_tabs.is_empty() {
+                    let cur = self
+                        .active_tab_id
+                        .as_ref()
+                        .and_then(|id| sp_tabs.iter().position(|x| x == id))
+                        .unwrap_or(0);
+                    let next = if cmd == "tab_next" {
+                        (cur + 1) % sp_tabs.len()
+                    } else {
+                        (cur + sp_tabs.len() - 1) % sp_tabs.len()
+                    };
+                    let _ = self.activate_tab(&sp_tabs[next], window, #[cfg(target_os = "linux")] gtk_fixed);
+                }
+                return;
+            }
+            "zoom_in" | "zoom_out" | "zoom_reset" => {
+                if let Some(tid) = self.active_tab_id.clone()
+                    && let Some(t) = self.tabs.iter().find(|x| x.id == tid)
+                {
+                    let host = normalize_host(&t.url);
+                    if !host.is_empty() {
+                        let prefs = self.site_prefs_for_host(&host);
+                        let next_z = match cmd {
+                            "zoom_in" => (prefs.zoom_pct + 10).min(200),
+                            "zoom_out" => prefs.zoom_pct.saturating_sub(10).max(50),
+                            _ => 100,
+                        };
+                        let _ = self.handle_action(
+                            "update_site_prefs",
+                            &json!({ "host": host, "zoom_pct": next_z }),
+                            window,
+                            elwt,
+                            #[cfg(target_os = "linux")]
+                            gtk_fixed,
+                        );
+                    }
+                }
+                return;
+            }
+            other if other.starts_with("tab_") => {
+                if let Ok(n) = other[4..].parse::<usize>()
+                    && n >= 1
+                {
+                    let sp_tabs: Vec<String> = self
+                        .tabs
+                        .iter()
+                        .filter(|t| t.space_id == self.active_space_id)
+                        .map(|t| t.id.clone())
+                        .collect();
+                    let target_idx = if n == 9 { sp_tabs.len().saturating_sub(1) } else { n - 1 };
+                    if let Some(tid) = sp_tabs.get(target_idx).cloned() {
+                        let _ = self.activate_tab(&tid, window, #[cfg(target_os = "linux")] gtk_fixed);
+                    }
+                }
+                return;
+            }
+            _ => return,
+        };
+        let _ = self.handle_action(
+            action_msg.0,
+            &action_msg.1,
+            window,
+            elwt,
+            #[cfg(target_os = "linux")]
+            gtk_fixed,
+        );
+    }
+
+    pub(crate) fn push_home_data(&self) {
+        let hist = self.db.list_history("", 12).unwrap_or_default();
+        let bms = self.db.list_bookmarks("", 12).unwrap_or_default();
+        self.push_overlay_js("history_data", json!({ "items": hist }));
+        self.push_overlay_js("bookmarks_data", json!({ "items": bms }));
+    }
+
+    pub(crate) fn active_custom_theme(&self) -> Option<CustomTheme> {
+        let id = self.settings.theme.strip_prefix("custom:")?;
+        self.custom_themes.iter().find(|t| t.id == id).cloned()
+    }
+
+    pub(crate) fn apply_theme_to_window(&self, window: &Window) {
+        let (r, g, b) = if let Some(ct) = self.active_custom_theme() {
+            parse_hex_rgb(&ct.canvas)
+        } else {
+            match self.settings.theme.as_str() {
+                "warm-paper" | "light" => (234, 239, 245),
+                "night-sky" => (16, 19, 28),
+                _ => (10, 10, 10),
+            }
+        };
+        let raw = window_raw_handle_isize(window);
+        platform::set_window_bg_color(raw, r, g, b);
+        platform::apply_dark_titlebar(raw, self.settings.theme != "warm-paper" && self.settings.theme != "light");
+    }
+
+    pub(crate) fn snapshot(&self, window: &Window) -> BrowserSnapshot {
+        BrowserSnapshot {
+            spaces: self.spaces.clone(),
+            folders: self.folders.clone(),
+            tabs: self.tabs.clone(),
+            active_space_id: self.active_space_id.clone(),
+            active_tab_id: self.active_tab_id.clone(),
+            split: self.split.clone(),
+            settings: self.settings.clone(),
+            ram: self.ram.clone(),
+            firefox_available: self.firefox_available,
+            firefox_path: self.firefox_path.clone(),
+            chrome_available: self.chrome_available,
+            can_undo_migration: self.db.has_migration_backup(),
+            os_name: platform::os_display_name().to_string(),
+            mod_key: platform::modifier_key_label().to_string(),
+            adblock_allowlist: self.blocker.allowlist(),
+            search_engines: self.db.list_search_engines().unwrap_or_default(),
+            archived_count: self.db.archived_count().unwrap_or(0),
+            notes_open: self.notes_open,
+            peek_open: self.peek_win.is_some(),
+            mini_open: self.mini_win.is_some(),
+            is_maximized: window.is_maximized(),
+            sidebar_mini: self.sidebar_collapsed,
+            active_overlay: self.overlay_view.clone(),
+            onboarding_completed: self.onboarding_completed,
+            active_folder_color: self.active_folder_color.clone(),
+            custom_themes: self.custom_themes.clone(),
+            active_custom_theme: self.active_custom_theme(),
+            domain_routes: self.domain_routes.clone(),
+            site_prefs: self.site_prefs.clone(),
+            filter_rule_count: self.blocker.domain_count(),
+            mcp_running: self.mcp_handle.is_some(),
+            muted_tab_ids: self.muted_tab_ids.iter().cloned().collect(),
+            downloads: self.downloads.clone(),
+            active_bookmarked: self
+                .active_tab_id
+                .as_ref()
+                .and_then(|id| self.tabs.iter().find(|t| &t.id == id))
+                .and_then(|t| self.db.is_bookmarked(&t.url).ok())
+                .unwrap_or(false),
+            ram_peak_mb: self.ram_peak_mb,
+            extensions: self.db.list_extensions().unwrap_or_default(),
+            is_private_space: self.active_space_id == PRIVATE_SPACE_ID,
+            is_fullscreen: self.is_fullscreen || self.html_fullscreen,
+            default_browser_registered: platform::is_default_browser_registered(),
+            distiller_has_key: self.db.has_distiller_api_key(),
+            sidebar_width: self.sidebar_width,
+            site_permissions: self.db.list_permissions(None).unwrap_or_default(),
+            pending_autofill: self.pending_autofill.clone(),
+            pending_save_login: self.pending_save_login.as_ref().map(|(m, _, _)| m.clone()),
+            parity_report: self.parity_report.clone(),
+            active_zoom_pct: if self.overlay_view.is_some() {
+                100
+            } else {
+                self.active_tab_id
+                    .as_ref()
+                    .and_then(|id| self.tabs.iter().find(|t| &t.id == id))
+                    .map(|t| {
+                        let host = normalize_host(&t.url);
+                        self.site_prefs
+                            .iter()
+                            .find(|p| p.host == host)
+                            .map(|p| p.zoom_pct)
+                            .unwrap_or(100)
+                    })
+                    .unwrap_or(100)
+            },
+            closed_tabs_count: self.closed_tabs_stack.len(),
+            snapshots: self.db.list_snapshots().unwrap_or_default(),
+            focus_mode: self.focus_mode,
+            pending_auto_heal: self.pending_auto_heal.clone(),
+            blocked_by_site: self.blocker.blocked_hosts_snapshot(),
+        }
+    }
+
+    pub(crate) fn persist_window_geometry(&mut self, window: &Window) {
+        let is_max = window.is_maximized();
+        self.settings.window_maximized = is_max;
+        self.settings.sidebar_width = self.sidebar_width.clamp(200, 360);
+        self.settings.sidebar_collapsed = self.sidebar_collapsed;
+        if !is_max && !self.is_fullscreen && !self.html_fullscreen {
+            let scale = window.scale_factor();
+            let sz = window.inner_size().to_logical::<f64>(scale);
+            if sz.width >= 400.0 && sz.height >= 360.0 {
+                self.settings.window_width = sz.width.round() as u32;
+                self.settings.window_height = sz.height.round() as u32;
+            }
+            if let Ok(pos) = window.outer_position() {
+                let lpos = pos.to_logical::<f64>(scale);
+                self.settings.window_x = Some(lpos.x.round() as i32);
+                self.settings.window_y = Some(lpos.y.round() as i32);
+            }
+        }
+        let _ = self.db.save_settings(&self.settings);
+    }
+
+    pub(crate) fn snapshot_json(&self, window: &Window) -> Value {
+        let mut val = serde_json::to_value(self.snapshot(window)).unwrap_or_else(|_| json!({}));
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
+            obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
+        }
+        val
+    }
+
+    pub(crate) fn push_js(&self, wv: &WebView, event: &str, data: Value) {
+        let payload = json!({ "event": event, "data": data });
+        let escaped = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+        let _ = wv.evaluate_script(&format!("window.__velaReceive && window.__velaReceive({escaped});"));
+    }
+
+    pub(crate) fn broadcast_state(&self, window: &Window) {
+        let snap = self.snapshot(window);
+        let mut val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
+            obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
+        }
+        self.push_js(&self.sidebar_wv, "state", val.clone());
+        self.push_js(&self.topbar_wv, "state", val.clone());
+        if let Some(ref nw) = self.notes_wv
+            && self.notes_open
+        {
+            self.push_js(nw, "state", val.clone());
+        }
+        if self.overlay_view.is_some() {
+            self.push_overlay_js("state", val);
+        }
+        if let Some(ref pk) = self.peek_win {
+            self.push_js(
+                &pk.bar_wv,
+                "peek_info",
+                json!({
+                    "url": pk.url,
+                    "engine": pk.engine.as_str(),
+                    "theme": self.settings.theme,
+                    "custom_theme": self.active_custom_theme()
+                }),
+            );
+        }
+        if let Some(ref mn) = self.mini_win {
+            let sp_name = self
+                .spaces
+                .iter()
+                .find(|s| s.id == self.active_space_id)
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| "Space".to_string());
+            self.push_js(
+                &mn.bar_wv,
+                "mini_info",
+                json!({
+                    "url": mn.url,
+                    "engine": mn.engine.as_str(),
+                    "space_name": sp_name,
+                    "theme": self.settings.theme,
+                    "custom_theme": self.active_custom_theme()
+                }),
+            );
+        }
+        if let Ok(mut g) = self.telemetry.snapshot.lock() {
+            *g = Some(snap);
+        }
+        if let Ok(mut g) = self.telemetry.ram.lock() {
+            *g = self.ram.clone();
+        }
+        if let Ok(mut g) = self.telemetry.firefox_docked.lock() {
+            *g = self.firefox.is_embedded();
+        }
+        if let Ok(mut g) = self.telemetry.firefox_hwnd.lock() {
+            *g = self.firefox.dock_hwnd();
+        }
+        if let Ok(mut g) = self.telemetry.chrome_webviews.lock() {
+            *g = self.chrome_tabs.len();
+        }
+    }
+
+    pub(crate) fn poll_chrome_audio(&mut self) {
+        for (tid, wv) in &self.chrome_tabs {
+            let (playing, muted) = platform::webview_audio_state(wv);
+            if let Some(t) = self.tabs.iter_mut().find(|x| &x.id == tid) {
+                t.is_playing_audio = playing;
+            }
+            if muted {
+                self.muted_tab_ids.insert(tid.clone());
+            } else {
+                self.muted_tab_ids.remove(tid);
+            }
+        }
+    }
+
+    pub(crate) fn refresh_ram(&mut self) {
+        let chrome_roots: Vec<u32> = self.chrome_pids.iter().copied().collect();
+        let ff_roots = self.firefox.root_pids();
+        let ff_running = self.firefox.is_running();
+        self.ram = ProcessMemoryInspector::sample(
+            std::process::id(),
+            &chrome_roots,
+            &ff_roots,
+            &self.tabs,
+            self.blocker.blocked_count(),
+            ff_running,
+        );
+        if self.ram.total_ram_mb > self.ram_peak_mb {
+            self.ram_peak_mb = self.ram.total_ram_mb;
+        }
+        if let Ok(mut g) = self.telemetry.ram.lock() {
+            *g = self.ram.clone();
+        }
+    }
+
+    pub(crate) fn current_viewport_rect(&self, window: &Window) -> platform::ViewportRect {
+        let scale = window.scale_factor();
+        let phys = window.inner_size();
+        let win_w = (phys.width as f64 / scale).max(640.0) as i32;
+        let win_h = (phys.height as f64 / scale).max(420.0) as i32;
+        if (self.is_fullscreen || self.html_fullscreen) && self.overlay_view.is_none() {
+            return platform::ViewportRect {
+                x: 0,
+                y: 0,
+                width: (win_w as f64 * scale) as i32,
+                height: (win_h as f64 * scale) as i32,
+            };
+        }
+        let sb_w = if self.sidebar_collapsed {
+            MINI_SIDEBAR_W
+        } else {
+            self.sidebar_width.clamp(200, 360)
+        };
+        let right_x = sb_w;
+        let right_w = (win_w - sb_w).max(200);
+        let notes_slot = if self.notes_open && self.notes_wv.is_some() {
+            NOTES_W.min(right_w / 2)
+        } else {
+            0
+        };
+        let content_x = right_x + INSET;
+        let content_y = TOPBAR_H;
+        let content_w = (right_w - INSET * 2 - if notes_slot > 0 { notes_slot + INSET } else { 0 }).max(180);
+        let content_h = (win_h - TOPBAR_H - INSET).max(100);
+        platform::ViewportRect {
+            x: (content_x as f64 * scale) as i32,
+            y: (content_y as f64 * scale) as i32,
+            width: (content_w as f64 * scale) as i32,
+            height: (content_h as f64 * scale) as i32,
+        }
+    }
+
+    pub(crate) fn firefox_dock_ctx(&self, window: &Window) -> (isize, platform::ViewportRect, bool, DockMode) {
+        (
+            window_raw_handle_isize(window),
+            self.current_viewport_rect(window),
+            self.overlay_view.is_none(),
+            self.settings.dock_mode,
+        )
+    }
+
+    pub(crate) fn layout_viewports(
+        &mut self,
+        window: &Window,
+        #[cfg(target_os = "linux")] _gtk_fixed: &gtk::Fixed,
+    ) {
+        let scale = window.scale_factor();
+        let phys = window.inner_size();
+        let win_w = (phys.width as f64 / scale).max(400.0) as i32;
+        let win_h = (phys.height as f64 / scale).max(320.0) as i32;
+        let fs_active = (self.is_fullscreen || self.html_fullscreen || self.focus_mode) && self.overlay_view.is_none();
+        if fs_active {
+            let _ = self.sidebar_wv.set_visible(false);
+            let _ = self.topbar_wv.set_visible(false);
+            if let Some(ref nw) = self.notes_wv {
+                let _ = nw.set_visible(false);
+            }
+            if let Some(ref ov) = self.overlay_wv {
+                let _ = ov.set_visible(false);
+            }
+            let (primary_id, secondary_id) = if self.split.active {
+                (
+                    self.split.primary_tab_id.clone().or_else(|| self.active_tab_id.clone()),
+                    self.split.secondary_tab_id.clone(),
+                )
+            } else {
+                (self.active_tab_id.clone(), None)
+            };
+            let mut visible_chrome: HashMap<String, (i32, i32, i32, i32)> = HashMap::new();
+            let mut visible_ff: Option<(i32, i32, i32, i32)> = None;
+            if let Some(ref pid) = primary_id {
+                if let Some(ref sid) = secondary_id {
+                    let lw = ((win_w as f64) * self.split.split_ratio.clamp(0.25, 0.75)) as i32;
+                    for (tid, rx, rw) in [(pid, 0, lw), (sid, lw, win_w - lw)] {
+                        if let Some(t) = self.tabs.iter().find(|x| &x.id == tid) {
+                            match t.engine {
+                                CoreEngine::Chrome => { visible_chrome.insert(tid.clone(), (rx, 0, rw, win_h)); }
+                                CoreEngine::Firefox => { visible_ff = Some((rx, 0, rw, win_h)); }
+                            }
+                        }
+                    }
+                } else if let Some(t) = self.tabs.iter().find(|x| &x.id == pid) {
+                    match t.engine {
+                        CoreEngine::Chrome => { visible_chrome.insert(pid.clone(), (0, 0, win_w, win_h)); }
+                        CoreEngine::Firefox => { visible_ff = Some((0, 0, win_w, win_h)); }
+                    }
+                }
+            }
+            for (tid, wv) in &self.chrome_tabs {
+                if let Some(&(rx, ry, rw, rh)) = visible_chrome.get(tid) {
+                    let _ = wv.set_bounds(Rect {
+                        position: LogicalPosition::new(rx, ry).into(),
+                        size: LogicalSize::new(rw.max(50), rh.max(50)).into(),
+                    });
+                    let _ = wv.set_visible(true);
+                } else {
+                    let _ = wv.set_visible(false);
+                }
+            }
+            let parent_raw = window_raw_handle_isize(window);
+            if let Some((rx, ry, rw, rh)) = visible_ff {
+                let phys_rect = platform::ViewportRect {
+                    x: (rx as f64 * scale) as i32,
+                    y: (ry as f64 * scale) as i32,
+                    width: (rw as f64 * scale) as i32,
+                    height: (rh as f64 * scale) as i32,
+                };
+                let _ = self.firefox.sync_dock(parent_raw, phys_rect, true, self.settings.dock_mode);
+            } else {
+                let _ = self.firefox.sync_dock(parent_raw, self.current_viewport_rect(window), false, self.settings.dock_mode);
+            }
+            return;
+        }
+        let sb_w = if self.sidebar_collapsed {
+            MINI_SIDEBAR_W
+        } else {
+            self.sidebar_width.clamp(200, 360)
+        };
+        let right_x = sb_w;
+        let right_w = (win_w - sb_w).max(200);
+
+        // Sidebar is always pinned; the toggle button switches between full and 64px mini rail.
+        let _ = self.sidebar_wv.set_visible(true);
+        let _ = self.sidebar_wv.set_bounds(Rect {
+            position: LogicalPosition::new(0, 0).into(),
+            size: LogicalSize::new(sb_w, win_h).into(),
+        });
+
+        let _ = self.topbar_wv.set_visible(true);
+        let _ = self.topbar_wv.set_bounds(Rect {
+            position: LogicalPosition::new(right_x, 0).into(),
+            size: LogicalSize::new(right_w, TOPBAR_H).into(),
+        });
+
+        let overlay_open = self.overlay_view.is_some();
+        if overlay_open {
+            self.ensure_overlay_wv(window, #[cfg(target_os = "linux")] _gtk_fixed);
+            if let Some(ref ov) = self.overlay_wv {
+                let _ = ov.set_visible(true);
+                let _ = ov.set_bounds(Rect {
+                    position: LogicalPosition::new(right_x, TOPBAR_H).into(),
+                    size: LogicalSize::new(right_w, (win_h - TOPBAR_H).max(100)).into(),
+                });
+            }
+            for wv in self.chrome_tabs.values() {
+                let _ = wv.set_visible(false);
+            }
+            if let Some(ref nw) = self.notes_wv {
+                let _ = nw.set_visible(false);
+            }
+            let (parent_raw, vp_rect, _, mode) = self.firefox_dock_ctx(window);
+            let _ = self.firefox.sync_dock(parent_raw, vp_rect, false, mode);
+            return;
+        } else if self.overlay_wv.is_some() {
+            // Destroy idle overlay WebView2 to reclaim renderer RAM during active browsing.
+            self.overlay_wv = None;
+        }
+
+        let notes_slot = if self.notes_open && self.notes_wv.is_some() {
+            NOTES_W.min(right_w / 2)
+        } else {
+            0
+        };
+        if let Some(ref nw) = self.notes_wv {
+            let _ = nw.set_visible(self.notes_open);
+            if self.notes_open {
+                let _ = nw.set_bounds(Rect {
+                    position: LogicalPosition::new(win_w - notes_slot - INSET, TOPBAR_H).into(),
+                    size: LogicalSize::new(notes_slot, (win_h - TOPBAR_H - INSET).max(100)).into(),
+                });
+            }
+        }
+
+        let content_x = right_x + INSET;
+        let content_y = TOPBAR_H;
+        let content_w = (right_w - INSET * 2 - if notes_slot > 0 { notes_slot + INSET } else { 0 }).max(180);
+        let content_h = (win_h - TOPBAR_H - INSET).max(100);
+
+        let (primary_id, secondary_id) = if self.split.active {
+            (
+                self.split.primary_tab_id.clone().or_else(|| self.active_tab_id.clone()),
+                self.split.secondary_tab_id.clone(),
+            )
+        } else {
+            (self.active_tab_id.clone(), None)
+        };
+
+        let mut visible_chrome: HashMap<String, (i32, i32, i32, i32)> = HashMap::new();
+        let mut visible_ff: Option<(i32, i32, i32, i32)> = None;
+
+        let assign = |tid: &str,
+                      rx: i32,
+                      ry: i32,
+                      rw: i32,
+                      rh: i32,
+                      tabs: &[Tab],
+                      vc: &mut HashMap<String, (i32, i32, i32, i32)>,
+                      vff: &mut Option<(i32, i32, i32, i32)>| {
+            if let Some(t) = tabs.iter().find(|x| x.id == tid) {
+                match t.engine {
+                    CoreEngine::Chrome => {
+                        vc.insert(tid.to_string(), (rx, ry, rw, rh));
+                    }
+                    CoreEngine::Firefox => {
+                        *vff = Some((rx, ry, rw, rh));
+                    }
+                }
+            }
+        };
+
+        if let Some(ref pid) = primary_id {
+            if let Some(ref sid) = secondary_id {
+                let left_w = ((content_w as f64) * self.split.split_ratio.clamp(0.25, 0.75)) as i32;
+                let gap = 3;
+                assign(pid, content_x, content_y, left_w - gap, content_h, &self.tabs, &mut visible_chrome, &mut visible_ff);
+                assign(sid, content_x + left_w + gap, content_y, content_w - left_w - gap, content_h, &self.tabs, &mut visible_chrome, &mut visible_ff);
+            } else {
+                assign(pid, content_x, content_y, content_w, content_h, &self.tabs, &mut visible_chrome, &mut visible_ff);
+            }
+        }
+
+        for (tid, wv) in &self.chrome_tabs {
+            if let Some(&(rx, ry, rw, rh)) = visible_chrome.get(tid) {
+                let _ = wv.set_bounds(Rect {
+                    position: LogicalPosition::new(rx, ry).into(),
+                    size: LogicalSize::new(rw.max(50), rh.max(50)).into(),
+                });
+                let _ = wv.set_visible(true);
+            } else {
+                let _ = wv.set_visible(false);
+            }
+        }
+
+        let parent_raw = window_raw_handle_isize(window);
+        if let Some((rx, ry, rw, rh)) = visible_ff {
+            let phys_rect = platform::ViewportRect {
+                x: (rx as f64 * scale) as i32,
+                y: (ry as f64 * scale) as i32,
+                width: (rw as f64 * scale) as i32,
+                height: (rh as f64 * scale) as i32,
+            };
+            let _ = self
+                .firefox
+                .sync_dock(parent_raw, phys_rect, true, self.settings.dock_mode);
+        } else {
+            let vp_rect = self.current_viewport_rect(window);
+            let _ = self
+                .firefox
+                .sync_dock(parent_raw, vp_rect, false, self.settings.dock_mode);
+        }
+    }
+
+    pub(crate) fn schedule_firefox_dock_retries(&self) {
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            for _ in 0..70 {
+                std::thread::sleep(Duration::from_millis(50));
+                if p.send_event(UserEvent::DockRetry).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    pub(crate) fn close_tab_by_id(
+        &mut self,
+        tid: &str,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == tid) else {
+            return;
+        };
+        let removed = self.tabs.remove(idx);
+        if removed.engine == CoreEngine::Chrome {
+            self.chrome_tabs.remove(tid);
+        } else {
+            self.firefox.close_tab(tid);
+        }
+        let is_private = removed.space_id == PRIVATE_SPACE_ID;
+        if !is_private {
+            let _ = self.db.delete_tab(tid);
+            self.closed_tabs_stack.push(removed.clone());
+            if self.closed_tabs_stack.len() > 25 {
+                self.closed_tabs_stack.remove(0);
+            }
+        }
+        self.space_last_tab.retain(|_, v| v != tid);
+
+        if self.split.active
+            && (self.split.primary_tab_id.as_deref() == Some(tid)
+                || self.split.secondary_tab_id.as_deref() == Some(tid))
+        {
+            self.split.active = false;
+            self.split.secondary_tab_id = None;
+        }
+
+        let was_active = self.active_tab_id.as_deref() == Some(tid);
+        if was_active {
+            let next_id = self
+                .tabs
+                .iter()
+                .find(|t| t.space_id == self.active_space_id)
+                .or_else(|| self.tabs.first())
+                .map(|t| t.id.clone());
+            if let Some(nid) = next_id {
+                let _ = self.activate_tab(&nid, window, #[cfg(target_os = "linux")] gtk_fixed);
+            } else {
+                self.active_tab_id = None;
+                let v = self.default_idle_overlay();
+                self.overlay_view = Some(v.clone());
+                if v == "home" {
+                    self.push_home_data();
+                }
+                self.push_overlay_js( "view", json!({ "view": v, "snapshot": self.snapshot_json(window) }));
+                self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+                        self.refresh_ram();
+                self.broadcast_state(window);
+            }
+        } else {
+            self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+                    self.refresh_ram();
+            self.broadcast_state(window);
+        }
+        self.push_js(
+            &self.sidebar_wv,
+            "toast",
+            json!({ "message": "Closed tab", "undo_action": "reopen_closed_tab" }),
+        );
+    }
+
+    pub(crate) fn build_combined_init_script(&self, target_url: &str) -> String {
+        let host = normalize_host(target_url);
+        let prefs = self
+            .site_prefs
+            .iter()
+            .find(|p| p.host == host)
+            .cloned()
+            .unwrap_or_else(|| SitePrefs {
+                host: host.clone(),
+                ..Default::default()
+            });
+        let mut s = TrackerBlocker::site_prefs_injection_snippet(&prefs);
+        if !prefs.compat_mode {
+            s.push('\n');
+            s.push_str(&self.blocker.block_script_snippet());
+            let reject_on = self.settings.cookie_reject_enabled && prefs.cookie_reject;
+            let reject_js = self.blocker.cookie_autoconsent_snippet(reject_on);
+            if !reject_js.is_empty() {
+                s.push('\n');
+                s.push_str(&reject_js);
+            }
+        }
+        if let Ok(scripts) = self.db.list_user_scripts() {
+            let extra = build_userscript_injection(&scripts);
+            if !extra.is_empty() {
+                s.push('\n');
+                s.push_str(&extra);
+            }
+        }
+        s.push_str(
+            r#"
+(function(){
+  if (window.__velaHooksInstalled) return;
+  window.__velaHooksInstalled = true;
+  document.addEventListener("click", (e) => {
+    if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (a && /^https?:\/\//i.test(a.href) && window.ipc && typeof window.ipc.postMessage === "function") {
+      e.preventDefault();
+      e.stopPropagation();
+      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "peek_link", url: a.href })); } catch {}
+    }
+  }, true);
+  window.__velaSyncEnabled = false;
+  window.__velaSyncIgnore = false;
+  window.__velaSyncScroll = (on) => { window.__velaSyncEnabled = Boolean(on); };
+  let scrollTimer = 0;
+  window.addEventListener("scroll", () => {
+    if (!window.__velaSyncEnabled || window.__velaSyncIgnore) return;
+    if (scrollTimer) return;
+    scrollTimer = setTimeout(() => {
+      scrollTimer = 0;
+      const max = Math.max(1, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+      const ratio = Math.min(1, Math.max(0, window.scrollY / max));
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        try { window.ipc.postMessage(JSON.stringify({ vela_internal: "sync_scroll", ratio })); } catch {}
+      }
+    }, 45);
+  }, { passive: true });
+  window.__velaErrCount = 0;
+  window.__velaBrokenSent = false;
+  const onRuntimeErr = () => {
+    window.__velaErrCount++;
+    if (window.__velaErrCount >= 3 && !window.__velaBrokenSent && window.ipc && typeof window.ipc.postMessage === "function") {
+      window.__velaBrokenSent = true;
+      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "page_broken", url: location.href, errors: window.__velaErrCount })); } catch {}
+    }
+  };
+  window.addEventListener("error", onRuntimeErr);
+  window.addEventListener("unhandledrejection", onRuntimeErr);
+  window.__velaLinkToRight = false;
+  window.__velaSetLinkToRight = (on) => { window.__velaLinkToRight = Boolean(on); };
+  document.addEventListener("click", (e) => {
+    if (!window.__velaLinkToRight || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (a && /^https?:\/\//i.test(a.href) && window.ipc && typeof window.ipc.postMessage === "function") {
+      e.preventDefault();
+      e.stopPropagation();
+      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "link_to_right", url: a.href })); } catch {}
+    }
+  }, true);
+  const ensureHoverPill = () => {
+    let el = document.getElementById("vela-hover-url");
+    if (!el && document.documentElement) {
+      el = document.createElement("div");
+      el.id = "vela-hover-url";
+      el.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483645;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 9px;border-radius:6px;background:rgba(15,15,15,0.9);color:#f6f1e7;font:600 11px/1.2 system-ui,sans-serif;pointer-events:none;opacity:0;transition:opacity 100ms;";
+      document.documentElement.appendChild(el);
+    }
+    return el;
+  };
+  document.addEventListener("mouseover", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    const el = ensureHoverPill();
+    if (!el) return;
+    if (a && /^https?:\/\//i.test(a.href)) { el.textContent = a.href; el.style.opacity = "1"; }
+    else el.style.opacity = "0";
+  }, { passive: true });
+  document.addEventListener("mouseout", (e) => {
+    if (e.target && e.target.closest && e.target.closest("a[href]")) {
+      const el = document.getElementById("vela-hover-url");
+      if (el) el.style.opacity = "0";
+    }
+  }, { passive: true });
+  const reportLogin = () => {
+    if (document.querySelector('input[type="password"]') && window.ipc && typeof window.ipc.postMessage === "function") {
+      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "login_form", origin: location.href })); } catch {}
+    }
+  };
+  setTimeout(reportLogin, 600);
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    if (!f || !f.querySelector || !window.ipc || typeof window.ipc.postMessage !== "function") return;
+    const pw = f.querySelector('input[type="password"]');
+    if (!pw || !pw.value) return;
+    const u = f.querySelector('input[type="email"],input[name*="user" i],input[name*="mail" i],input[type="text"]');
+    try { window.ipc.postMessage(JSON.stringify({ vela_internal: "login_submit", origin: location.href, username: (u && u.value) || "", password: pw.value })); } catch {}
+  }, true);
+})();
+"#,
+        );
+        s
+    }
+
+    pub(crate) fn site_prefs_for_host(&self, host: &str) -> SitePrefs {
+        let norm = normalize_host(host);
+        self.site_prefs
+            .iter()
+            .find(|p| p.host == norm)
+            .cloned()
+            .unwrap_or_else(|| SitePrefs {
+                host: norm,
+                ..Default::default()
+            })
+    }
+
+    pub(crate) fn apply_live_site_prefs(&self, tab_id: &str, prefs: &SitePrefs) {
+        let snippet = TrackerBlocker::site_prefs_injection_snippet(prefs);
+        let mut js = String::new();
+        if prefs.zoom_pct == 100 {
+            js.push_str("try { (document.documentElement || document.body).style.zoom = ''; } catch {}\n");
+        }
+        if !prefs.dark_page || prefs.compat_mode {
+            js.push_str("try { document.getElementById('vela-dark-page')?.remove(); } catch {}\n");
+        }
+        if prefs.zapped_selectors.is_empty() || prefs.compat_mode {
+            js.push_str("try { document.getElementById('vela-zaps')?.remove(); } catch {}\n");
+        }
+        if prefs.compat_mode {
+            js.push_str("try { document.getElementById('vela-boost')?.remove(); } catch {}\n");
+        }
+        js.push_str(&snippet);
+        self.eval_on_tab(tab_id, &js);
+    }
+
+    pub(crate) fn ensure_tab_loaded(
+        &mut self,
+        tab_id: &str,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) -> Result<(), String> {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return Err("tab not found".to_string());
+        };
+        let url = self.tabs[idx].url.clone();
+        let engine = self.tabs[idx].engine;
+        let space_id = self.tabs[idx].space_id.clone();
+        let is_private = space_id == PRIVATE_SPACE_ID;
+        let now = Utc::now().timestamp_millis();
+
+        match engine {
+            CoreEngine::Chrome => {
+                if let Some(wv) = self.chrome_tabs.get(tab_id) {
+                    if self.tabs[idx].sleep_state == TabSleepState::Suspended {
+                        platform::webview_resume(wv);
+                        platform::webview_set_low_memory(wv, false);
+                    }
+                    self.tabs[idx].sleep_state = TabSleepState::Active;
+                    self.tabs[idx].last_active_ms = now;
+                    if !is_private {
+                        let _ = self.db.upsert_tab(&self.tabs[idx]);
+                    }
+                    return Ok(());
+                }
+                let tid_title = tab_id.to_string();
+                let tid_nav = tab_id.to_string();
+                let tid_ipc = tab_id.to_string();
+                let proxy_t = self.proxy.clone();
+                let proxy_n = self.proxy.clone();
+                let proxy_nw = self.proxy.clone();
+                let proxy_dl_s = self.proxy.clone();
+                let proxy_dl_c = self.proxy.clone();
+                let proxy_ipc = self.proxy.clone();
+                let dl_base = dirs::download_dir().unwrap_or_else(|| self.data_dir.join("downloads"));
+                let blocker = Arc::clone(&self.blocker);
+                let init_js = self.build_combined_init_script(&url);
+                let target = if url.is_empty() { "about:blank".to_string() } else { url.clone() };
+
+                let mut builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+                    .with_url(&target)
+                    .with_initialization_script(&init_js)
+                    .with_document_title_changed_handler(move |title| {
+                        let _ = proxy_t.send_event(UserEvent::TabTitle { tab_id: tid_title.clone(), title });
+                    })
+                    .with_navigation_handler(move |next_url| {
+                        if blocker.should_block(&next_url, None) {
+                            return false;
+                        }
+                        let _ = proxy_n.send_event(UserEvent::TabNavigated { tab_id: tid_nav.clone(), url: next_url });
+                        true
+                    })
+                    .with_new_window_req_handler(move |new_url, _features| {
+                        if !new_url.is_empty() && new_url != "about:blank" {
+                            let _ = proxy_nw.send_event(UserEvent::OpenUrlInNewTab(new_url));
+                        }
+                        wry::NewWindowResponse::Deny
+                    })
+                    .with_download_started_handler(move |dl_url, dl_path| {
+                        let _ = std::fs::create_dir_all(&dl_base);
+                        let fname = dl_path
+                            .file_name()
+                            .map(|f| f.to_string_lossy().to_string())
+                            .or_else(|| {
+                                url::Url::parse(&dl_url)
+                                    .ok()
+                                    .and_then(|u| u.path_segments()?.next_back().map(|s| s.to_string()))
+                                    .filter(|s| !s.is_empty())
+                            })
+                            .unwrap_or_else(|| format!("download-{}", Utc::now().timestamp()));
+                        let dest = dl_base.join(&fname);
+                        *dl_path = dest.clone();
+                        let _ = proxy_dl_s.send_event(UserEvent::DownloadStarted {
+                            url: dl_url,
+                            filename: fname,
+                            path: dest.to_string_lossy().to_string(),
+                        });
+                        true
+                    })
+                    .with_download_completed_handler(move |dl_url, dl_path, success| {
+                        let _ = proxy_dl_c.send_event(UserEvent::DownloadCompleted {
+                            url: dl_url,
+                            path: dl_path.map(|p| p.to_string_lossy().to_string()),
+                            success,
+                        });
+                    })
+                    .with_ipc_handler(move |req| {
+                        if let Ok(v) = serde_json::from_str::<Value>(req.body()) {
+                            match v.get("vela_internal").and_then(|x| x.as_str()).unwrap_or("") {
+                                "zap_selector" => {
+                                    if let Some(sel) = v.get("selector").and_then(|x| x.as_str()) {
+                                        let _ = proxy_ipc.send_event(UserEvent::ZapSelectorCaptured {
+                                            tab_id: tid_ipc.clone(),
+                                            selector: sel.to_string(),
+                                        });
+                                    }
+                                }
+                                "peek_link" => {
+                                    if let Some(u) = v.get("url").and_then(|x| x.as_str())
+                                        && (u.starts_with("https://") || u.starts_with("http://"))
+                                        && u.len() <= 2048
+                                    {
+                                        let _ = proxy_ipc.send_event(UserEvent::PeekUrl {
+                                            url: u.to_string(),
+                                            engine: CoreEngine::Chrome,
+                                        });
+                                    }
+                                }
+                                "clip_note" => {
+                                    let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Clipped Page").to_string();
+                                    let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let excerpt = v.get("excerpt").and_then(|x| x.as_str()).unwrap_or("").chars().take(3000).collect();
+                                    let _ = proxy_ipc.send_event(UserEvent::ClipNoteCaptured {
+                                        tab_id: tid_ipc.clone(),
+                                        title,
+                                        url,
+                                        excerpt,
+                                    });
+                                }
+                                "sync_scroll" => {
+                                    if let Some(ratio) = v.get("ratio").and_then(|x| x.as_f64()) {
+                                        let _ = proxy_ipc.send_event(UserEvent::ScrollSync {
+                                            tab_id: tid_ipc.clone(),
+                                            ratio: ratio.clamp(0.0, 1.0),
+                                        });
+                                    }
+                                }
+                                "find_count" => {
+                                    let current = v.get("current").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                                    let total = v.get("total").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                                    let _ = proxy_ipc.send_event(UserEvent::FindCount {
+                                        tab_id: tid_ipc.clone(),
+                                        current,
+                                        total,
+                                    });
+                                }
+                                "login_form" => {
+                                    let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let _ = proxy_ipc.send_event(UserEvent::LoginFormDetected {
+                                        tab_id: tid_ipc.clone(),
+                                        origin,
+                                    });
+                                }
+                                "login_submit" => {
+                                    let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let username = v.get("username").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    if !password.is_empty() {
+                                        let _ = proxy_ipc.send_event(UserEvent::LoginSubmitted {
+                                            tab_id: tid_ipc.clone(),
+                                            origin,
+                                            username,
+                                            password,
+                                        });
+                                    }
+                                }
+                                "parity" => {
+                                    if let Ok(metrics) = serde_json::from_value::<ParityPaneMetrics>(v.clone()) {
+                                        let _ = proxy_ipc.send_event(UserEvent::ParitySample { metrics });
+                                    }
+                                }
+                                "page_broken" => {
+                                    let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let errors = v.get("errors").and_then(|x| x.as_u64()).unwrap_or(3) as u32;
+                                    let _ = proxy_ipc.send_event(UserEvent::PageBroken { tab_id: tid_ipc.clone(), url, errors });
+                                }
+                                "link_to_right" => {
+                                    if let Some(url) = v.get("url").and_then(|x| x.as_str()) {
+                                        let _ = proxy_ipc.send_event(UserEvent::LinkToRight { url: url.to_string() });
+                                    }
+                                }
+                                "tracker_blocked" => {
+                                    let ph = v.get("page_host").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let th = v.get("tracker_host").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    if !ph.is_empty() && !th.is_empty() {
+                                        let _ = proxy_ipc.send_event(UserEvent::TrackerBlocked { page_host: ph, tracker_host: th });
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    });
+
+                // Per-Space Session Containers + ephemeral InPrivate Space (same WebContext, 0 extra browser processes)
+                if is_private {
+                    builder = builder.with_incognito(true);
+                } else if space_id != "space-personal" {
+                    #[cfg(target_os = "windows")]
+                    {
+                        use wry::WebViewBuilderExtWindows;
+                        builder = builder.with_profile_name(sanitize_space_profile(&space_id));
+                    }
+                }
+
+                let wv = build_styled_webview(
+                    builder,
+                    window,
+                    #[cfg(target_os = "linux")]
+                    gtk_fixed,
+                    Rect {
+                        position: LogicalPosition::new(262, TOPBAR_H).into(),
+                        size: LogicalSize::new(900, 700).into(),
+                    },
+                )
+                .map_err(|e| format!("Chrome Core WebView error: {e}"))?;
+
+                let p_sc = self.proxy.clone();
+                platform::webview_attach_accelerators(
+                    &wv,
+                    self.fullscreen_flag.clone(),
+                    self.custom_shortcuts.clone(),
+                    move |cmd| {
+                        let _ = p_sc.send_event(UserEvent::Shortcut(cmd.to_string()));
+                    },
+                );
+                platform::webview_attach_permission_handler(&wv, self.perm_cache.clone());
+
+                let p_fs = self.proxy.clone();
+                let tid_fs = tab_id.to_string();
+                platform::webview_attach_fullscreen_handler(&wv, move |fs| {
+                    let _ = p_fs.send_event(UserEvent::HtmlFullscreenChanged {
+                        tab_id: tid_fs.clone(),
+                        fullscreen: fs,
+                    });
+                });
+
+                let p_cm = self.proxy.clone();
+                let cm_spaces: Vec<(String, String)> = self
+                    .spaces
+                    .iter()
+                    .filter(|s| s.id != PRIVATE_SPACE_ID)
+                    .take(2)
+                    .map(|s| (s.id.clone(), s.name.clone()))
+                    .collect();
+                platform::webview_attach_context_menu(&wv, cm_spaces, move |action| {
+                    let _ = p_cm.send_event(UserEvent::WebContextMenu(action));
+                });
+
+                if let Some(pid) = platform::webview_browser_pid(&wv) {
+                    self.chrome_pids.insert(pid);
+                }
+                if !is_private
+                    && let Ok(exts) = self.db.list_extensions()
+                {
+                    for ext in exts {
+                        if ext.enabled && ext.kind == "chrome_unpacked"
+                            && let Some(ref p) = ext.install_path
+                        {
+                            let _ = platform::webview_add_extension(&wv, p);
+                        }
+                    }
+                }
+                self.chrome_tabs.insert(tab_id.to_string(), wv);
+            }
+            CoreEngine::Firefox => {
+                if self.tabs[idx].sleep_state == TabSleepState::Active && self.firefox.has_tab(tab_id) {
+                    self.tabs[idx].last_active_ms = now;
+                    return Ok(());
+                }
+                let dock_ctx = Some(self.firefox_dock_ctx(window));
+                self.firefox.open_or_navigate(tab_id, &url, &space_id, dock_ctx)?;
+                let prefs = self.site_prefs_for_host(&normalize_host(&url));
+                self.apply_live_site_prefs(tab_id, &prefs);
+                self.schedule_firefox_dock_retries();
+            }
+        }
+
+        self.tabs[idx].sleep_state = TabSleepState::Active;
+        self.tabs[idx].last_active_ms = now;
+        if !is_private {
+            let _ = self.db.upsert_tab(&self.tabs[idx]);
+            let _ = self.db.record_visit(&url, &self.tabs[idx].title, None, None);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn activate_tab(
+        &mut self,
+        tab_id: &str,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) -> Result<(), String> {
+        if self.overlay_view.take().is_some() {
+            self.overlay_wv = None;
+        }
+        self.mark_onboarding_completed();
+        self.ensure_tab_loaded(tab_id, window, #[cfg(target_os = "linux")] gtk_fixed)?;
+        self.active_tab_id = Some(tab_id.to_string());
+        if self.split.active {
+            self.split.primary_tab_id = Some(tab_id.to_string());
+        }
+        if let Some(t) = self.tabs.iter().find(|x| x.id == tab_id) {
+            self.active_space_id = t.space_id.clone();
+            self.space_last_tab.insert(t.space_id.clone(), tab_id.to_string());
+            if t.engine == CoreEngine::Firefox {
+                self.firefox.activate_tab(tab_id);
+            }
+        }
+        self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+                self.refresh_ram();
+        self.broadcast_state(window);
+        Ok(())
+    }
+
+    pub(crate) fn is_focus_blocked(&self, url: &str) -> bool {
+        if !self.focus_mode {
+            return false;
+        }
+        let host = normalize_host(url);
+        if host.is_empty() {
+            return false;
+        }
+        self.settings.focus_blocked_domains.iter().any(|d| {
+            let nd = normalize_host(d);
+            !nd.is_empty() && (host == nd || host.ends_with(&format!(".{nd}")))
+        })
+    }
+
+    pub(crate) fn sync_link_to_right_flags(&self) {
+        let on = self.split.active && self.split.link_to_right;
+        let primary = self.split.primary_tab_id.as_deref();
+        for t in &self.tabs {
+            let flag = on && Some(t.id.as_str()) == primary;
+            let js = format!("try {{ window.__velaSetLinkToRight && window.__velaSetLinkToRight({flag}); }} catch {{}}");
+            self.eval_on_tab(&t.id, &js);
+        }
+    }
+
+    pub(crate) fn create_tab(
+        &mut self,
+        url: &str,
+        engine: Option<CoreEngine>,
+        group: TabGroupKind,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) -> Result<String, String> {
+        let engines = self.db.list_search_engines().unwrap_or_default();
+        let resolved = if url.is_empty() {
+            "about:blank".to_string()
+        } else {
+            vela_core::db::resolve_omnibox_input(url, &engines)
+        };
+        if self.is_focus_blocked(&resolved) {
+            let h = normalize_host(&resolved);
+            self.push_js(
+                &self.sidebar_wv,
+                "toast",
+                json!({ "message": format!("Blocked by Focus Mode: {h} (Ctrl+Shift+F to exit)") }),
+            );
+            return Err(format!("Blocked by Focus Mode: {h}"));
+        }
+        let mut target_space = self.active_space_id.clone();
+        let eng = if let Some(explicit) = engine {
+            explicit
+        } else if let Some(rule) = match_domain_route(&resolved, &self.domain_routes).cloned() {
+            if let Some(ref sp_id) = rule.space_id
+                && self.spaces.iter().any(|s| &s.id == sp_id)
+            {
+                target_space = sp_id.clone();
+                self.active_space_id = sp_id.clone();
+            }
+            let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { "Chrome Core" };
+            self.push_js(
+                &self.sidebar_wv,
+                "toast",
+                json!({ "message": format!("Routed to {label} ({})", rule.pattern) }),
+            );
+            rule.engine
+        } else {
+            self.settings.default_engine
+        };
+        let id = format!("tab-{}", Uuid::new_v4());
+        let now = Utc::now().timestamp_millis();
+        let tab = Tab {
+            id: id.clone(),
+            space_id: target_space,
+            folder_id: None,
+            group_kind: group,
+            title: if resolved == "about:blank" { "New Tab".to_string() } else { resolved.clone() },
+            url: resolved,
+            favicon_url: None,
+            engine: eng,
+            sleep_state: TabSleepState::Hibernated,
+            is_playing_audio: false,
+            is_pinned_audio: false,
+            scroll_y: 0.0,
+            last_active_ms: now,
+            sort_order: self.tabs.len() as i64,
+        };
+                let is_priv = tab.space_id == PRIVATE_SPACE_ID;
+        if !is_priv {
+            let _ = self.db.upsert_tab(&tab);
+        }
+        self.tabs.push(tab);
+        self.activate_tab(&id, window, #[cfg(target_os = "linux")] gtk_fixed)?;
+        Ok(id)
+    }
+
+    pub(crate) fn switch_tab_engine(
+        &mut self,
+        tab_id: &str,
+        target_engine: CoreEngine,
+        carry_cookies: bool,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) -> Result<(), String> {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return Err("tab not found".to_string());
+        };
+        let old_engine = self.tabs[idx].engine;
+        if old_engine == target_engine {
+            return Ok(());
+        }
+        let url = self.tabs[idx].url.clone();
+
+        let mut cookies_to_carry: Vec<PortableCookie> = Vec::new();
+        if carry_cookies && let Ok(parsed) = url::Url::parse(&url) && let Some(domain) = parsed.host_str() {
+            match old_engine {
+                CoreEngine::Chrome => {
+                    if let Some(wv) = self.chrome_tabs.get(tab_id)
+                        && let Ok(list) = wv.cookies_for_url(&url)
+                    {
+                        for c in list {
+                            cookies_to_carry.push(PortableCookie {
+                                name: c.name().to_string(),
+                                value: c.value().to_string(),
+                                domain: c.domain().unwrap_or(domain).to_string(),
+                                path: c.path().unwrap_or("/").to_string(),
+                                expires_unix: None,
+                                is_secure: c.secure().unwrap_or(false),
+                                is_http_only: c.http_only().unwrap_or(false),
+                                same_site: "lax".to_string(),
+                            });
+                        }
+                    }
+                }
+                CoreEngine::Firefox => {
+                    cookies_to_carry = self.firefox.export_cookies(Some(domain));
+                }
+            }
+        }
+
+        match old_engine {
+            CoreEngine::Chrome => { self.chrome_tabs.remove(tab_id); }
+            CoreEngine::Firefox => { self.firefox.close_tab(tab_id); }
+        }
+        self.tabs[idx].engine = target_engine;
+        self.tabs[idx].sleep_state = TabSleepState::Hibernated;
+        self.persist_tab(&self.tabs[idx]);
+
+        if target_engine == CoreEngine::Firefox && !cookies_to_carry.is_empty() {
+            self.apply_cookies_to_tab(tab_id, CoreEngine::Firefox, &cookies_to_carry, window);
+        }
+
+        self.activate_tab(tab_id, window, #[cfg(target_os = "linux")] gtk_fixed)?;
+
+        if target_engine == CoreEngine::Chrome && !cookies_to_carry.is_empty() {
+            self.apply_cookies_to_tab(tab_id, CoreEngine::Chrome, &cookies_to_carry, window);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn hibernate_tab(&mut self, tab_id: &str) {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return;
+        };
+        match self.tabs[idx].engine {
+            CoreEngine::Chrome => { self.chrome_tabs.remove(tab_id); }
+            CoreEngine::Firefox => { self.firefox.close_tab(tab_id); }
+        }
+        self.tabs[idx].sleep_state = TabSleepState::Hibernated;
+        self.persist_tab(&self.tabs[idx]);
+    }
+
+    pub(crate) fn suspend_tab(&mut self, tab_id: &str, low_mem_only: bool) {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return;
+        };
+        if self.tabs[idx].engine == CoreEngine::Chrome
+            && let Some(wv) = self.chrome_tabs.get(tab_id)
+        {
+            // Never mix TrySuspend and LowMemoryTarget concurrently on the same tab.
+            if low_mem_only {
+                platform::webview_set_low_memory(wv, true);
+            } else {
+                platform::webview_try_suspend(wv);
+            }
+            self.tabs[idx].sleep_state = TabSleepState::Suspended;
+            self.persist_tab(&self.tabs[idx]);
+        }
+    }
+
+    pub(crate) fn trim_and_sleep_all_inactive(&mut self, window: &Window) {
+        let mut protected: HashSet<String> = HashSet::new();
+        if let Some(ref id) = self.active_tab_id { protected.insert(id.clone()); }
+        if self.split.active {
+            if let Some(ref id) = self.split.primary_tab_id { protected.insert(id.clone()); }
+            if let Some(ref id) = self.split.secondary_tab_id { protected.insert(id.clone()); }
+        }
+        let ids: Vec<String> = self
+            .tabs
+            .iter()
+            .filter(|t| !protected.contains(&t.id) && t.sleep_state != TabSleepState::Hibernated)
+            .map(|t| t.id.clone())
+            .collect();
+        for id in ids { self.hibernate_tab(&id); }
+        if !self.firefox.has_awake_tabs() { self.firefox.shutdown(); }
+        let mut trim_pids = vec![std::process::id()];
+        trim_pids.extend(self.chrome_pids.iter().copied());
+        ProcessMemoryInspector::trim_working_set(&ProcessMemoryInspector::collect_descendants(&trim_pids));
+                self.refresh_ram();
+        self.broadcast_state(window);
+    }
+
+    pub(crate) fn toggle_command_bar(
+        &mut self,
+        window: &Window,
+        show: bool,
+        event_loop: Option<&tao::event_loop::EventLoopWindowTarget<UserEvent>>,
+    ) {
+        self.cmd_visible = show;
+        if show {
+            if self.cmd_panel.is_none()
+                && let Some(elwt) = event_loop
+                && let Ok(cmd_window) = WindowBuilder::new()
+                    .with_title("Vela Command Bar")
+                    .with_decorations(false)
+                    .with_always_on_top(true)
+                    .with_visible(false)
+                    .with_inner_size(LogicalSize::new(640.0, 420.0))
+                    .build(elwt)
+            {
+                platform::apply_rounded_corners(window_raw_handle_isize(&cmd_window));
+                let proxy_cmd = self.proxy.clone();
+                let mut b = WebViewBuilder::new_with_web_context(&mut self.web_context)
+                    .with_custom_protocol("vela".into(), make_protocol_handler())
+                    .with_url("vela://localhost/commandbar.html")
+                    .with_ipc_handler(move |req| {
+                        let _ = proxy_cmd.send_event(UserEvent::Ipc {
+                            source: "commandbar".into(),
+                            raw: req.body().clone(),
+                        });
+                    });
+                #[cfg(target_os = "windows")]
+                {
+                    use wry::WebViewBuilderExtWindows;
+                    b = b
+                        .with_additional_browser_args(SHARED_BROWSER_ARGS)
+                        .with_browser_extensions_enabled(true);
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    use tao::platform::unix::WindowExtUnix;
+                    use wry::WebViewBuilderExtUnix;
+                    if let Some(vbox) = cmd_window.default_vbox()
+                        && let Ok(cmd_wv) = b.build_gtk(vbox)
+                    {
+                        self.cmd_panel = Some((cmd_window, cmd_wv));
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                if let Ok(cmd_wv) = b.build(&cmd_window) {
+                    self.cmd_panel = Some((cmd_window, cmd_wv));
+                }
+            }
+            let Some((cmd_window, cmd_wv)) = self.cmd_panel.as_ref() else {
+                self.cmd_visible = false;
+                return;
+            };
+            self.cmd_opened_at = Some(std::time::Instant::now());
+            platform::webview_set_low_memory(cmd_wv, false);
+            let pos = window.outer_position().unwrap_or_default();
+            let scale = window.scale_factor();
+            let win_size = window.inner_size().to_logical::<f64>(scale);
+            let cw = 640.0;
+            let x = (pos.x as f64 / scale) + (win_size.width - cw) / 2.0;
+            let y = (pos.y as f64 / scale) + 84.0;
+            cmd_window.set_outer_position(LogicalPosition::new(x, y));
+            cmd_window.set_visible(true);
+            cmd_window.set_focus();
+            let _ = cmd_wv.focus();
+            let engines = self.db.list_search_engines().unwrap_or_default();
+            let initial = self.db.search_command_bar("", &self.tabs).unwrap_or_default();
+            let active_eng = self
+                .active_tab_id
+                .as_ref()
+                .and_then(|id| self.tabs.iter().find(|t| &t.id == id))
+                .map(|t| t.engine)
+                .unwrap_or(self.settings.default_engine);
+            self.push_js(
+                cmd_wv,
+                "open",
+                json!({
+                    "results": initial,
+                    "engines": engines,
+                    "default_engine": active_eng,
+                    "theme": self.settings.theme,
+                    "custom_theme": self.active_custom_theme()
+                }),
+            );
+        } else {
+            self.cmd_opened_at = None;
+            if let Some((cmd_window, cmd_wv)) = self.cmd_panel.as_ref() {
+                cmd_window.set_visible(false);
+                platform::webview_set_low_memory(cmd_wv, true);
+            }
+        }
+    }
+
+    pub(crate) fn open_float_window(
+        &mut self,
+        is_peek: bool,
+        url: &str,
+        engine: CoreEngine,
+        event_loop: &tao::event_loop::EventLoopWindowTarget<UserEvent>,
+        parent: &Window,
+    ) -> Result<(), String> {
+        let resolved = if url.is_empty() {
+            "https://developer.mozilla.org/".to_string()
+        } else {
+            url.to_string()
+        };
+        let (w, h, bar_h, title, bar_url) = if is_peek {
+            (920.0, 660.0, 44.0, "Vela Peek", "vela://localhost/peek.html")
+        } else {
+            (520.0, 680.0, 46.0, "Vela Mini", "vela://localhost/mini.html")
+        };
+        let ppos = parent.outer_position().unwrap_or_default();
+        let pscale = parent.scale_factor();
+        let psize = parent.inner_size().to_logical::<f64>(pscale);
+        let fx = (ppos.x as f64 / pscale) + (psize.width - w) / 2.0;
+        let fy = (ppos.y as f64 / pscale) + (psize.height - h) / 2.0;
+
+        let fw = WindowBuilder::new()
+            .with_title(title)
+            .with_decorations(false)
+            .with_always_on_top(true)
+            .with_position(LogicalPosition::new(fx.max(40.0), fy.max(40.0)))
+            .with_inner_size(LogicalSize::new(w, h))
+            .build(event_loop)
+            .map_err(|e| e.to_string())?;
+        platform::apply_rounded_corners(window_raw_handle_isize(&fw));
+
+        let proxy_b = self.proxy.clone();
+        let src = if is_peek { "peek" } else { "mini" };
+        let bar_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("vela".into(), make_protocol_handler())
+            .with_url(bar_url)
+            .with_bounds(Rect {
+                position: LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(w, bar_h).into(),
+            })
+            .with_ipc_handler(move |req| {
+                let _ = proxy_b.send_event(UserEvent::Ipc {
+                    source: src.into(),
+                    raw: req.body().clone(),
+                });
+            });
+        #[cfg(target_os = "linux")]
+        let fw_fixed = {
+            use gtk::prelude::*;
+            use tao::platform::unix::WindowExtUnix;
+            let fixed = gtk::Fixed::new();
+            if let Some(vbox) = fw.default_vbox() {
+                vbox.pack_start(&fixed, true, true, 0);
+                fixed.show_all();
+            }
+            fixed
+        };
+        #[cfg(target_os = "windows")]
+        let bar_wv = {
+            use wry::WebViewBuilderExtWindows;
+            bar_builder
+                .with_additional_browser_args(SHARED_BROWSER_ARGS)
+                .with_browser_extensions_enabled(true)
+                .build_as_child(&fw)
+                .map_err(|e| e.to_string())?
+        };
+        #[cfg(target_os = "macos")]
+        let bar_wv = bar_builder.build_as_child(&fw).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let bar_wv = {
+            use wry::WebViewBuilderExtUnix;
+            bar_builder.build_gtk(&fw_fixed).map_err(|e| e.to_string())?
+        };
+
+        let content_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_url(&resolved)
+            .with_bounds(Rect {
+                position: LogicalPosition::new(0.0, bar_h).into(),
+                size: LogicalSize::new(w, h - bar_h).into(),
+            });
+        #[cfg(target_os = "windows")]
+        let content_wv = {
+            use wry::WebViewBuilderExtWindows;
+            content_builder
+                .with_additional_browser_args(SHARED_BROWSER_ARGS)
+                .with_browser_extensions_enabled(true)
+                .build_as_child(&fw)
+                .map_err(|e| e.to_string())?
+        };
+        #[cfg(target_os = "macos")]
+        let content_wv = content_builder.build_as_child(&fw).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let content_wv = {
+            use wry::WebViewBuilderExtUnix;
+            content_builder.build_gtk(&fw_fixed).map_err(|e| e.to_string())?
+        };
+
+        let obj = FloatWindow {
+            window: fw,
+            bar_wv,
+            content_wv,
+            url: resolved,
+            engine,
+        };
+        if is_peek {
+            self.peek_win = Some(obj);
+        } else {
+            self.mini_win = Some(obj);
+        }
+        self.broadcast_state(parent);
+        Ok(())
+    }
+
+    pub(crate) fn run_governor_tick(
+        &mut self,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        let now = Utc::now().timestamp_millis();
+
+        // Check 12h auto-archive once per minute
+        if self.settings.auto_archive_hours > 0 && now.saturating_sub(self.last_archive_ms) >= 60_000 {
+            self.last_archive_ms = now;
+            if let Ok(archived) = self.db.archive_stale_today_tabs(now, self.settings.auto_archive_hours)
+                && !archived.is_empty()
+            {
+                let urls: HashSet<String> = archived.iter().map(|a| a.url.clone()).collect();
+                for t in &self.tabs {
+                    if t.group_kind == TabGroupKind::Today && urls.contains(&t.url) {
+                        self.chrome_tabs.remove(&t.id);
+                        self.firefox.close_tab(&t.id);
+                    }
+                }
+                self.tabs = self.db.list_tabs().unwrap_or_default();
+                self.broadcast_state(window);
+            }
+        }
+
+        // Safety net: keep trying to dock Firefox if its window appeared after initial launch.
+        if self.firefox.is_running() && self.firefox.dock_hwnd().is_none() {
+            self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+        }
+
+        if self.firefox.is_running() && now.saturating_sub(self.last_ff_poll_ms) >= 2000 {
+            self.last_ff_poll_ms = now;
+            if let Some(tid) = self.active_tab_id.clone()
+                && let Some(idx) = self.tabs.iter().position(|t| t.id == tid)
+                && self.tabs[idx].engine == CoreEngine::Firefox
+                && let Some((u, title, scroll_y)) = self.firefox.page_info(&tid)
+            {
+                let mut changed = false;
+                if !u.is_empty() && u != self.tabs[idx].url {
+                    self.tabs[idx].url = u;
+                    changed = true;
+                }
+                if !title.is_empty() && title != self.tabs[idx].title {
+                    self.tabs[idx].title = title;
+                    changed = true;
+                }
+                self.tabs[idx].scroll_y = scroll_y;
+                if changed {
+                    self.persist_tab(&self.tabs[idx]);
+                    self.broadcast_state(window);
+                }
+            }
+        }
+
+        self.poll_chrome_audio();
+        self.refresh_ram();
+        let mut active_ids = HashSet::new();
+        if let Some(ref id) = self.active_tab_id { active_ids.insert(id.clone()); }
+        if self.split.active {
+            if let Some(ref id) = self.split.primary_tab_id { active_ids.insert(id.clone()); }
+            if let Some(ref id) = self.split.secondary_tab_id { active_ids.insert(id.clone()); }
+        }
+
+        let host_policies: HashMap<String, String> = self
+            .site_prefs
+            .iter()
+            .filter(|p| p.ram_policy != "default" && !p.ram_policy.is_empty())
+            .map(|p| (p.host.clone(), p.ram_policy.clone()))
+            .collect();
+        let actions = RamGovernor::evaluate_with_policies(
+            &self.tabs,
+            &active_ids,
+            &self.settings,
+            &self.ram,
+            self.firefox.idle_since_ms(),
+            now,
+            &host_policies,
+        );
+        let mut changed = false;
+        for act in actions {
+            match act {
+                RamGovernorAction::SoftSuspend { tab_id } => { self.suspend_tab(&tab_id, false); changed = true; }
+                RamGovernorAction::LowMemoryTarget { tab_id } => { self.suspend_tab(&tab_id, true); changed = true; }
+                RamGovernorAction::DeepHibernate { tab_id } => { self.hibernate_tab(&tab_id); changed = true; }
+                RamGovernorAction::TeardownFirefoxCore => { self.firefox.shutdown(); changed = true; }
+            }
+        }
+        if changed {
+            self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+                    self.refresh_ram();
+        }
+        self.broadcast_state(window);
+    }
+
+}

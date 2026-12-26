@@ -85,9 +85,9 @@
         <h1 class="hero-title" id="hero-heading">Switch Cores. Drop The Bloat.</h1>
         <p class="hero-lead">A Rust-built Arc-style browser for Windows 10/11, macOS, and Linux. Switch any tab live between Chrome Core and Firefox Core while Firefox sits at 0.0 MB until needed.</p>
         <div class="hero-ctas">
-          <a class="slant-btn-bone" href="#install">Build From Source</a>
-          <a class="slant-btn-orange" href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer">Inspect GitHub</a>
-          <a class="slant-btn-quiet" href="#memory">See Measured RAM</a>
+          <a class="slant-btn-bone" href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">Download v0.2.0</a>
+          <a class="slant-btn-orange" href="#install">Build From Source</a>
+          <a class="slant-btn-quiet" href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer">Inspect GitHub</a>
         </div>
       </div>
     </section>
@@ -107,8 +107,8 @@
         <div class="hero-metrics">
           <div class="metric-strip-item">
             <div class="metric-label">Startup RAM (ram_probe.py)</div>
-            <div class="metric-fig tabular">195.8<span class="unit">MB</span></div>
-            <div class="metric-note">Host 7.2 MB, Chrome 188.7 MB, Firefox 0.0 MB</div>
+            <div class="metric-fig tabular">189.7<span class="unit">MB</span></div>
+            <div class="metric-note">Host 6.6 MB, Chrome 183.1 MB, Firefox 0.0 MB</div>
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">Firefox Standby</div>
@@ -123,7 +123,7 @@
           <div class="metric-strip-item">
             <div class="metric-label">IPC Latency (n=20)</div>
             <div class="metric-fig tabular">3.31<span class="unit">ms</span></div>
-            <div class="metric-note">p50 3.31 ms, p95 3.95 ms, 0 errors</div>
+            <div class="metric-note">p50 3.31 ms, p95 22.82 ms, 0 errors</div>
           </div>
         </div>
       </div>
@@ -175,7 +175,7 @@
     <section class="section-band" id="memory" aria-labelledby="memory-heading">
       <div class="container">
         <h2 class="section-title" id="memory-heading">Measured Memory Board</h2>
-        <p class="section-intro">Real Windows 11 figures captured with tests/ram_probe.py and tests/verify_live_browser.py on dist/VelaBrowser/vela-browser.exe (v0.1.0, Wave T-015).</p>
+        <p class="section-intro">Real Windows 11 figures captured with tests/ram_probe.py and tests/verify_live_browser.py on dist/VelaBrowser/vela-browser.exe (v0.2.0, Wave T-016).</p>
 
         <div class="ram-board">
           <div class="ram-controls" role="group" aria-label="Select measured benchmark state">
@@ -187,20 +187,20 @@
 
           <div class="ram-readout-grid">
             <div>
-              <div class="ram-total-big tabular" id="ram-total-val">195.8<span class="unit">MB</span></div>
+              <div class="ram-total-big tabular" id="ram-total-val">189.7<span class="unit">MB</span></div>
               <p class="ram-state-desc" id="ram-state-desc">Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.</p>
               <p class="ram-meta-line tabular" id="ram-state-meta">Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5</p>
             </div>
 
             <div class="slant-bars-lg" aria-label="Memory breakdown by process group">
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-host-val">7.2 MB</span>
-                <div class="slant-bar-track"><div class="slant-bar-fill host" id="bar-host-fill" style="height:6%;"></div></div>
+                <span class="slant-bar-val tabular" id="bar-host-val">6.6 MB</span>
+                <div class="slant-bar-track"><div class="slant-bar-fill host" id="bar-host-fill" style="height:5%;"></div></div>
                 <span class="slant-bar-name">Host</span>
               </div>
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-chrome-val">188.7 MB</span>
-                <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:54%;"></div></div>
+                <span class="slant-bar-val tabular" id="bar-chrome-val">183.1 MB</span>
+                <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:52%;"></div></div>
                 <span class="slant-bar-name">Chrome Core</span>
               </div>
               <div class="slant-bar-col">
@@ -327,7 +327,7 @@
               </tr>
               <tr data-cat="engine">
                 <th scope="row">Idle / Standby RAM Control</th>
-                <td class="col-vela">4-tier governor + per-host policy (195.8 MB startup)</td>
+                <td class="col-vela">4-tier governor + per-host policy (189.7 MB startup)</td>
                 <td>Basic sleep</td>
                 <td>Gecko tab unload</td>
                 <td>Memory Saver</td>
@@ -399,7 +399,7 @@
     <section class="section-band" id="install" aria-labelledby="install-heading">
       <div class="container">
         <h2 class="section-title" id="install-heading">Build &amp; Migrate Safely</h2>
-        <p class="section-intro">Vela is source-first under MITNC-1.0. Prebuilt CI binaries are uploaded on GitHub Actions while macOS notarized installers are not yet published.</p>
+        <p class="section-intro">Vela is source-first under MITNC-1.0. Prebuilt packages are published on GitHub Releases (v0.2.0) as Windows .zip, macOS universal .tar.gz, and Linux .tar.gz archives with SHA256SUMS.txt. Builds are currently unsigned while optional signing hooks await certificates.</p>
 
         <div class="install-grid">
           <div class="panel-card">
@@ -422,7 +422,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
               <span class="copy-status" id="copy-status" aria-live="polite"></span>
             </div>
 
-            <p class="install-note" id="install-note">Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Latest Windows and Linux CI artifacts are on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.</p>
+            <p class="install-note" id="install-note">Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Prebuilt Windows .zip and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> (currently unsigned).</p>
             </div>
 
             <div class="spec-list">
@@ -434,6 +434,10 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
                 <h3>Fail-Closed Extension Guard</h3>
                 <p>Validates Chrome .crx/ZIP entry paths in Rust before extraction, rejecting traversal, drive/ADS, and corrupt archives.</p>
               </div>
+              <div class="spec-row">
+                <h3>Cross-Platform Parity</h3>
+                <p>Native DevTools and clipboard parity on macOS and Linux alongside Windows WebView2 and Firefox Core.</p>
+              </div>
             </div>
           </div>
 
@@ -444,7 +448,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
               <li><strong>Universal files:</strong> bookmarks.html, passwords.csv, and Netscape cookies.txt.</li>
               <li><strong>Non-destructive safety:</strong> Read-only shadow copy leaves open browsers untouched, saves a pre-import backup, and offers 1-click Undo rollback.</li>
               <li><strong>Honest Windows crypto reporting:</strong> Explicitly flags Chromium v20 App-Bound encrypted logins instead of pretending they decrypted.</li>
-              <li><strong>Encrypted local vault:</strong> Notes and Vault entries stay AES-256-GCM encrypted on disk; optional .vela-vault backups use PBKDF2 + AES-256-GCM.</li>
+              <li><strong>Encrypted local vault:</strong> Notes and Vault entries stay AES-256-GCM encrypted on disk with OS Keyring Vault Protection (Windows DPAPI, macOS Keychain, Linux Secret Service, 0600 fallback); optional .vela-vault backups use PBKDF2 + AES-256-GCM.</li>
             </ul>
           </div>
         </div>
@@ -461,7 +465,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer">Packaging Checklist</a>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MITNC-1.0 License</a>
       </div>
-      <div class="footer-meta">Vela Browser v0.1.0 | Verified: 27/27 Rust, 25/25 UI QA, 32/32 E2E</div>
+      <div class="footer-meta">Vela Browser v0.2.0 | Verified: 28/28 Rust, 25/25 UI QA, 32/32 E2E</div>
     </div>
   </footer>
 

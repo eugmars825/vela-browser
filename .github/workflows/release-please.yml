@@ -1,9 +1,8 @@
 name: Release Please
 
 on:
-  push:
-    branches:
-      - main
+  # Manual until "Allow GitHub Actions to create and approve pull requests" is enabled in repo settings.
+  workflow_dispatch:
 
 permissions:
   contents: write

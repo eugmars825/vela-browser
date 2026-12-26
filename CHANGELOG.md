@@ -2,11 +2,17 @@
 
 All notable changes to Vela Browser are documented in this file.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-26
+
+### Wave T-016 Upgrades
+- **OS Keyring Vault Protection:** Added macOS Keychain (`security`) and Linux Secret Service (`secret-tool`) storage for vault keys alongside Windows DPAPI, with backward-compatible `Local 0600 File` fallback. Exposed `VelaDatabase::vault_key_backend()` and surfaced key protection status in Settings > Vault & Data Migration.
+- **macOS & Linux Native Platform Parity:** Enabled `wry` `devtools` feature (`open_devtools()`), native clipboard (`pbcopy` on macOS; `wl-copy`/`xclip`/`xsel` on Linux), page media mute controls (`audio,video`), `xdg-settings` default-browser integration on Linux, and System Settings handoff on macOS.
+- **Modular `vela-app` Architecture:** Split `crates/vela-app/src/main.rs` into focused submodules (`main.rs`, `cli.rs`, `assets.rs`, `distiller_client.rs`, `state.rs`, `ipc.rs`) with zero behavior change.
+- **Release Packaging & Signing Hooks:** Added `scripts/package_macos_dmg.sh` for `.dmg` packaging with optional `APPLE_SIGN_IDENTITY` codesign and `APPLE_NOTARY_PROFILE` notarization hooks, secret-gated Windows Authenticode signing in `.github/workflows/build-release.yml`, idempotent `publish-release` asset upload/creation, and manual `workflow_dispatch` trigger on `release-please.yml` until repo PR-creation permissions are enabled.
 
 ### Wave T-015 Upgrades
 - **Unified Dust Slant Styling:** Standardized design tokens (`--radius-xs`, `--radius-pill`, button rhythm, parallelogram chips, accent bars, and elevated shadows) across all 7 app shells and the website, removing ad-hoc inline button/layout style overrides.
-- **Extension Security Hardening:** Added fail-closed archive path-traversal validation when loading extension archives.
+- **Extension Security Hardening:** Added fail-closed `.crx`/ZIP archive path-traversal validation when loading extension archives.
 - **Tracker Shield Fallback:** Added `Set` + `XHR` tracker shield fallback coverage.
 - **Opt-In Update Checker:** Added manual "Check for Updates" against GitHub Releases in Settings and Command Bar (`> updates`), with zero background telemetry.
 - **Release Automation & Packaging:** Added macOS universal binary creation (`lipo`) and artifact upload on `macos-15-intel`, tag-gated GitHub Release publishing with `SHA256SUMS.txt` (avoiding self-hashing), `release-please` automation (`release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`), dynamic `Cargo.toml` version extraction for macOS `Info.plist`, and Linux MIME handler plus `StartupWMClass` desktop metadata.

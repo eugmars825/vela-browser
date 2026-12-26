@@ -3,9 +3,9 @@ const VALID_THEMES = new Set(["dust-slant", "night-sky", "warm-paper"]);
 
 const RAM_STATES = {
   startup: {
-    total: "195.8",
-    host: 7.2,
-    chrome: 188.7,
+    total: "189.7",
+    host: 6.6,
+    chrome: 183.1,
     ff: 0.0,
     desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.",
     meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5",
@@ -19,17 +19,17 @@ const RAM_STATES = {
     meta: "Source: tests/ram_probe.py | Awake: 5 | Hibernated: 5",
   },
   "post-trim": {
-    total: "281.8",
-    host: 7.3,
-    chrome: 274.5,
+    total: "281.3",
+    host: 7.4,
+    chrome: 273.9,
     ff: 0.0,
-    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 73.2 MB.",
-    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 73.2 MB",
+    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 73.7 MB.",
+    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 73.7 MB",
   },
   "e2e-standby": {
-    total: "195.48",
-    host: 6.83,
-    chrome: 188.65,
+    total: "189.85",
+    host: 6.6,
+    chrome: 183.25,
     ff: 0.0,
     desc: "Live desktop E2E startup inside frameless Win32 shell (caption=1px, visible_toplevel_leaks=0).",
     meta: "Source: tests/verify_live_browser.py | Standby Firefox: 0.0 MB",
@@ -111,7 +111,7 @@ const INSTALL_COMMANDS = {
       "powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1",
       "dist\\VelaBrowser\\Launch_Vela.cmd",
     ].join("\n"),
-    note: 'Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Latest Windows and Linux CI artifacts are on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.',
+    note: 'Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Prebuilt Windows .zip and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> (currently unsigned).',
   },
   macos: {
     cmd: [
@@ -120,7 +120,7 @@ const INSTALL_COMMANDS = {
       "./scripts/build_macos.sh",
       "open dist/Vela.app",
     ].join("\n"),
-    note: "Requires macOS 12+ and Xcode Command Line Tools. Code signing and notarization are not yet configured for prebuilt macOS releases.",
+    note: 'Requires macOS 12+ and Xcode Command Line Tools. Prebuilt universal .tar.gz and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Package a DMG locally with scripts/package_macos_dmg.sh; signing and notarization await certificates.',
   },
   linux: {
     cmd: [
@@ -130,7 +130,7 @@ const INSTALL_COMMANDS = {
       "./scripts/build_linux.sh",
       "./dist/VelaBrowser-linux/bin/vela-browser",
     ].join("\n"),
-    note: 'Supports X11 and Wayland using GTK3 Fixed containers and WebKit2GTK 4.1. Prebuilt Linux CI artifacts are available on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.',
+    note: 'Supports X11 and Wayland using GTK3 Fixed containers and WebKit2GTK 4.1. Prebuilt Linux .tar.gz and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> (currently unsigned).',
   },
 };
 

@@ -1,0 +1,183 @@
+use crate::platform;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::borrow::Cow;
+use tao::window::Window;
+use wry::{Rect, WebView, WebViewBuilder};
+
+// All WebViews sharing a WebContext on Windows must pass identical browser args and extension settings.
+#[cfg(target_os = "windows")]
+pub(crate) const SHARED_BROWSER_ARGS: &str = "--renderer-process-limit=2 --js-flags=--max-old-space-size=128 --disable-gpu-shader-disk-cache --gpu-program-cache-size-kb=1024 --disable-background-networking --disable-sync --disable-component-update --disable-domain-reliability --disable-breakpad --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,SkiaGraphite";
+
+pub(crate) const TOPBAR_H: i32 = 38;
+pub(crate) const INSET: i32 = 6;
+pub(crate) const NOTES_W: i32 = 320;
+pub(crate) const MINI_SIDEBAR_W: i32 = 64;
+
+const SIDEBAR_HTML: &str = include_str!("../wwwroot/sidebar.html");
+const TOPBAR_HTML: &str = include_str!("../wwwroot/topbar.html");
+const NOTES_HTML: &str = include_str!("../wwwroot/notes.html");
+const PEEK_HTML: &str = include_str!("../wwwroot/peek.html");
+const MINI_HTML: &str = include_str!("../wwwroot/mini.html");
+const COMMANDBAR_HTML: &str = include_str!("../wwwroot/commandbar.html");
+const OVERLAY_HTML: &str = include_str!("../wwwroot/overlay.html");
+const TOKENS_CSS: &str = include_str!("../wwwroot/styles/tokens.css");
+const SHELL_CSS: &str = include_str!("../wwwroot/styles/shell.css");
+const ICONS_JS: &str = include_str!("../wwwroot/js/icons.js");
+const IPC_JS: &str = include_str!("../wwwroot/js/ipc.js");
+const SIDEBAR_JS: &str = include_str!("../wwwroot/js/sidebar.js");
+const TOPBAR_JS: &str = include_str!("../wwwroot/js/topbar.js");
+const NOTES_JS: &str = include_str!("../wwwroot/js/notes.js");
+const PEEK_JS: &str = include_str!("../wwwroot/js/peek.js");
+const MINI_JS: &str = include_str!("../wwwroot/js/mini.js");
+const COMMANDBAR_JS: &str = include_str!("../wwwroot/js/commandbar.js");
+const OVERLAY_JS: &str = include_str!("../wwwroot/js/overlay.js");
+
+pub(crate) const PRIVATE_SPACE_ID: &str = "space-private";
+
+#[cfg(target_os = "windows")]
+pub(crate) fn sanitize_space_profile(space_id: &str) -> String {
+    let mut s: String = space_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    if s.is_empty() {
+        s = "vela_space".to_string();
+    }
+    if !s.starts_with("vela_") {
+        format!("vela_{s}")
+    } else {
+        s
+    }
+}
+
+pub(crate) fn is_safe_zap_selector(sel: &str) -> bool {
+    let s = sel.trim();
+    if s.is_empty() || s.len() > 180 {
+        return false;
+    }
+    !s.contains('{') && !s.contains('}') && !s.contains(';') && !s.contains('<') && !s.contains('>')
+}
+
+pub(crate) fn window_raw_handle_isize(window: &Window) -> isize {
+    match window.window_handle() {
+        Ok(h) => match h.as_raw() {
+            RawWindowHandle::Win32(w) => w.hwnd.get(),
+            _ => 0,
+        },
+        Err(_) => 0,
+    }
+}
+
+pub(crate) fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() == 6
+        && let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&h[0..2], 16),
+            u8::from_str_radix(&h[2..4], 16),
+            u8::from_str_radix(&h[4..6], 16),
+        )
+    {
+        return (r, g, b);
+    }
+    (10, 10, 10)
+}
+
+pub(crate) fn serve_vela_asset(req_path: &str) -> (String, &'static str) {
+    let path = req_path.split('?').next().unwrap_or("/");
+    match path {
+        "/" | "/sidebar.html" => (SIDEBAR_HTML.to_string(), "text/html; charset=utf-8"),
+        "/topbar.html" => (TOPBAR_HTML.to_string(), "text/html; charset=utf-8"),
+        "/notes.html" => (NOTES_HTML.to_string(), "text/html; charset=utf-8"),
+        "/peek.html" => (PEEK_HTML.to_string(), "text/html; charset=utf-8"),
+        "/mini.html" => (MINI_HTML.to_string(), "text/html; charset=utf-8"),
+        "/commandbar.html" => (COMMANDBAR_HTML.to_string(), "text/html; charset=utf-8"),
+        "/overlay.html" => (OVERLAY_HTML.to_string(), "text/html; charset=utf-8"),
+        "/styles/tokens.css" => (TOKENS_CSS.to_string(), "text/css; charset=utf-8"),
+        "/styles/shell.css" => (SHELL_CSS.to_string(), "text/css; charset=utf-8"),
+        "/js/icons.js" => (ICONS_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/ipc.js" => (IPC_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/sidebar.js" => (SIDEBAR_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/topbar.js" => (TOPBAR_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/notes.js" => (NOTES_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/peek.js" => (PEEK_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/mini.js" => (MINI_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/commandbar.js" => (COMMANDBAR_JS.to_string(), "application/javascript; charset=utf-8"),
+        "/js/overlay.js" => (OVERLAY_JS.to_string(), "application/javascript; charset=utf-8"),
+        _ => ("Not Found".to_string(), "text/plain"),
+    }
+}
+
+pub(crate) fn make_protocol_handler() -> impl Fn(&str, http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> + Send + Sync + 'static {
+    |_id: &str, req: http::Request<Vec<u8>>| {
+        let (body, mime) = serve_vela_asset(req.uri().path());
+        http::Response::builder()
+            .header("Content-Type", mime)
+            .header("Cache-Control", "no-store")
+            .body(Cow::Owned(body.into_bytes()))
+            .unwrap()
+    }
+}
+
+pub(crate) fn build_styled_webview<'a>(
+    mut builder: WebViewBuilder<'a>,
+    window: &'a Window,
+    #[cfg(target_os = "linux")] gtk_fixed: &'a gtk::Fixed,
+    bounds: Rect,
+) -> wry::Result<WebView> {
+    builder = builder.with_bounds(bounds);
+    #[cfg(target_os = "windows")]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder
+            .with_additional_browser_args(SHARED_BROWSER_ARGS)
+            .with_browser_extensions_enabled(true);
+        return builder.build_as_child(window);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window;
+        return builder.build_as_child(window);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = window;
+        use wry::WebViewBuilderExtUnix;
+        return builder.build_gtk(gtk_fixed);
+    }
+}
+
+pub(crate) fn copy_to_clipboard(text: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        if platform::copy_text_native(text) {
+            return;
+        }
+        let escaped = text.replace('\'', "''");
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &format!("Set-Clipboard -Value '{escaped}'")])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut child) = std::process::Command::new("pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            && let Some(mut stdin) = child.stdin.take()
+        {
+            use std::io::Write;
+            let _ = stdin.write_all(text.as_bytes());
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(mut child) = std::process::Command::new("xclip")
+            .args(["-selection", "clipboard"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            && let Some(mut stdin) = child.stdin.take()
+        {
+            use std::io::Write;
+            let _ = stdin.write_all(text.as_bytes());
+        }
+    }
+}
