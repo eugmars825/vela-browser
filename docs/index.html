@@ -34,11 +34,11 @@
       </a>
 
       <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link" href="#dual-core">Dual Core</a>
-        <a class="nav-link" href="#memory">Memory</a>
-        <a class="nav-link" href="#showcase">Screens</a>
-        <a class="nav-link" href="#compare">Compare</a>
-        <a class="nav-link" href="#install">Install</a>
+        <a class="nav-link" href="#dual-core" data-roll>Dual Core</a>
+        <a class="nav-link" href="#memory" data-roll>Memory</a>
+        <a class="nav-link" href="#showcase" data-roll>Screens</a>
+        <a class="nav-link" href="#compare" data-roll>Compare</a>
+        <a class="nav-link" href="#install" data-roll>Install</a>
       </nav>
 
       <div class="header-actions">
@@ -104,6 +104,23 @@
           </g>
         </g>
       </svg>
+      <svg class="poster-silhouettes poster-silhouettes--lit" id="poster-silhouettes-lit" viewBox="0 0 1200 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+        <g fill="currentColor">
+          <g transform="translate(680 265) scale(1.9)" opacity="0.55">
+            <circle cx="0" cy="-58" r="18"></circle>
+            <path d="M-12 -36 C4 -38 20 -26 24 -8 L52 -24 C60 -28 66 -18 58 -12 L24 12 L4 34 L38 56 C46 62 40 74 30 70 L-12 46 L-36 74 C-44 82 -56 72 -48 62 L-18 26 L-24 -2 L-48 16 C-56 22 -66 12 -58 4 L-26 -24 Z"></path>
+          </g>
+          <g transform="translate(880 245) scale(2.4)" opacity="0.88">
+            <circle cx="0" cy="-58" r="18"></circle>
+            <path d="M-12 -36 C4 -38 20 -26 24 -8 L52 -24 C60 -28 66 -18 58 -12 L24 12 L4 34 L38 56 C46 62 40 74 30 70 L-12 46 L-36 74 C-44 82 -56 72 -48 62 L-18 26 L-24 -2 L-48 16 C-56 22 -66 12 -58 4 L-26 -24 Z"></path>
+          </g>
+          <g transform="translate(1070 278) scale(1.7)" opacity="1">
+            <circle cx="0" cy="-58" r="18"></circle>
+            <path d="M-12 -36 C4 -38 20 -26 24 -8 L52 -24 C60 -28 66 -18 58 -12 L24 12 L4 34 L38 56 C46 62 40 74 30 70 L-12 46 L-36 74 C-44 82 -56 72 -48 62 L-18 26 L-24 -2 L-48 16 C-56 22 -66 12 -58 4 L-26 -24 Z"></path>
+          </g>
+        </g>
+      </svg>
+      <div class="hero-spotlight-ring" id="hero-spotlight-ring" aria-hidden="true"></div>
 
       <div class="container hero-inner">
         <div class="hero-eyebrow">
@@ -113,9 +130,9 @@
         <h1 class="hero-title" id="hero-heading">Switch Cores. Drop The Bloat.</h1>
         <p class="hero-lead">A Rust-built Arc-style browser for Windows 10/11, macOS, and Linux. Ships with Dust Slant by default plus optional Sheer Achromatic Glass (Win11 DWM Mica, Mica Alt, Acrylic, Solid), custom glass dropdowns (0 native &lt;select&gt;), and live Chrome Core / Firefox Core switching while Firefox rests at 0.0 MB.</p>
         <div class="hero-ctas">
-          <a class="slant-btn-bone" href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">Download v0.3.0</a>
-          <a class="slant-btn-orange" href="#install">Build From Source</a>
-          <a class="slant-btn-quiet" href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer">Inspect GitHub</a>
+          <a class="slant-btn-bone" href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer" data-roll data-cursor="Download">Download v0.3.0</a>
+          <a class="slant-btn-orange" href="#install" data-roll data-cursor="Build">Build From Source</a>
+          <a class="slant-btn-quiet" href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer" data-roll data-cursor="GitHub">Inspect GitHub</a>
         </div>
 
         <div class="surface-bar" aria-label="Window surface material preview">
@@ -131,6 +148,24 @@
       </div>
     </section>
 
+    <svg class="bend-rim" id="bend-rim" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="bend-rim-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="var(--rim-glow)" stop-opacity="0"></stop>
+          <stop offset="18%" stop-color="var(--rim-glow)" stop-opacity="0.9"></stop>
+          <stop offset="50%" stop-color="var(--rim-core)" stop-opacity="1"></stop>
+          <stop offset="82%" stop-color="var(--rim-glow)" stop-opacity="0.9"></stop>
+          <stop offset="100%" stop-color="var(--rim-glow)" stop-opacity="0"></stop>
+        </linearGradient>
+        <filter id="bend-rim-blur" x="-10%" y="-80%" width="120%" height="260%">
+          <feGaussianBlur stdDeviation="7"></feGaussianBlur>
+        </filter>
+      </defs>
+      <path id="bend-rim-glow" fill="none" stroke="url(#bend-rim-grad)" stroke-width="10" stroke-opacity="0.55" filter="url(#bend-rim-blur)"></path>
+      <path id="bend-rim-core" fill="none" stroke="url(#bend-rim-grad)" stroke-width="1.6" stroke-opacity="0.88"></path>
+    </svg>
+
+    <div class="curtain-sheet" id="curtain-sheet">
     <section class="hero-showcase" aria-label="Product overview and measured metrics">
       <div class="container">
         <figure class="hero-frame">
@@ -168,13 +203,24 @@
       </div>
     </section>
 
+    <section class="scrub-band" aria-label="Core architecture manifesto">
+      <div class="container">
+        <p class="scrub-statement" id="scrub-statement">One native <em class="scrub-em">Rust shell</em>. Two real <em class="scrub-em">browser engines</em>. Zero <em class="scrub-em">standby bloat</em>. Built for speed without cloud lock-in.</p>
+      </div>
+    </section>
+
     <section class="section-band" id="dual-core" aria-labelledby="dual-core-heading">
+      <div class="stroke-marquee-wrap" aria-hidden="true">
+        <svg class="stroke-marquee" id="stroke-marquee" viewBox="0 0 1800 180" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+          <text x="0" y="138" class="stroke-marquee-text">DUAL CORE · 0.0 MB FIREFOX · RUST SHELL · DUST SLANT · WIN11 GLASS ·</text>
+        </svg>
+      </div>
       <div class="container">
         <h2 class="section-title" id="dual-core-heading">Two Real Engines. One Quiet Shell.</h2>
         <p class="section-intro">Run OS-shared WebView2 / Chromium and real Mozilla Firefox inside the same frameless window, styled in Dust Slant by default with switchable Sheer Achromatic Glass, Night Sky, Warm Paper, and Custom Themes.</p>
 
         <div class="dual-grid">
-          <figure class="media-card">
+          <figure class="media-card" data-cursor="Dual-Core">
             <img
               src="./assets/11_live_dual_core_split.png"
               width="1280"
@@ -185,26 +231,61 @@
             <figcaption class="media-caption">Actual compiled Windows build: WebView2 Chrome Core (left) and chromelessly embedded Mozilla Firefox via WebDriver BiDi (right).</figcaption>
           </figure>
 
-          <div class="spec-list">
-            <div class="spec-row">
-              <h3>Dust Slant Default &amp; Optional Win11 Glass</h3>
-              <p>Ships with Dust Slant across every view by default, with switchable glass-dark and glass-light themes pairing pre-paint zero-flash hydration and native Windows 11 DWM Mica, Mica Alt, Acrylic, and Solid backdrops under a strict blur cap.</p>
+          <div class="spec-accordion" id="spec-accordion">
+            <div class="spec-acc-item is-open" data-preview="./assets/02_home_split_zoom.png" data-cursor="Preview">
+              <button class="spec-acc-btn" type="button" id="spec-btn-1" aria-expanded="true" aria-controls="spec-panel-1">
+                <span class="spec-acc-head"><span class="spec-acc-idx">01</span><span class="spec-acc-title">Dust Slant Default &amp; Optional Win11 Glass</span></span>
+                <span class="spec-acc-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="spec-acc-panel" id="spec-panel-1" role="region" aria-labelledby="spec-btn-1">
+                <div class="spec-acc-panel-inner">
+                  <p>Ships with Dust Slant across every view by default, with switchable glass-dark and glass-light themes pairing pre-paint zero-flash hydration and native Windows 11 DWM Mica, Mica Alt, Acrylic, and Solid backdrops under a strict blur cap.</p>
+                </div>
+              </div>
             </div>
-            <div class="spec-row">
-              <h3>Custom Glass Dropdowns &amp; Switchable Themes</h3>
-              <p>Zero native &lt;select&gt; menus inside the shell. Every picker renders as a keyboard-accessible custom glass listbox, with Dust Slant as default and Glass Dark, Glass Light, Night Sky, Warm Paper, and Custom Themes one click away.</p>
+            <div class="spec-acc-item" data-preview="./assets/03_warm_paper_home.png" data-cursor="Preview">
+              <button class="spec-acc-btn" type="button" id="spec-btn-2" aria-expanded="false" aria-controls="spec-panel-2">
+                <span class="spec-acc-head"><span class="spec-acc-idx">02</span><span class="spec-acc-title">Custom Glass Dropdowns &amp; Switchable Themes</span></span>
+                <span class="spec-acc-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="spec-acc-panel" id="spec-panel-2" role="region" aria-labelledby="spec-btn-2">
+                <div class="spec-acc-panel-inner">
+                  <p>Zero native &lt;select&gt; menus inside the shell. Every picker renders as a keyboard-accessible custom glass listbox, with Dust Slant as default and Glass Dark, Glass Light, Night Sky, Warm Paper, and Custom Themes one click away.</p>
+                </div>
+              </div>
             </div>
-            <div class="spec-row">
-              <h3>Auto-Heal Core Fallback</h3>
-              <p>When a page logs 3 or more script errors on load, Vela prompts you to reload it in the opposite core with cookies synced and an optional Always domain rule.</p>
+            <div class="spec-acc-item" data-preview="./assets/09_dual_core_parity.png" data-cursor="Preview">
+              <button class="spec-acc-btn" type="button" id="spec-btn-3" aria-expanded="false" aria-controls="spec-panel-3">
+                <span class="spec-acc-head"><span class="spec-acc-idx">03</span><span class="spec-acc-title">Auto-Heal Core Fallback</span></span>
+                <span class="spec-acc-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="spec-acc-panel" id="spec-panel-3" role="region" aria-labelledby="spec-btn-3">
+                <div class="spec-acc-panel-inner">
+                  <p>When a page logs 3 or more script errors on load, Vela prompts you to reload it in the opposite core with cookies synced and an optional Always domain rule.</p>
+                </div>
+              </div>
             </div>
-            <div class="spec-row">
-              <h3>Link-to-Right Split &amp; Parity Inspector</h3>
-              <p>Route left-clicks from the primary pane straight into the right pane with Swap, Sync Scroll, and 50% / 65% / 35% ratios. Compare viewport, DOM nodes, broken images, and console errors across cores.</p>
+            <div class="spec-acc-item" data-preview="./assets/11_live_dual_core_split.png" data-cursor="Preview">
+              <button class="spec-acc-btn" type="button" id="spec-btn-4" aria-expanded="false" aria-controls="spec-panel-4">
+                <span class="spec-acc-head"><span class="spec-acc-idx">04</span><span class="spec-acc-title">Link-to-Right Split &amp; Parity Inspector</span></span>
+                <span class="spec-acc-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="spec-acc-panel" id="spec-panel-4" role="region" aria-labelledby="spec-btn-4">
+                <div class="spec-acc-panel-inner">
+                  <p>Route left-clicks from the primary pane straight into the right pane with Swap, Sync Scroll, and 50% / 65% / 35% ratios. Compare viewport, DOM nodes, broken images, and console errors across cores.</p>
+                </div>
+              </div>
             </div>
-            <div class="spec-row">
-              <h3>Site Receipt, Focus Curtain &amp; .vela-pack</h3>
-              <p>Inspect blocked trackers per host, pin per-host RAM policies, press Ctrl+Shift+F for Focus Curtain, or share Spaces as zero-secret .vela-pack files without passwords, cookies, or history.</p>
+            <div class="spec-acc-item" data-preview="./assets/05_site_boost_studio.png" data-cursor="Preview">
+              <button class="spec-acc-btn" type="button" id="spec-btn-5" aria-expanded="false" aria-controls="spec-panel-5">
+                <span class="spec-acc-head"><span class="spec-acc-idx">05</span><span class="spec-acc-title">Site Receipt, Focus Curtain &amp; .vela-pack</span></span>
+                <span class="spec-acc-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="spec-acc-panel" id="spec-panel-5" role="region" aria-labelledby="spec-btn-5">
+                <div class="spec-acc-panel-inner">
+                  <p>Inspect blocked trackers per host, pin per-host RAM policies, press Ctrl+Shift+F for Focus Curtain, or share Spaces as zero-secret .vela-pack files without passwords, cookies, or history.</p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -303,7 +384,7 @@
                 <h3 id="wb-title">Home with Split View, Link-to-Right &amp; Focus Curtain</h3>
                 <p id="wb-desc">Direct URL bar, Zoom reset pill, 50% split ratio control, Links toggle, and pinned RAM HUD.</p>
               </div>
-              <button class="slant-btn-quiet" id="lightbox-open-btn" type="button">Inspect Full Size</button>
+              <button class="slant-btn-quiet" id="lightbox-open-btn" type="button" data-cursor="Inspect">Inspect Full Size</button>
             </div>
           </div>
 
@@ -317,6 +398,62 @@
             />
             <p><strong>402x874 reflow verified.</strong> Single-row scrollable nav, icon-only Split search trigger, 44px minimum tap targets, and zero horizontal overflow.</p>
           </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="vel-marquee-band" aria-label="Supported browsers and flagship features">
+      <div class="container">
+        <div class="vel-marquee-label">12-Browser Migration + Core Capabilities</div>
+      </div>
+      <div class="vel-marquee" data-dir="1">
+        <div class="vel-track">
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Arc Spaces</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Chrome</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Firefox</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Zen</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Edge</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Brave</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Safari</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Vivaldi</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Opera GX</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>LibreWolf</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Floorp</span>
+          <span class="vel-pill" data-cursor="Migrate"><span class="vel-dot" aria-hidden="true"></span>Chromium</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Arc Spaces</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Chrome</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Firefox</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Zen</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Edge</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Brave</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Safari</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Vivaldi</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Opera GX</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>LibreWolf</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Floorp</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Migrate"><span class="vel-dot"></span>Chromium</span>
+        </div>
+      </div>
+      <div class="vel-marquee" data-dir="-1">
+        <div class="vel-track">
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>0.0 MB Firefox Standby</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>Auto-Heal Fallback</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>Link-to-Right Split</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>Focus Curtain</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>Encrypted Notes</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>Site Receipt X-Ray</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>.vela-pack Sharing</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>OS Keyring Vault</span>
+          <span class="vel-pill" data-cursor="Feature"><span class="vel-dot" aria-hidden="true"></span>Win11 DWM Glass</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>0.0 MB Firefox Standby</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>Auto-Heal Fallback</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>Link-to-Right Split</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>Focus Curtain</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>Encrypted Notes</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>Site Receipt X-Ray</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>.vela-pack Sharing</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>OS Keyring Vault</span>
+          <span class="vel-pill" aria-hidden="true" data-cursor="Feature"><span class="vel-dot"></span>Win11 DWM Glass</span>
         </div>
       </div>
     </section>
@@ -457,7 +594,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
             </div>
 
             <div class="install-actions">
-              <button class="slant-btn-orange" id="copy-cmd-btn" type="button">Copy Command</button>
+              <button class="slant-btn-orange" id="copy-cmd-btn" type="button" data-roll data-cursor="Copy">Copy Command</button>
               <span class="copy-status" id="copy-status" aria-live="polite"></span>
             </div>
 
@@ -493,20 +630,46 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
         </div>
       </div>
     </section>
+    </div>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-links">
-        <a href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
-        <a href="https://github.com/eugmars825/vela-browser/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
-        <a href="https://github.com/eugmars825/vela-browser/blob/main/SCREENSHOTS.md" target="_blank" rel="noopener noreferrer">Screenshots</a>
-        <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer">Packaging Checklist</a>
-        <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MITNC-1.0 License</a>
+        <a href="https://github.com/eugmars825/vela-browser" target="_blank" rel="noopener noreferrer" data-roll>GitHub Repo</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-roll>Changelog</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/SCREENSHOTS.md" target="_blank" rel="noopener noreferrer" data-roll>Screenshots</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer" data-roll>Packaging Checklist</a>
+        <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-roll>MITNC-1.0 License</a>
       </div>
       <div class="footer-meta">Vela Browser v0.3.0 | Dust Slant Default &amp; Optional Win11 Glass</div>
     </div>
   </footer>
+
+  <div class="spec-float-preview" id="spec-float-preview" aria-hidden="true">
+    <img id="spec-float-img" src="./assets/02_home_split_zoom.png" width="230" height="147" alt="Feature preview thumbnail" />
+  </div>
+
+  <div class="floating-vela-dock" id="floating-vela-dock">
+    <nav class="floating-vela-menu" id="floating-vela-menu" aria-label="Quick navigation">
+      <a href="#top">Top</a>
+      <a href="#dual-core">Dual Core</a>
+      <a href="#memory">Memory</a>
+      <a href="#showcase">Screens</a>
+      <a href="#compare">Compare</a>
+      <a href="#install">Install</a>
+    </nav>
+    <button class="floating-vela-btn" id="floating-vela-btn" type="button" aria-expanded="false" aria-controls="floating-vela-menu" aria-label="Toggle quick navigation" data-cursor="Menu">
+      <svg class="floating-vela-glyph" id="floating-vela-glyph" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M10.8 2.5L3 16.5h4.2l2.9-5.8 2.7 5.8H17L10.8 2.5z"></path>
+      </svg>
+    </button>
+  </div>
+
+  <div class="vela-cursor" id="vela-cursor" aria-hidden="true">
+    <span class="vela-cursor-label" id="vela-cursor-label"></span>
+  </div>
+  <div class="vela-cursor-dot" id="vela-cursor-dot" aria-hidden="true"></div>
 
   <dialog class="lightbox-modal" id="lightbox-modal" aria-labelledby="lightbox-title">
     <div class="lightbox-head">

@@ -163,7 +163,7 @@ AUDIT_JS = r"""() => {
   }
 
   // Strict blur dose cap check across ALL elements
-  const allowedBlur = new Set(['site-header', 'mobile-drawer', 'lightbox-modal']);
+  const allowedBlur = new Set(['site-header', 'mobile-drawer', 'lightbox-modal', 'floating-vela-menu']);
   for (const el of document.querySelectorAll('*')) {
     const cs = getComputedStyle(el);
     const bf = cs.backdropFilter || cs.webkitBackdropFilter || 'none';
@@ -531,7 +531,29 @@ def main():
             assert not ov200, f"Horizontal overflow at {mw}x{mh} with 200% font scale"
         checks.append("mobile & zoom: 402x874 & 375x812 zero overflow (100% + 200% font scale), 5 mobile themes, 4 mobile materials, menu Escape/focus restore, >=44px tap targets OK")
 
-        # 13. Reduced motion media query check
+        # 13. Kinetic effects check (accordion toggle, floating dock on scroll, Escape close, zero raw hex)
+        page.emulate_media(reduced_motion="no-preference")
+        page.set_viewport_size({"width": 1280, "height": 820})
+        page.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
+        page.click("#spec-btn-2")
+        assert page.get_attribute("#spec-btn-2", "aria-expanded") == "true", "Spec accordion item 2 failed to expand"
+        assert page.get_attribute("#spec-btn-1", "aria-expanded") == "false", "Spec accordion item 1 failed to collapse"
+        page.evaluate("() => window.scrollTo({top: 900, behavior: 'instant'})")
+        page.wait_for_timeout(160)
+        assert "is-visible" in (page.get_attribute("#floating-vela-dock", "class") or ""), "Floating Vela dock did not appear on scroll"
+        page.click("#floating-vela-btn")
+        assert page.get_attribute("#floating-vela-btn", "aria-expanded") == "true", "Floating Vela quick-nav failed to open"
+        page.keyboard.press("Escape")
+        assert page.get_attribute("#floating-vela-btn", "aria-expanded") == "false", "Floating Vela quick-nav failed to close on Escape"
+        site_css_txt = (DOCS_DIR / "styles" / "site.css").read_text(encoding="utf-8")
+        site_js_txt = (DOCS_DIR / "js" / "site.js").read_text(encoding="utf-8")
+        hex_re = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+        assert not hex_re.findall(site_css_txt), f"Raw hex in site.css: {hex_re.findall(site_css_txt)}"
+        assert not hex_re.findall(site_js_txt), f"Raw hex in site.js: {hex_re.findall(site_js_txt)}"
+        page.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
+        checks.append("kinetic effects: accordion, floating dock scroll+Escape, 0 raw hex in site.css/site.js OK")
+
+        # 14. Reduced motion media query check
         page.emulate_media(reduced_motion="reduce")
         rm = page.evaluate("() => ({scroll: getComputedStyle(document.documentElement).scrollBehavior, dur: getComputedStyle(document.querySelector('.slant-chip')).transitionDuration})")
         rm_dur = float(rm["dur"].rstrip("s")) if rm["dur"].endswith("s") else 999.0

@@ -26,7 +26,7 @@ body {
   position: relative;
   background: var(--ambient-bg, var(--surface-base));
   color: var(--text-primary);
-  overflow-x: hidden;
+  overflow-x: clip;
   min-height: 100vh;
 }
 
@@ -1994,4 +1994,661 @@ html[data-theme^="glass-"][data-material="solid"] .lightbox-modal {
   .lightbox-modal {
     transform: none !important;
   }
+  .bend-rim,
+  .hero-spotlight-ring,
+  .poster-silhouettes--lit,
+  .spec-float-preview,
+  .vela-cursor,
+  .vela-cursor-dot {
+    display: none !important;
+  }
+  .scrub-word {
+    color: var(--text-primary) !important;
+    opacity: 1 !important;
+  }
+  .lr-word {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .vel-track {
+    transform: none !important;
+  }
+}
+
+/* ============================================================
+   Kinetic & Interactive Effects (inspired by divithchhajed.com)
+   Pure CSS + Vanilla ES Modules. Zero raw hex outside tokens.css.
+   ============================================================ */
+
+/* 1. Sticky Hero + Elastic Curtain Sheet + Rim Glow */
+@media (min-width: 860px) {
+  .hero-poster {
+    position: sticky;
+    top: 58px;
+    z-index: 1;
+  }
+}
+
+.curtain-sheet {
+  position: relative;
+  z-index: 2;
+  background: var(--ambient-base, var(--surface-base));
+  will-change: clip-path;
+}
+
+html[data-theme^="glass-"] .curtain-sheet {
+  background: var(--ambient-bg, var(--ambient-base));
+}
+
+.bend-rim {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+
+.bend-rim.is-bending {
+  opacity: 1;
+}
+
+/* 2. Hero Silhouette Spotlight Lens */
+.poster-silhouettes--lit {
+  color: var(--spotlight-lit);
+  opacity: 0;
+  clip-path: circle(0px at 78% 58%);
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 160ms ease-out;
+}
+
+html[data-theme^="glass-"] .poster-silhouettes--lit,
+html[data-theme^="glass-"] .hero-spotlight-ring {
+  display: none !important;
+}
+
+.hero-spotlight-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 180px;
+  height: 180px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--spotlight-ring);
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transform: translate3d(-50%, -50%, 0) scale(0.35);
+  box-shadow: 0 0 28px -6px var(--rim-glow);
+  will-change: transform, opacity;
+}
+
+/* 3. Slot-Roll Character Hover Text (.rolling-text) */
+.rolling-text {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.25;
+}
+
+.rt-char {
+  display: inline-block;
+  position: relative;
+  overflow: hidden;
+  height: 1.25em;
+  line-height: 1.25;
+  padding: 0 0.14em;
+  margin: 0 -0.14em;
+  vertical-align: top;
+}
+
+.rt-orig,
+.rt-clone {
+  display: block;
+  transition: transform 460ms cubic-bezier(0.56, 1, 0.1, 1);
+  transition-delay: var(--rt-d, 0ms);
+  will-change: transform;
+}
+
+.rt-clone {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+}
+
+a:hover .rt-orig,
+a:focus-visible .rt-orig,
+button:hover .rt-orig,
+button:focus-visible .rt-orig {
+  transform: translateY(-100%);
+}
+
+a:hover .rt-clone,
+a:focus-visible .rt-clone,
+button:hover .rt-clone,
+button:focus-visible .rt-clone {
+  transform: translateY(-100%);
+}
+
+/* 4. Clip-Masked Section Heading Reveals (.letter-reveal) */
+.lr-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding: 0 0.22em 0.08em 0.06em;
+  margin: 0 -0.22em -0.08em -0.06em;
+}
+
+.lr-word {
+  display: inline-block;
+  transform: translateY(108%);
+  opacity: 0;
+  transition: transform 680ms cubic-bezier(0.16, 1, 0.3, 1), opacity 420ms ease-out;
+  transition-delay: var(--lr-d, 0ms);
+  will-change: transform, opacity;
+}
+
+.section-title.is-revealed .lr-word {
+  transform: translateY(0%);
+  opacity: 1;
+}
+
+/* 5. Scroll-Scrubbed Editorial Statement */
+.scrub-band {
+  padding: clamp(48px, 7vw, 88px) 0 clamp(24px, 4vw, 44px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.scrub-statement {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(28px, 4.2vw, 52px);
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  max-width: 960px;
+  color: var(--text-primary);
+}
+
+html[data-theme^="glass-"] .scrub-statement {
+  font-family: var(--font-glass-ui);
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+.scrub-word {
+  color: var(--text-muted);
+  transition: color 240ms ease-out;
+}
+
+.scrub-word.is-lit {
+  color: var(--text-primary);
+}
+
+.scrub-em {
+  font-style: italic;
+}
+
+.scrub-word.scrub-em.is-lit {
+  color: var(--action-primary);
+}
+
+html[data-theme^="glass-"] .scrub-word.scrub-em.is-lit {
+  color: var(--action-primary-text);
+}
+
+/* 6. Parallax Outlined Stroke Marquee */
+#dual-core {
+  position: relative;
+  overflow: hidden;
+}
+
+.stroke-marquee-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  margin-bottom: -18px;
+}
+
+.stroke-marquee {
+  display: block;
+  width: 145%;
+  max-width: none;
+  height: auto;
+  will-change: transform;
+}
+
+.stroke-marquee-text {
+  font-family: var(--font-display);
+  font-size: 132px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.03em;
+  fill: none;
+  stroke: var(--stroke-marquee);
+  stroke-width: 1.6;
+}
+
+html[data-theme^="glass-"] .stroke-marquee-text {
+  font-family: var(--font-glass-ui);
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* 7. Numbered Spec Accordion + Spring Floating Preview Card */
+.spec-accordion {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.spec-acc-item {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.spec-acc-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 8px;
+  text-align: left;
+  color: var(--text-primary);
+}
+
+.spec-acc-btn:hover {
+  background: var(--surface-hover);
+}
+
+.spec-acc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.spec-acc-idx {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.spec-acc-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.spec-acc-icon {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
+  transition: transform 240ms var(--ease-out-expo), color 160ms ease-out;
+}
+
+.spec-acc-item.is-open .spec-acc-icon {
+  transform: rotate(45deg);
+  color: var(--accent-unit, var(--action-primary-text));
+}
+
+.spec-acc-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 320ms var(--ease-out-expo);
+}
+
+.spec-acc-item.is-open .spec-acc-panel {
+  grid-template-rows: 1fr;
+}
+
+.spec-acc-panel-inner {
+  overflow: hidden;
+}
+
+.spec-acc-panel-inner p {
+  padding: 0 8px 18px 36px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.spec-float-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 230px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-elevated);
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+  transform: translate3d(-50%, -50%, 0) scale(0.84);
+  transition: opacity 160ms ease-out;
+  will-change: transform, opacity;
+}
+
+.spec-float-preview.is-visible {
+  opacity: 1;
+}
+
+.spec-float-preview img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .spec-float-preview,
+  .hero-spotlight-ring,
+  .poster-silhouettes--lit {
+    display: none !important;
+  }
+}
+
+/* 8. Velocity-Reactive Counter-Scrolling Marquee */
+.vel-marquee-band {
+  padding: clamp(32px, 5vw, 52px) 0;
+  overflow: hidden;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-recessed);
+}
+
+.vel-marquee-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.vel-marquee {
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 0, 1) 92%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 0, 1) 92%, transparent);
+  padding: 6px 0;
+}
+
+.vel-track {
+  display: flex;
+  width: max-content;
+  gap: 12px;
+  will-change: transform;
+}
+
+.vel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: color 160ms ease-out, border-color 160ms ease-out, background 160ms ease-out, transform 160ms ease-out;
+}
+
+html[data-theme^="glass-"] .vel-pill {
+  font-family: var(--font-glass-ui);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.vel-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  transform: translateY(-1px);
+}
+
+.vel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--action-primary);
+  flex-shrink: 0;
+}
+
+/* 9. Odometer Digit Reels */
+.odo-visual {
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1.05;
+}
+
+.odo-digit {
+  display: inline-block;
+  overflow: hidden;
+  height: 1.05em;
+  line-height: 1.05;
+  vertical-align: top;
+}
+
+.odo-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(0%);
+  transition: transform 780ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.odo-strip span {
+  height: 1.05em;
+  line-height: 1.05;
+  display: block;
+  text-align: center;
+}
+
+.odo-sep {
+  display: inline-block;
+}
+
+/* 10. Persistent Floating 3D-Tilt Vela Emblem & Quick-Nav Dock */
+.floating-vela-dock {
+  position: fixed;
+  right: 24px;
+  bottom: 20px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  transform: translate3d(0, 110px, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 420ms var(--ease-out-expo), opacity 260ms ease-out;
+}
+
+.floating-vela-dock.is-visible {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.floating-vela-menu {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-elevated);
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 180ms ease-out, transform 240ms var(--ease-out-expo);
+}
+
+html[data-theme^="glass-"] .floating-vela-menu {
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+}
+
+html[data-theme^="glass-"][data-material="solid"] .floating-vela-menu {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.floating-vela-dock.is-open .floating-vela-menu {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.floating-vela-menu a {
+  padding: 8px 12px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.floating-vela-menu a:hover {
+  background: var(--surface-hover);
+}
+
+.floating-vela-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-popover);
+  color: var(--action-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-elevated);
+  perspective: 520px;
+}
+
+html[data-theme^="glass-"] .floating-vela-btn {
+  color: var(--action-primary-text);
+}
+
+.floating-vela-btn:hover {
+  border-color: var(--action-primary);
+  background: var(--surface-elevated);
+}
+
+.floating-vela-glyph {
+  width: 24px;
+  height: 24px;
+  display: block;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+@media (max-width: 600px) {
+  .floating-vela-menu {
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+  .floating-vela-menu a {
+    min-height: var(--hit-min);
+    padding: 8px 10px;
+  }
+}
+
+/* 11. Dual-Layer Spring Custom Cursor (fine pointer desktop only) */
+.vela-cursor,
+.vela-cursor-dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 150;
+  opacity: 0;
+  transform: translate3d(-50%, -50%, 0);
+  will-change: transform, opacity;
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vela-cursor,
+  .vela-cursor-dot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+.vela-cursor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--cursor-dot);
+}
+
+.vela-cursor {
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--cursor-ring);
+  transition: width 180ms var(--ease-out-expo), height 180ms var(--ease-out-expo), padding 180ms var(--ease-out-expo), background 160ms ease-out, border-color 160ms ease-out, opacity 160ms ease-out;
+}
+
+.vela-cursor-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--cursor-pill-fg);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.vela-cursor.is-visible,
+.vela-cursor-dot.is-visible {
+  opacity: 1;
+}
+
+.vela-cursor.is-link {
+  width: 34px;
+  height: 34px;
+  border-color: var(--action-primary);
+}
+
+.vela-cursor.is-label {
+  width: auto;
+  height: 26px;
+  padding: 0 11px;
+  background: var(--cursor-pill-bg);
+  border-color: transparent;
+}
+
+.vela-cursor.is-label .vela-cursor-label {
+  opacity: 1;
+}
+
+.vela-cursor.is-pressed {
+  transform: translate3d(-50%, -50%, 0) scale(0.84);
 }

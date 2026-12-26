@@ -293,7 +293,7 @@ function initRamBoard() {
   const selectState = (key) => {
     const item = RAM_STATES[key];
     if (!item) return;
-    totalEl.innerHTML = `${item.total}<span class="unit">MB</span>`;
+    renderOdometer(totalEl, item.total);
     descEl.textContent = item.desc;
     metaEl.textContent = item.meta;
     vHost.textContent = `${item.host.toFixed(item.host % 1 === 0 ? 1 : 2).replace(/\.00$/, ".0")} MB`;
@@ -543,6 +543,501 @@ function initInstall() {
   });
 }
 
+function renderOdometer(el, numStr) {
+  if (!el) return;
+  const s = String(numStr);
+  if (isReducedMotion()) {
+    el.innerHTML = `${s}<span class="unit">MB</span>`;
+    return;
+  }
+  const digits = s.split("").map((ch) => {
+    if (ch >= "0" && ch <= "9") {
+      const n = Number(ch);
+      const strip = "01234567890123456789".split("").map((d) => `<span>${d}</span>`).join("");
+      return `<span class="odo-digit"><span class="odo-strip" data-target="${n}">${strip}</span></span>`;
+    }
+    return `<span class="odo-sep">${ch}</span>`;
+  }).join("");
+  el.innerHTML = `<span class="sr-only">${s} MB</span><span class="odo-visual" aria-hidden="true">${digits}</span><span class="unit" aria-hidden="true">MB</span>`;
+  requestAnimationFrame(() => {
+    el.querySelectorAll(".odo-strip").forEach((strip, idx) => {
+      const target = Number(strip.dataset.target || 0);
+      strip.style.transitionDelay = `${idx * 45}ms`;
+      strip.style.transform = `translateY(-${(10 + target) * 5}%)`;
+    });
+  });
+}
+
+function initCurtainBend() {
+  const sheet = document.getElementById("curtain-sheet");
+  const rimSvg = document.getElementById("bend-rim");
+  const rimGlow = document.getElementById("bend-rim-glow");
+  const rimCore = document.getElementById("bend-rim-core");
+  if (!sheet || !rimSvg || !rimGlow || !rimCore || isReducedMotion()) return;
+
+  let lastY = window.scrollY;
+  let lastT = performance.now();
+  let bend = 0;
+
+  const tick = (now) => {
+    const dt = Math.max(8, now - lastT);
+    const y = window.scrollY;
+    const vel = Math.abs(y - lastY) / dt;
+    lastY = y;
+    lastT = now;
+
+    const wide = window.innerWidth >= 860;
+    const r = sheet.getBoundingClientRect();
+    const edgeVisible = wide && r.top > -90 && r.top < window.innerHeight + 20;
+    const target = edgeVisible ? Math.min(44, vel * 19) : 0;
+    bend += (target - bend) * 0.18;
+    if (bend < 0.25 && target === 0) bend = 0;
+
+    if (bend > 0.4 && edgeVisible) {
+      const w = Math.max(1, r.width);
+      const h = Math.max(1, r.height);
+      const p = bend.toFixed(1);
+      sheet.style.clipPath = `path("M0 ${p} Q${(w / 2).toFixed(1)} 0 ${w.toFixed(1)} ${p} V${h.toFixed(1)} H0 Z")`;
+      const yEdge = (r.top + bend).toFixed(1);
+      const yPeak = r.top.toFixed(1);
+      const d = `M0 ${yEdge} Q${(window.innerWidth / 2).toFixed(1)} ${yPeak} ${window.innerWidth} ${yEdge}`;
+      rimGlow.setAttribute("d", d);
+      rimCore.setAttribute("d", d);
+      rimSvg.classList.add("is-bending");
+    } else {
+      sheet.style.clipPath = "";
+      rimSvg.classList.remove("is-bending");
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function initHeroSpotlight() {
+  const poster = document.querySelector(".hero-poster");
+  const lit = document.getElementById("poster-silhouettes-lit");
+  const ring = document.getElementById("hero-spotlight-ring");
+  if (!poster || !lit || !ring || isReducedMotion()) return;
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+
+  let tx = 0;
+  let ty = 0;
+  let x = 0;
+  let y = 0;
+  let tr = 0;
+  let r = 0;
+  let active = false;
+  let rafId = 0;
+
+  const step = () => {
+    x += (tx - x) * 0.22;
+    y += (ty - y) * 0.22;
+    r += (tr - r) * 0.2;
+    lit.style.clipPath = `circle(${Math.max(0, r).toFixed(1)}px at ${x.toFixed(1)}px ${y.toFixed(1)}px)`;
+    lit.style.opacity = r > 2 ? "1" : "0";
+    ring.style.transform = `translate3d(${(x - 90).toFixed(1)}px, ${(y - 90).toFixed(1)}px, 0) scale(${Math.max(0.01, r / 90).toFixed(3)})`;
+    ring.style.opacity = r > 6 ? "1" : "0";
+    if (active || r > 0.5) {
+      rafId = requestAnimationFrame(step);
+    } else {
+      rafId = 0;
+      lit.style.opacity = "0";
+      ring.style.opacity = "0";
+    }
+  };
+
+  poster.addEventListener("pointermove", (e) => {
+    const theme = document.documentElement.getAttribute("data-theme") || "dust-slant";
+    if (theme.startsWith("glass-")) {
+      tr = 0;
+      return;
+    }
+    const rect = poster.getBoundingClientRect();
+    tx = e.clientX - rect.left;
+    ty = e.clientY - rect.top;
+    if (!active) {
+      x = tx;
+      y = ty;
+    }
+    const inRightBand = tx > rect.width * 0.42;
+    tr = inRightBand ? 90 : 0;
+    active = true;
+    if (!rafId) rafId = requestAnimationFrame(step);
+  });
+
+  poster.addEventListener("pointerleave", () => {
+    active = false;
+    tr = 0;
+    if (!rafId) rafId = requestAnimationFrame(step);
+  });
+}
+
+function initRollingText() {
+  if (isReducedMotion()) return;
+  document.querySelectorAll("[data-roll]").forEach((el) => {
+    const text = el.textContent.trim();
+    if (!text) return;
+    el.setAttribute("aria-label", text);
+    const wrap = document.createElement("span");
+    wrap.className = "rolling-text";
+    wrap.setAttribute("aria-hidden", "true");
+    Array.from(text).forEach((ch, idx) => {
+      const slot = document.createElement("span");
+      slot.className = "rt-char";
+      slot.style.setProperty("--rt-d", `${idx * 18}ms`);
+      const safe = ch === " " ? "\u00a0" : ch;
+      const orig = document.createElement("span");
+      orig.className = "rt-orig";
+      orig.textContent = safe;
+      const clone = document.createElement("span");
+      clone.className = "rt-clone";
+      clone.textContent = safe;
+      slot.appendChild(orig);
+      slot.appendChild(clone);
+      wrap.appendChild(slot);
+    });
+    el.textContent = "";
+    el.appendChild(wrap);
+  });
+}
+
+function initLetterReveals() {
+  const headings = Array.from(document.querySelectorAll("h2.section-title"));
+  if (!headings.length) return;
+  if (isReducedMotion() || !("IntersectionObserver" in window)) {
+    headings.forEach((h) => h.classList.add("is-revealed"));
+    return;
+  }
+  headings.forEach((h) => {
+    const raw = h.textContent.trim();
+    if (!raw) return;
+    h.setAttribute("aria-label", raw);
+    h.textContent = "";
+    raw.split(/\s+/).forEach((word, wi) => {
+      const mask = document.createElement("span");
+      mask.className = "lr-mask";
+      mask.setAttribute("aria-hidden", "true");
+      const inner = document.createElement("span");
+      inner.className = "lr-word";
+      inner.style.setProperty("--lr-d", `${wi * 65}ms`);
+      inner.textContent = word;
+      mask.appendChild(inner);
+      h.appendChild(mask);
+      h.appendChild(document.createTextNode(" "));
+    });
+  });
+
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (en.isIntersecting) {
+        en.target.classList.add("is-revealed");
+        obs.unobserve(en.target);
+      }
+    });
+  }, { threshold: 0.12 });
+  headings.forEach((h) => obs.observe(h));
+}
+
+function initScrubStatement() {
+  const el = document.getElementById("scrub-statement");
+  const band = el?.closest(".scrub-band");
+  if (!el || !band) return;
+
+  const words = [];
+  const collect = (node, isEm) => {
+    if (node.nodeType === 3) {
+      node.textContent.split(/(\s+)/).forEach((part) => {
+        if (!part) return;
+        if (/^\s+$/.test(part)) {
+          words.push({ space: true, text: part });
+        } else {
+          words.push({ space: false, text: part, isEm });
+        }
+      });
+    } else if (node.nodeType === 1) {
+      const nextEm = isEm || node.classList.contains("scrub-em");
+      Array.from(node.childNodes).forEach((child) => collect(child, nextEm));
+    }
+  };
+  collect(el, false);
+  el.textContent = "";
+  const wordEls = [];
+  words.forEach((w) => {
+    if (w.space) {
+      el.appendChild(document.createTextNode(" "));
+      return;
+    }
+    const sp = document.createElement("span");
+    sp.className = w.isEm ? "scrub-word scrub-em" : "scrub-word";
+    if (isReducedMotion()) sp.classList.add("is-lit");
+    sp.textContent = w.text;
+    el.appendChild(sp);
+    wordEls.push(sp);
+  });
+
+  if (isReducedMotion() || !wordEls.length) return;
+  const update = () => {
+    const r = band.getBoundingClientRect();
+    const start = window.innerHeight * 0.88;
+    const end = window.innerHeight * 0.28;
+    const progress = Math.max(0, Math.min(1, (start - r.top) / Math.max(1, start - end)));
+    const litCount = Math.round(progress * wordEls.length);
+    wordEls.forEach((w, i) => w.classList.toggle("is-lit", i < litCount));
+  };
+  window.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update, { passive: true });
+  update();
+}
+
+function initMarquees() {
+  if (isReducedMotion()) return;
+  const stroke = document.getElementById("stroke-marquee");
+  const tracks = Array.from(document.querySelectorAll(".vel-marquee")).map((wrap) => ({
+    wrap,
+    track: wrap.querySelector(".vel-track"),
+    dir: Number(wrap.dataset.dir || 1),
+    x: wrap.dataset.dir === "-1" ? -50 : 0,
+    hoverFactor: 1,
+    targetHover: 1,
+  })).filter((item) => item.track);
+
+  tracks.forEach((item) => {
+    item.wrap.addEventListener("pointerenter", () => { item.targetHover = 0.08; });
+    item.wrap.addEventListener("pointerleave", () => { item.targetHover = 1; });
+  });
+
+  let lastY = window.scrollY;
+  let velSmoothed = 0;
+  let strokeX = 0;
+  let lastT = performance.now();
+
+  const tick = (now) => {
+    const dt = Math.min(48, Math.max(4, now - lastT));
+    lastT = now;
+    const y = window.scrollY;
+    const dy = y - lastY;
+    lastY = y;
+    velSmoothed += (Math.max(-2.6, Math.min(2.6, dy * 0.045)) - velSmoothed) * 0.14;
+
+    if (stroke) {
+      const targetStrokeX = -((y * 0.12) % 360);
+      strokeX += (targetStrokeX - strokeX) * 0.12;
+      stroke.style.transform = `translate3d(${strokeX.toFixed(1)}px, 0, 0)`;
+    }
+
+    tracks.forEach((item) => {
+      item.hoverFactor += (item.targetHover - item.hoverFactor) * 0.12;
+      const baseSpeed = 0.0028 * dt * item.dir;
+      const scrollBoost = velSmoothed * 0.09 * item.dir;
+      item.x -= (baseSpeed + scrollBoost) * item.hoverFactor;
+      if (item.x <= -50) item.x += 50;
+      if (item.x >= 0) item.x -= 50;
+      item.track.style.transform = `translate3d(${item.x.toFixed(3)}%, 0, 0)`;
+    });
+
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function initSpecAccordion() {
+  const container = document.getElementById("spec-accordion");
+  const preview = document.getElementById("spec-float-preview");
+  const previewImg = document.getElementById("spec-float-img");
+  if (!container) return;
+
+  const items = Array.from(container.querySelectorAll(".spec-acc-item"));
+  const openItem = (target) => {
+    items.forEach((it) => {
+      const on = it === target;
+      it.classList.toggle("is-open", on);
+      const btn = it.querySelector(".spec-acc-btn");
+      if (btn) btn.setAttribute("aria-expanded", String(on));
+    });
+  };
+
+  items.forEach((it) => {
+    const btn = it.querySelector(".spec-acc-btn");
+    if (btn) {
+      btn.addEventListener("click", () => openItem(it));
+    }
+  });
+
+  if (!preview || !previewImg || isReducedMotion()) return;
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+
+  let tx = 0;
+  let ty = 0;
+  let x = 0;
+  let y = 0;
+  let shown = false;
+  let rafId = 0;
+
+  const step = () => {
+    x += (tx - x) * 0.18;
+    y += (ty - y) * 0.18;
+    preview.style.transform = `translate3d(${(x + 28).toFixed(1)}px, ${(y - 74).toFixed(1)}px, 0) scale(${shown ? 1 : 0.84})`;
+    if (shown || Math.abs(tx - x) > 0.5 || Math.abs(ty - y) > 0.5) {
+      rafId = requestAnimationFrame(step);
+    } else {
+      rafId = 0;
+    }
+  };
+
+  items.forEach((it) => {
+    it.addEventListener("pointerenter", (e) => {
+      const src = it.dataset.preview;
+      if (src && previewImg.getAttribute("src") !== src) {
+        previewImg.setAttribute("src", src);
+      }
+      tx = e.clientX;
+      ty = e.clientY;
+      if (!shown) {
+        x = tx;
+        y = ty;
+      }
+      shown = true;
+      preview.classList.add("is-visible");
+      if (!rafId) rafId = requestAnimationFrame(step);
+    });
+    it.addEventListener("pointermove", (e) => {
+      tx = e.clientX;
+      ty = e.clientY;
+    });
+  });
+
+  container.addEventListener("pointerleave", () => {
+    shown = false;
+    preview.classList.remove("is-visible");
+  });
+}
+
+function initFloatingVelaDock() {
+  const dock = document.getElementById("floating-vela-dock");
+  const btn = document.getElementById("floating-vela-btn");
+  const menu = document.getElementById("floating-vela-menu");
+  const glyph = document.getElementById("floating-vela-glyph");
+  if (!dock || !btn || !menu) return;
+
+  const setOpen = (open, restoreFocus = false) => {
+    dock.classList.toggle("is-open", open);
+    btn.setAttribute("aria-expanded", String(open));
+    if (!open && restoreFocus) btn.focus();
+  };
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(!dock.classList.contains("is-open"));
+  });
+
+  menu.querySelectorAll("a").forEach((a) => {
+    a.addEventListener("click", () => setOpen(false));
+  });
+
+  document.addEventListener("click", (e) => {
+    if (dock.classList.contains("is-open") && !dock.contains(e.target)) {
+      setOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && dock.classList.contains("is-open")) {
+      setOpen(false, true);
+    }
+  });
+
+  let lastY = window.scrollY;
+  let rotY = 0;
+  let spinVel = 0;
+
+  const onScroll = () => {
+    const y = window.scrollY;
+    dock.classList.toggle("is-visible", y > 260);
+    spinVel += Math.max(-18, Math.min(18, (y - lastY) * 0.12));
+    lastY = y;
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  if (!glyph || isReducedMotion()) return;
+  const spinLoop = () => {
+    if (Math.abs(spinVel) > 0.08) {
+      rotY += spinVel;
+      spinVel *= 0.9;
+      glyph.style.transform = `rotateY(${rotY.toFixed(1)}deg)`;
+    } else if (Math.abs(rotY % 360) > 0.5) {
+      const rem = rotY % 360;
+      const target = Math.abs(rem) > 180 ? rotY + (360 * Math.sign(rem) - rem) : rotY - rem;
+      rotY += (target - rotY) * 0.12;
+      glyph.style.transform = `rotateY(${rotY.toFixed(1)}deg)`;
+    }
+    requestAnimationFrame(spinLoop);
+  };
+  requestAnimationFrame(spinLoop);
+}
+
+function initCustomCursor() {
+  const ring = document.getElementById("vela-cursor");
+  const dot = document.getElementById("vela-cursor-dot");
+  const label = document.getElementById("vela-cursor-label");
+  if (!ring || !dot || !label || isReducedMotion()) return;
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+
+  let tx = -100;
+  let ty = -100;
+  let x = -100;
+  let y = -100;
+  let vis = false;
+
+  const updateTarget = (el) => {
+    if (!el || !el.closest) {
+      ring.classList.remove("is-link", "is-label");
+      return;
+    }
+    const labeled = el.closest("[data-cursor]");
+    if (labeled && labeled.dataset.cursor) {
+      label.textContent = labeled.dataset.cursor;
+      ring.classList.add("is-label");
+      ring.classList.remove("is-link");
+      return;
+    }
+    ring.classList.remove("is-label");
+    ring.classList.toggle("is-link", Boolean(el.closest("a, button, input, [role='tab']")));
+  };
+
+  window.addEventListener("pointermove", (e) => {
+    tx = e.clientX;
+    ty = e.clientY;
+    dot.style.transform = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -50%)`;
+    if (!vis) {
+      x = tx;
+      y = ty;
+      vis = true;
+      ring.classList.add("is-visible");
+      dot.classList.add("is-visible");
+    }
+    updateTarget(e.target);
+  }, { passive: true });
+
+  window.addEventListener("pointerdown", () => ring.classList.add("is-pressed"), { passive: true });
+  window.addEventListener("pointerup", () => ring.classList.remove("is-pressed"), { passive: true });
+  document.addEventListener("mouseleave", () => {
+    vis = false;
+    ring.classList.remove("is-visible");
+    dot.classList.remove("is-visible");
+  });
+
+  const loop = () => {
+    if (vis) {
+      x += (tx - x) * 0.2;
+      y += (ty - y) * 0.2;
+      ring.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
 initAppearance();
 initActiveNav();
 initMobileMenu();
@@ -550,3 +1045,12 @@ initRamBoard();
 initGallery();
 initCompareFilter();
 initInstall();
+initCurtainBend();
+initHeroSpotlight();
+initRollingText();
+initLetterReveals();
+initScrubStatement();
+initMarquees();
+initSpecAccordion();
+initFloatingVelaDock();
+initCustomCursor();
