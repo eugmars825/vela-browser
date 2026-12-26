@@ -2,6 +2,21 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.2.0](https://github.com/eugmars825/vela-browser/compare/v0.1.0...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* add Dust Slant website (GitHub Pages) and fix macOS CI runner workflow ([f550720](https://github.com/eugmars825/vela-browser/commit/f5507206bdfae575fda26f37d2af714bcbd6f194))
+* initial public release of Vela Browser (v0.1.0) ([80fa7dc](https://github.com/eugmars825/vela-browser/commit/80fa7dc17bc65d8c2d3ca9d11d0863ca908006dd))
+* unify Dust Slant style, harden extensions/shield, add updater & release CI (Wave T-015) ([91b7093](https://github.com/eugmars825/vela-browser/commit/91b709366e400d780409b9588a2aec1a012d8ea4))
+
+
+### Bug Fixes
+
+* **ci:** use release-please simple strategy for Cargo workspace version inheritance ([0e4218a](https://github.com/eugmars825/vela-browser/commit/0e4218aa207bb71e2d678a2c4a3b1bb96c8b62ff))
+* recapture clean live split screenshot, verify all buttons, polish contrast & comments ([c0ebc69](https://github.com/eugmars825/vela-browser/commit/c0ebc69127eb7892794779ab3d984da33f77a1ba))
+
 ## [Unreleased]
 
 ### Wave T-015 Upgrades
