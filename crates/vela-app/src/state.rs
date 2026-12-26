@@ -2020,7 +2020,7 @@ impl VelaState {
                 .with_titlebar_transparent(true)
                 .with_title_hidden(true)
                 .with_fullsize_content_view(true)
-                .with_traffic_light_inset(LogicalPosition::new(12.0, (bar_h - 16.0).max(16.0)));
+                .with_traffic_light_inset(LogicalPosition::new(12.0_f64, (bar_h - 16.0_f64).max(16.0_f64)));
         }
         let fw = fw_builder.build(event_loop).map_err(|e| e.to_string())?;
         let fw_raw = window_raw_handle_isize(&fw);
