@@ -145,21 +145,40 @@ impl VelaState {
                                 cw.set_visible(false);
                             }
                         } else {
-                            if self.cmd_panel.is_none() {
-                                self.toggle_command_bar(window, true, Some(event_loop));
-                            }
+                            let _ = self.ensure_cmd_panel(window, event_loop);
                             if let Some((cmd_win, cmd_wv)) = self.cmd_panel.as_ref() {
                                 self.omni_popup_open = true;
                                 self.cmd_visible = false;
+                                platform::webview_set_low_memory(cmd_wv, false);
                                 let scale = window.scale_factor();
-                                let pos = window.outer_position().unwrap_or_default();
+                                let inner_pos = window
+                                    .inner_position()
+                                    .unwrap_or_else(|_| window.outer_position().unwrap_or_default());
                                 let sb_w = if self.sidebar_collapsed { MINI_SIDEBAR_W } else { self.sidebar_width.clamp(200, 360) };
-                                let win_w = (window.inner_size().width as f64 / scale) as i32;
-                                let pop_w = ((win_w - sb_w - 220).clamp(280, 560) as f64 * scale) as i32;
-                                let pop_h = (((results.len() as i32 * 48) + 18).clamp(72, 320) as f64 * scale) as i32;
-                                let pop_x = pos.x + ((sb_w + 114) as f64 * scale) as i32;
-                                let pop_y = pos.y + (TOPBAR_H as f64 * scale) as i32 + 2;
-                                platform::show_window_no_activate(window_raw_handle_isize(cmd_win), pop_x, pop_y, pop_w, pop_h);
+                                let win_w = (window.inner_size().width as f64 / scale).round() as i32;
+                                let win_h = (window.inner_size().height as f64 / scale).round() as i32;
+                                let (raw_x, raw_w) = match (
+                                    msg.pointer("/url_rect/left").and_then(|v| v.as_f64()),
+                                    msg.pointer("/url_rect/width").and_then(|v| v.as_f64()),
+                                ) {
+                                    (Some(l), Some(w)) if w > 40.0 => (sb_w + l.round() as i32, w.round() as i32),
+                                    _ => (sb_w + 114, (win_w - sb_w - 220).clamp(240, 560)),
+                                };
+                                let avail_w = (win_w - sb_w - 16).max(200);
+                                let pop_w_log = raw_w.clamp(200, avail_w.min(640));
+                                let max_x_log = (win_w - pop_w_log - 8).max(8);
+                                let pop_x_log = raw_x.clamp(8, max_x_log);
+                                let max_h_log = (win_h - TOPBAR_H - 20).clamp(120, 380);
+                                let pop_h_log = ((results.len() as i32 * 56) + 14).clamp(70, max_h_log);
+                                let pop_x = inner_pos.x + (pop_x_log as f64 * scale).round() as i32;
+                                let pop_y = inner_pos.y + ((TOPBAR_H + 4) as f64 * scale).round() as i32;
+                                let pop_w_px = (pop_w_log as f64 * scale).round() as i32;
+                                let pop_h_px = (pop_h_log as f64 * scale).round() as i32;
+                                platform::show_window_no_activate(window_raw_handle_isize(cmd_win), pop_x, pop_y, pop_w_px, pop_h_px);
+                                let _ = cmd_wv.set_bounds(Rect {
+                                    position: LogicalPosition::new(0, 0).into(),
+                                    size: LogicalSize::new(pop_w_log, pop_h_log).into(),
+                                });
                                 self.push_js(cmd_wv, "omni_mode", json!({
                                     "results": results,
                                     "theme": self.settings.theme,

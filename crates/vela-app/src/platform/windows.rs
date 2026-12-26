@@ -1151,22 +1151,41 @@ pub fn focus_window_native(hwnd_raw: isize) {
     }
 }
 
-/// Shows an overlay popup window (e.g. inline omnibox dropdown) without stealing keyboard focus.
+/// Shows an owned popup window without stealing keyboard focus or floating above other apps.
 pub fn show_window_no_activate(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SW_SHOWNOACTIVATE};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
     let hwnd = HWND(hwnd_raw as *mut _);
     unsafe {
         let _ = SetWindowPos(
             hwnd,
-            Some(HWND_TOPMOST),
+            None,
             x,
             y,
             w,
             h,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
+}
+
+/// Assigns an owner HWND so an unactivated popup stays above Vela without covering other apps.
+pub fn set_window_owner(child_hwnd_raw: isize, owner_hwnd_raw: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::GWLP_HWNDPARENT;
+    if child_hwnd_raw == 0 || owner_hwnd_raw == 0 {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowLongPtrW(HWND(child_hwnd_raw as *mut _), GWLP_HWNDPARENT, owner_hwnd_raw);
+    }
+}
+
+pub fn is_window_foreground(hwnd_raw: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    if hwnd_raw == 0 {
+        return false;
+    }
+    unsafe { GetForegroundWindow() == HWND(hwnd_raw as *mut _) }
 }
 
 /// Enforces saved per-origin site permissions (`camera`, `microphone`, `geolocation`, `notifications`, `clipboard`).

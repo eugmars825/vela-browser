@@ -544,7 +544,8 @@ impl VelaState {
         }
         if let Some((ref cmd_w, ref cmd_wv)) = self.cmd_panel {
             let cmd_raw = window_raw_handle_isize(cmd_w);
-            let cmd_glass = platform::apply_window_material(cmd_raw, eff_mat, is_dark);
+            let popup_mat = if eff_mat != "solid" { "acrylic" } else { "solid" };
+            let cmd_glass = platform::apply_window_material(cmd_raw, popup_mat, is_dark);
             if !cmd_glass {
                 platform::set_window_bg_color(cmd_raw, r, g, b);
             }
@@ -1796,6 +1797,74 @@ impl VelaState {
         self.broadcast_state(window);
     }
 
+    pub(crate) fn ensure_cmd_panel(
+        &mut self,
+        window: &Window,
+        event_loop: &tao::event_loop::EventLoopWindowTarget<UserEvent>,
+    ) -> bool {
+        if self.cmd_panel.is_some() {
+            return true;
+        }
+        let Ok(cmd_window) = WindowBuilder::new()
+            .with_title("Vela Command Bar")
+            .with_decorations(false)
+            .with_visible(false)
+            .with_inner_size(LogicalSize::new(560.0, 350.0))
+            .build(event_loop)
+        else {
+            return false;
+        };
+        let cmd_raw = window_raw_handle_isize(&cmd_window);
+        platform::set_window_owner(cmd_raw, window_raw_handle_isize(window));
+        let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
+        let eff_mat = effective_material(&self.settings.theme, &self.settings.window_material);
+        let popup_mat = if eff_mat != "solid" { "acrylic" } else { "solid" };
+        platform::apply_rounded_corners(cmd_raw);
+        let cmd_glass = platform::apply_window_material(cmd_raw, popup_mat, is_dark);
+        let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
+        if !cmd_glass {
+            platform::set_window_bg_color(cmd_raw, r, g, b);
+        }
+        let chrome_rgba = if cmd_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
+        let proxy_cmd = self.proxy.clone();
+        let mut b = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
+            .with_background_color(chrome_rgba)
+            .with_url("vela://localhost/commandbar.html")
+            .with_ipc_handler(move |req| {
+                let _ = proxy_cmd.send_event(UserEvent::Ipc {
+                    source: "commandbar".into(),
+                    raw: req.body().clone(),
+                });
+            });
+        #[cfg(target_os = "windows")]
+        {
+            use wry::{Theme, WebViewBuilderExtWindows};
+            b = b
+                .with_additional_browser_args(SHARED_BROWSER_ARGS)
+                .with_browser_extensions_enabled(true)
+                .with_theme(if is_dark { Theme::Dark } else { Theme::Light });
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use tao::platform::unix::WindowExtUnix;
+            use wry::WebViewBuilderExtUnix;
+            if let Some(vbox) = cmd_window.default_vbox()
+                && let Ok(cmd_wv) = b.build_gtk(vbox)
+            {
+                self.cmd_panel = Some((cmd_window, cmd_wv));
+                return true;
+            }
+            return false;
+        }
+        #[cfg(not(target_os = "linux"))]
+        if let Ok(cmd_wv) = b.build(&cmd_window) {
+            self.cmd_panel = Some((cmd_window, cmd_wv));
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn toggle_command_bar(
         &mut self,
         window: &Window,
@@ -1806,70 +1875,30 @@ impl VelaState {
         if show {
             if self.cmd_panel.is_none()
                 && let Some(elwt) = event_loop
-                && let Ok(cmd_window) = WindowBuilder::new()
-                    .with_title("Vela Command Bar")
-                    .with_decorations(false)
-                    .with_always_on_top(true)
-                    .with_visible(false)
-                    .with_inner_size(LogicalSize::new(640.0, 420.0))
-                    .build(elwt)
             {
-                let cmd_raw = window_raw_handle_isize(&cmd_window);
-                let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
-                let eff_mat = effective_material(&self.settings.theme, &self.settings.window_material);
-                platform::apply_rounded_corners(cmd_raw);
-                let cmd_glass = platform::apply_window_material(cmd_raw, eff_mat, is_dark);
-                let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
-                if !cmd_glass {
-                    platform::set_window_bg_color(cmd_raw, r, g, b);
-                }
-                let chrome_rgba = if cmd_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
-                let proxy_cmd = self.proxy.clone();
-                let mut b = WebViewBuilder::new_with_web_context(&mut self.web_context)
-                    .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
-                    .with_background_color(chrome_rgba)
-                    .with_url("vela://localhost/commandbar.html")
-                    .with_ipc_handler(move |req| {
-                        let _ = proxy_cmd.send_event(UserEvent::Ipc {
-                            source: "commandbar".into(),
-                            raw: req.body().clone(),
-                        });
-                    });
-                #[cfg(target_os = "windows")]
-                {
-                    use wry::{Theme, WebViewBuilderExtWindows};
-                    b = b
-                        .with_additional_browser_args(SHARED_BROWSER_ARGS)
-                        .with_browser_extensions_enabled(true)
-                        .with_theme(if is_dark { Theme::Dark } else { Theme::Light });
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    use tao::platform::unix::WindowExtUnix;
-                    use wry::WebViewBuilderExtUnix;
-                    if let Some(vbox) = cmd_window.default_vbox()
-                        && let Ok(cmd_wv) = b.build_gtk(vbox)
-                    {
-                        self.cmd_panel = Some((cmd_window, cmd_wv));
-                    }
-                }
-                #[cfg(not(target_os = "linux"))]
-                if let Ok(cmd_wv) = b.build(&cmd_window) {
-                    self.cmd_panel = Some((cmd_window, cmd_wv));
-                }
+                let _ = self.ensure_cmd_panel(window, elwt);
             }
             let Some((cmd_window, cmd_wv)) = self.cmd_panel.as_ref() else {
                 self.cmd_visible = false;
                 return;
             };
+            self.omni_popup_open = false;
             self.cmd_opened_at = Some(std::time::Instant::now());
             platform::webview_set_low_memory(cmd_wv, false);
-            let pos = window.outer_position().unwrap_or_default();
             let scale = window.scale_factor();
+            let inner_pos = window
+                .inner_position()
+                .unwrap_or_else(|_| window.outer_position().unwrap_or_default());
             let win_size = window.inner_size().to_logical::<f64>(scale);
-            let cw = 640.0;
-            let x = (pos.x as f64 / scale) + (win_size.width - cw) / 2.0;
-            let y = (pos.y as f64 / scale) + 84.0;
+            let cw = (win_size.width - 32.0).clamp(320.0, 640.0);
+            let ch = (win_size.height - 120.0).clamp(240.0, 420.0);
+            let x = (inner_pos.x as f64 / scale) + ((win_size.width - cw) / 2.0).max(8.0);
+            let y = (inner_pos.y as f64 / scale) + 84.0;
+            cmd_window.set_inner_size(LogicalSize::new(cw, ch));
+            let _ = cmd_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(cw, ch).into(),
+            });
             cmd_window.set_outer_position(LogicalPosition::new(x, y));
             cmd_window.set_visible(true);
             cmd_window.set_focus();

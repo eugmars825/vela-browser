@@ -364,6 +364,12 @@ fn main() {
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. }
             | Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
                 if window_id == window.id() {
+                    if state.omni_popup_open {
+                        state.omni_popup_open = false;
+                        if let Some((ref cw, _)) = state.cmd_panel {
+                            cw.set_visible(false);
+                        }
+                    }
                     state.layout_viewports(&window, #[cfg(target_os = "linux")] &gtk_fixed);
                     if state.last_geom_save.elapsed() > Duration::from_millis(1200) {
                         state.last_geom_save = std::time::Instant::now();
@@ -377,11 +383,28 @@ fn main() {
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {
-                if state.cmd_panel.as_ref().is_some_and(|(w, _)| w.id() == window_id)
-                    && state.cmd_visible
-                    && state.cmd_opened_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500))
-                {
-                    state.toggle_command_bar(&window, false, None);
+                if window_id == window.id() && state.omni_popup_open {
+                    let cmd_fg = state
+                        .cmd_panel
+                        .as_ref()
+                        .is_some_and(|(cw, _)| platform::is_window_foreground(window_raw_handle_isize(cw)));
+                    if !cmd_fg {
+                        state.omni_popup_open = false;
+                        if let Some((ref cw, _)) = state.cmd_panel {
+                            cw.set_visible(false);
+                        }
+                    }
+                } else if state.cmd_panel.as_ref().is_some_and(|(w, _)| w.id() == window_id) {
+                    if state.omni_popup_open {
+                        state.omni_popup_open = false;
+                        if let Some((ref cw, _)) = state.cmd_panel {
+                            cw.set_visible(false);
+                        }
+                    } else if state.cmd_visible
+                        && state.cmd_opened_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500))
+                    {
+                        state.toggle_command_bar(&window, false, None);
+                    }
                 }
             }
             Event::UserEvent(UserEvent::Ipc { raw, .. }) => {

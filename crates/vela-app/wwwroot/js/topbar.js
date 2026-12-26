@@ -113,7 +113,9 @@ function mount() {
       omniSelected = false;
       clearTimeout(omniTimer);
       const q = urlEl.value.trim();
-      omniTimer = setTimeout(() => post("omnibox_query", { source: "topbar", query: q }), 65);
+      const r = document.getElementById("tb-url-form")?.getBoundingClientRect();
+      const url_rect = r ? { left: Math.round(r.left), width: Math.round(r.width) } : undefined;
+      omniTimer = setTimeout(() => post("omnibox_query", { source: "topbar", query: q, url_rect }), 65);
     });
     urlEl.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
