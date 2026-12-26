@@ -534,7 +534,7 @@ fn auto_archive_stale_today_tabs_and_restore() {
 fn custom_themes_and_default_dust_slant() {
     let dir = TempDir::new("themes");
     let db = VelaDatabase::open(dir.path()).unwrap();
-    assert_eq!(RamSettings::default().theme, "glass-dark");
+    assert_eq!(RamSettings::default().theme, "dust-slant");
     assert_eq!(RamSettings::default().window_material, "mica");
     assert_eq!(RamSettings::default().auto_archive_hours, 12);
 
@@ -1337,7 +1337,7 @@ fn vault_key_legacy_mode600_compat() {
 #[test]
 fn glass_defaults_and_window_material_serde() {
     let defaults = RamSettings::default();
-    assert_eq!(defaults.theme, "glass-dark");
+    assert_eq!(defaults.theme, "dust-slant");
     assert_eq!(defaults.window_material, "mica");
 
     let mut legacy_json = serde_json::to_value(&defaults).unwrap();
@@ -1380,4 +1380,75 @@ fn command_bar_strips_www_and_ranks_direct_search_first() {
 #[test]
 fn gecko_profile_disables_webdriver_flag() {
     assert!(vela_core::GeckoProfileManager::USER_JS.contains("user_pref(\"dom.webdriver.enabled\", false);"));
+}
+
+#[test]
+fn history_title_updates_and_omnibox_dedupes_error_and_raw_url_titles() {
+    let dir = TempDir::new("omni-clean");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+
+    db.record_visit("https://www.yahoo.com", "yahoo.com", None, None).unwrap();
+    db.update_history_title("https://www.yahoo.com", "Yahoo").unwrap();
+    let h1 = db.list_history("yahoo", 10).unwrap();
+    assert_eq!(h1.len(), 1);
+    assert_eq!(h1[0].title, "Yahoo");
+    assert_eq!(h1[0].visit_count, 1);
+
+    // Must ignore error titles and raw URL titles without clobbering good titles
+    db.update_history_title("https://www.yahoo.com", "Problem loading page").unwrap();
+    db.update_history_title("https://www.yahoo.com", "https://www.google.com/search?q=yahoo").unwrap();
+    db.record_visit("https://www.yahoo.com", "Problem loading page", None, None).unwrap();
+    let h2 = db.list_history("yahoo", 10).unwrap();
+    assert_eq!(h2[0].title, "Yahoo");
+    assert_eq!(h2[0].visit_count, 2);
+
+    // Trailing slash duplicate URLs and mismatched raw URL titles in history
+    db.record_visit("https://www.yahoo.com/", "https://www.google.com/search?sca_esv=123", None, None).unwrap();
+    let stale_match = db.search_command_bar("google", &[]).unwrap();
+    assert!(!stale_match.iter().any(|r| r.kind == "history" && r.url.contains("yahoo.com")));
+
+    let yahoo_res = db.search_command_bar("yahoo", &[]).unwrap();
+    let hist_items: Vec<_> = yahoo_res.iter().filter(|r| r.kind == "history").collect();
+    assert_eq!(hist_items.len(), 1);
+    assert_eq!(hist_items[0].title, "Yahoo");
+
+    // Duplicate "Problem loading page" tabs hidden unless explicitly searching "problem"
+    let tabs = vec![
+        Tab {
+            id: "t-err-1".into(),
+            space_id: "space-personal".into(),
+            folder_id: None,
+            group_kind: TabGroupKind::Today,
+            title: "Problem loading page".into(),
+            url: "https://www.yahoo.com.hk/".into(),
+            favicon_url: None,
+            engine: CoreEngine::Firefox,
+            sleep_state: TabSleepState::Active,
+            is_playing_audio: false,
+            is_pinned_audio: false,
+            scroll_y: 0.0,
+            last_active_ms: 0,
+            sort_order: 0,
+        },
+        Tab {
+            id: "t-err-2".into(),
+            space_id: "space-personal".into(),
+            folder_id: None,
+            group_kind: TabGroupKind::Today,
+            title: "Problem loading page".into(),
+            url: "https://www.yahoo.com.hk/".into(),
+            favicon_url: None,
+            engine: CoreEngine::Firefox,
+            sleep_state: TabSleepState::Active,
+            is_playing_audio: false,
+            is_pinned_audio: false,
+            scroll_y: 0.0,
+            last_active_ms: 0,
+            sort_order: 1,
+        },
+    ];
+    let no_err_tabs = db.search_command_bar("yahoo", &tabs).unwrap();
+    assert!(!no_err_tabs.iter().any(|r| r.kind == "tab" && r.title == "Problem loading page"));
+    let explicit_err = db.search_command_bar("problem", &tabs).unwrap();
+    assert_eq!(explicit_err.iter().filter(|r| r.kind == "tab").count(), 1);
 }

@@ -1153,19 +1153,28 @@ pub fn focus_window_native(hwnd_raw: isize) {
 
 /// Shows an owned popup window without stealing keyboard focus or floating above other apps.
 pub fn show_window_no_activate(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
+    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SW_SHOWNOACTIVATE};
     let hwnd = HWND(hwnd_raw as *mut _);
     unsafe {
         let _ = SetWindowPos(
             hwnd,
-            None,
+            Some(HWND_TOP),
             x,
             y,
             w,
             h,
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+}
+
+pub fn hide_window_native(hwnd_raw: isize) {
+    if hwnd_raw == 0 {
+        return;
+    }
+    unsafe {
+        let _ = ShowWindow(HWND(hwnd_raw as *mut _), SW_HIDE);
     }
 }
 

@@ -142,7 +142,7 @@ pub(crate) fn theme_fallback_rgb(theme: &str, custom_themes: &[CustomTheme]) -> 
         "dust-slant" => (10, 10, 10),
         "night-sky" => (16, 19, 28),
         "warm-paper" => (247, 244, 238),
-        _ => (18, 18, 21),
+        _ => (10, 10, 10),
     }
 }
 

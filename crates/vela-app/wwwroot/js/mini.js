@@ -2,7 +2,7 @@ import { icon } from "./icons.js";
 import { applyTheme, on, post } from "./ipc.js";
 
 const bar = document.getElementById("mini-bar");
-let miniData = { url: "about:blank", engine: "chrome", space_name: "Personal", theme: "glass-dark", window_material: "mica", supports_native_glass: false };
+let miniData = { url: "about:blank", engine: "chrome", space_name: "Personal", theme: "dust-slant", window_material: "mica", supports_native_glass: false };
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

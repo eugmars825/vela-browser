@@ -558,7 +558,7 @@ function renderWelcome() {
 }
 
 function renderThemes() {
-  const rawCur = state?.settings?.theme || "glass-dark";
+  const rawCur = state?.settings?.theme || "dust-slant";
   const cur = rawCur === "dark" ? "glass-dark" : rawCur === "light" ? "glass-light" : rawCur;
   const curMat = state?.settings?.window_material || "mica";
   const nativeGlass = Boolean(state?.supports_native_glass);
@@ -570,9 +570,9 @@ function renderThemes() {
     { id: "solid", name: "Solid", desc: "Opaque matte palette with zero blur." },
   ];
   const builtins = [
-    { id: "glass-dark", name: "Sheer Glass Dark", desc: "Default achromatic dark glass with sheer blue actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
+    { id: "dust-slant", name: "Dust Slant", desc: "Default theme: blazing orange poster, magenta peaks, bone on ink.", sw: ["sw-ds-canvas", "sw-ds-panel", "sw-ds-poster", "sw-ds-accent"] },
+    { id: "glass-dark", name: "Sheer Glass Dark", desc: "Achromatic dark glass with Win11 DWM backdrops and sheer blue actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
     { id: "glass-light", name: "Sheer Glass Light", desc: "Airy daylight frosted glass with crystal blue actions.", sw: ["sw-gl-canvas", "sw-gl-panel", "sw-gl-primary", "sw-gl-accent"] },
-    { id: "dust-slant", name: "Dust Slant", desc: "Blazing orange poster, magenta peaks, bone on ink.", sw: ["sw-ds-canvas", "sw-ds-panel", "sw-ds-poster", "sw-ds-accent"] },
     { id: "night-sky", name: "Night Sky", desc: "Deep charcoal navy cardstock with soft indigo accent.", sw: ["sw-ns-canvas", "sw-ns-panel", "sw-ns-primary", "sw-ns-accent"] },
     { id: "warm-paper", name: "Warm Paper", desc: "Off-white daylight paper with slate sidebar.", sw: ["sw-wp-canvas", "sw-wp-panel", "sw-wp-primary", "sw-wp-accent"] },
   ];
@@ -586,7 +586,7 @@ function renderThemes() {
   return `
     <div class="animate-in">
       <h1 class="ov-title">Themes</h1>
-      <div class="ov-sub">Sheer Achromatic Glass Dark is the default theme. Choose a surface material or switch between all 5 built-in themes below.</div>
+      <div class="ov-sub">Dust Slant is the default theme. Switch to Sheer Achromatic Glass (with Win11 DWM materials) or any of the 5 built-in themes below.</div>
 
       <div class="card">
         <div class="row-between">

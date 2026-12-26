@@ -312,6 +312,7 @@ fn main() {
         focus_mode: false,
         pending_auto_heal: None,
         omni_popup_open: false,
+        last_navigate_at: None,
         last_geom_save: std::time::Instant::now(),
         instance_port_file,
         prev_non_private_space_id,
@@ -365,10 +366,7 @@ fn main() {
             | Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
                 if window_id == window.id() {
                     if state.omni_popup_open {
-                        state.omni_popup_open = false;
-                        if let Some((ref cw, _)) = state.cmd_panel {
-                            cw.set_visible(false);
-                        }
+                        state.hide_cmd_panel();
                     }
                     state.layout_viewports(&window, #[cfg(target_os = "linux")] &gtk_fixed);
                     if state.last_geom_save.elapsed() > Duration::from_millis(1200) {
@@ -389,17 +387,11 @@ fn main() {
                         .as_ref()
                         .is_some_and(|(cw, _)| platform::is_window_foreground(window_raw_handle_isize(cw)));
                     if !cmd_fg {
-                        state.omni_popup_open = false;
-                        if let Some((ref cw, _)) = state.cmd_panel {
-                            cw.set_visible(false);
-                        }
+                        state.hide_cmd_panel();
                     }
                 } else if state.cmd_panel.as_ref().is_some_and(|(w, _)| w.id() == window_id) {
                     if state.omni_popup_open {
-                        state.omni_popup_open = false;
-                        if let Some((ref cw, _)) = state.cmd_panel {
-                            cw.set_visible(false);
-                        }
+                        state.hide_cmd_panel();
                     } else if state.cmd_visible
                         && state.cmd_opened_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500))
                     {
@@ -414,11 +406,17 @@ fn main() {
                     let _ = state.handle_action(action, &val, &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed);
                 }
             }
+            Event::UserEvent(UserEvent::DismissPopups) => {
+                if state.omni_popup_open {
+                    state.hide_cmd_panel();
+                }
+            }
             Event::UserEvent(UserEvent::TabTitle { tab_id, title }) => {
                 if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) && !title.is_empty() && t.title != title {
                     t.title = title;
                     if t.space_id != PRIVATE_SPACE_ID {
                         let _ = state.db.upsert_tab(t);
+                        let _ = state.db.update_history_title(&t.url, &t.title);
                     }
                     state.broadcast_state(&window);
                 }
@@ -426,21 +424,25 @@ fn main() {
             Event::UserEvent(UserEvent::TabNavigated { tab_id, url }) => {
                 if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
                     let is_priv = t.space_id == PRIVATE_SPACE_ID;
+                    let url_changed = t.url != url;
                     let old_host = normalize_host(&t.url);
                     let new_host = normalize_host(&url);
                     t.url = url.clone();
-                    if (!new_host.is_empty() && !old_host.is_empty() && new_host != old_host)
-                        || t.title.is_empty()
-                        || t.title == "New Tab"
+                    let title_is_raw_url = t.title.starts_with("http://") || t.title.starts_with("https://");
+                    if url_changed
+                        && ((!new_host.is_empty() && !old_host.is_empty() && new_host != old_host)
+                            || t.title.is_empty()
+                            || t.title == "New Tab"
+                            || title_is_raw_url)
+                        && !new_host.is_empty()
                     {
-                        if !new_host.is_empty() {
-                            t.title = new_host;
-                        }
+                        t.title = new_host.clone();
                     }
                     t.last_active_ms = Utc::now().timestamp_millis();
                     if !is_priv {
                         let _ = state.db.upsert_tab(t);
-                        let _ = state.db.record_visit(&url, &t.title, None, None);
+                        let hist_title = if url_changed { new_host } else { t.title.clone() };
+                        let _ = state.db.record_visit(&url, &hist_title, None, None);
                     }
                     state.broadcast_state(&window);
                 }

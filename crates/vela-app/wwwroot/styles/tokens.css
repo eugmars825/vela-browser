@@ -66,8 +66,7 @@
   --acrylic-grain-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Primary Main Theme: Sheer Achromatic Glass Dark (Mica default) */
-:root,
+/* Switchable Theme: Sheer Achromatic Glass Dark (Mica default when active) */
 [data-theme="glass-dark"] {
   color-scheme: dark;
   --radius-xs: 6px;
@@ -189,7 +188,6 @@
   --acrylic-grain-opacity: 0;
 }
 
-:root:not([data-theme])[data-material="mica-alt"],
 [data-theme="glass-dark"][data-material="mica-alt"] {
   --surface-recessed: rgba(0, 0, 0, 0.28);
   --surface-base: rgba(22, 22, 26, 0.24);
@@ -218,7 +216,6 @@
   --acrylic-grain-opacity: 0;
 }
 
-:root:not([data-theme])[data-material="acrylic"],
 [data-theme="glass-dark"][data-material="acrylic"] {
   --surface-recessed: rgba(0, 0, 0, 0.14);
   --surface-base: rgba(12, 12, 14, 0.06);
@@ -254,7 +251,6 @@
   --acrylic-grain-opacity: 0.024;
 }
 
-:root:not([data-theme])[data-material="solid"],
 [data-theme="glass-dark"][data-material="solid"] {
   --surface-recessed: #0e0e11;
   --surface-base: #121215;
@@ -480,7 +476,8 @@
   background: transparent;
 }
 
-/* Preserved Legacy Theme: Dust Slant */
+/* Primary Main Theme: Dust Slant */
+:root:not([data-theme]),
 [data-theme="dust-slant"] {
   color-scheme: dark;
   --font-ui: "SF Pro", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;

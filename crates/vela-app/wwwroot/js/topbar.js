@@ -8,6 +8,8 @@ let lastUrl = "";
 let lastTitle = "";
 let lastLoc = "";
 let loadTimer = null;
+let omniTimer = 0;
+let blurCloseTimer = 0;
 
 function activeTabUrl() {
   const tab = state?.tabs?.find((t) => t.id === state.active_tab_id);
@@ -105,26 +107,37 @@ function mount() {
 
   const urlEl = document.getElementById("tb-url");
   if (urlEl) {
-    let omniTimer = 0;
     let omniSelected = false;
-    urlEl.addEventListener("focus", () => { omniSelected = false; setTimeout(() => urlEl.select(), 0); });
+    urlEl.addEventListener("focus", () => {
+      clearTimeout(blurCloseTimer);
+      omniSelected = false;
+      setTimeout(() => urlEl.select(), 0);
+    });
     urlEl.addEventListener("blur", () => {
+      clearTimeout(omniTimer);
+      clearTimeout(blurCloseTimer);
       omniSelected = false;
       updateSiteIcon(false);
-      setTimeout(() => post("omnibox_close"), 200);
+      blurCloseTimer = setTimeout(() => post("omnibox_close"), 140);
     });
     urlEl.addEventListener("input", () => {
+      clearTimeout(blurCloseTimer);
       omniSelected = false;
       clearTimeout(omniTimer);
       const q = urlEl.value.trim();
       updateSiteIcon(true);
       const r = document.getElementById("tb-url-form")?.getBoundingClientRect();
       const url_rect = r ? { left: Math.round(r.left), width: Math.round(r.width) } : undefined;
-      omniTimer = setTimeout(() => post("omnibox_query", { source: "topbar", query: q, url_rect }), 65);
+      omniTimer = setTimeout(() => {
+        if (document.activeElement !== urlEl) return;
+        post("omnibox_query", { source: "topbar", query: q, url_rect });
+      }, 65);
     });
     urlEl.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        clearTimeout(omniTimer);
+        clearTimeout(blurCloseTimer);
         omniSelected = false;
         post("omnibox_close");
         urlEl.value = lastUrl;
@@ -139,6 +152,8 @@ function mount() {
         post("omnibox_nav", { delta: -1 });
       } else if (e.key === "Enter") {
         e.preventDefault();
+        clearTimeout(omniTimer);
+        clearTimeout(blurCloseTimer);
         if (omniSelected) {
           omniSelected = false;
           post("omnibox_nav", { accept: true });
@@ -155,6 +170,8 @@ function mount() {
     });
     document.getElementById("tb-url-form").addEventListener("submit", (e) => {
       e.preventDefault();
+      clearTimeout(omniTimer);
+      clearTimeout(blurCloseTimer);
       const val = urlEl.value.trim();
       if (!val) return;
       post("omnibox_close");
@@ -278,7 +295,10 @@ function update() {
   const ov = state.active_overlay || null;
   const nextUrl = activeTabUrl();
   const nextTitle = tab?.title || "";
-  if ((nextUrl && nextUrl !== lastUrl) || (nextTitle && nextTitle !== lastTitle)) {
+  if (nextUrl && nextUrl !== lastUrl) {
+    clearTimeout(omniTimer);
+    setLoading(false);
+  } else if (nextTitle && nextTitle !== lastTitle) {
     setLoading(false);
   }
   lastUrl = nextUrl;

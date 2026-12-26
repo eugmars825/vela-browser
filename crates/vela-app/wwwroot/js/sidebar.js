@@ -587,12 +587,16 @@ function render() {
       sbOmniIdx = -1;
       clearTimeout(sbOmniTimer);
       const q = sbUrlEl.value.trim();
-      sbOmniTimer = setTimeout(() => post("omnibox_query", { source: "sidebar", query: q }), 65);
+      sbOmniTimer = setTimeout(() => {
+        if (document.activeElement !== sbUrlEl) return;
+        post("omnibox_query", { source: "sidebar", query: q });
+      }, 65);
     });
     sbUrlEl.addEventListener("keydown", (e) => {
       const drop = document.getElementById("sb-omni-drop");
       if (e.key === "Escape") {
         e.preventDefault();
+        clearTimeout(sbOmniTimer);
         sbOmniIdx = -1;
         drop?.classList.add("hidden");
         sbUrlEl.value = shortUrl;
@@ -605,18 +609,22 @@ function render() {
         e.preventDefault();
         sbOmniIdx = (sbOmniIdx - 1 + sbOmniItems.length) % sbOmniItems.length;
         drop.querySelectorAll(".omni-item").forEach((el, idx) => el.classList.toggle("selected", idx === sbOmniIdx));
-      } else if (e.key === "Enter" && sbOmniIdx >= 0 && sbOmniItems[sbOmniIdx]) {
-        e.preventDefault();
-        const pick = sbOmniItems[sbOmniIdx];
-        sbOmniIdx = -1;
-        drop?.classList.add("hidden");
-        pendingRenderAfterBlur = false;
-        if (pick.tab_id) post("activate_tab", { tab_id: pick.tab_id });
-        else post("navigate", { url: pick.url });
-        sbUrlEl.blur();
+      } else if (e.key === "Enter") {
+        clearTimeout(sbOmniTimer);
+        if (sbOmniIdx >= 0 && sbOmniItems[sbOmniIdx]) {
+          e.preventDefault();
+          const pick = sbOmniItems[sbOmniIdx];
+          sbOmniIdx = -1;
+          drop?.classList.add("hidden");
+          pendingRenderAfterBlur = false;
+          if (pick.tab_id) post("activate_tab", { tab_id: pick.tab_id });
+          else post("navigate", { url: pick.url });
+          sbUrlEl.blur();
+        }
       }
     });
     sbUrlEl.addEventListener("blur", () => {
+      clearTimeout(sbOmniTimer);
       setTimeout(() => document.getElementById("sb-omni-drop")?.classList.add("hidden"), 160);
       if (pendingRenderAfterBlur) {
         pendingRenderAfterBlur = false;
@@ -627,6 +635,7 @@ function render() {
     });
     sbUrlForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      clearTimeout(sbOmniTimer);
       const val = sbUrlEl.value.trim();
       if (!val) return;
       document.getElementById("sb-omni-drop")?.classList.add("hidden");

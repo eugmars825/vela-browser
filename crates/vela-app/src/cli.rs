@@ -33,6 +33,7 @@ pub(crate) enum UserEvent {
     PageBroken { tab_id: String, url: String, errors: u32 },
     LinkToRight { url: String },
     TrackerBlocked { page_host: String, tracker_host: String },
+    DismissPopups,
     UpdateCheckFinished(vela_core::updater::UpdateCheckResult),
     DockRetry,
     StartupTrim,

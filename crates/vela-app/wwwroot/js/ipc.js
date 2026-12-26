@@ -37,7 +37,7 @@ function armMotionReady() {
 }
 
 export function applyTheme(settings, customTheme, supportsNativeGlass) {
-  const raw = (settings && settings.theme) || "glass-dark";
+  const raw = (settings && settings.theme) || "dust-slant";
   const mapped = raw === "dark" ? "glass-dark" : raw === "light" ? "glass-light" : raw;
   const rawMat = (settings && settings.window_material) || "mica";
   const material = VALID_MATERIALS.has(rawMat) ? rawMat : "mica";

@@ -98,6 +98,7 @@ pub(crate) struct VelaState {
     pub(crate) focus_mode: bool,
     pub(crate) pending_auto_heal: Option<PendingAutoHeal>,
     pub(crate) omni_popup_open: bool,
+    pub(crate) last_navigate_at: Option<std::time::Instant>,
     pub(crate) last_geom_save: std::time::Instant,
     pub(crate) instance_port_file: Option<PathBuf>,
     pub(crate) prev_non_private_space_id: String,
@@ -1157,6 +1158,11 @@ impl VelaState {
 (function(){
   if (window.__velaHooksInstalled) return;
   window.__velaHooksInstalled = true;
+  document.addEventListener("pointerdown", () => {
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "dismiss_popups" })); } catch {}
+    }
+  }, { capture: true, passive: true });
   document.addEventListener("click", (e) => {
     if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -1460,6 +1466,9 @@ impl VelaState {
                                         let _ = proxy_ipc.send_event(UserEvent::TrackerBlocked { page_host: ph, tracker_host: th });
                                     }
                                 }
+                                "dismiss_popups" => {
+                                    let _ = proxy_ipc.send_event(UserEvent::DismissPopups);
+                                }
                                 _ => {}
                             }
                         }
@@ -1565,6 +1574,7 @@ impl VelaState {
         window: &Window,
         #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
     ) -> Result<(), String> {
+        self.hide_cmd_panel();
         if self.overlay_view.take().is_some() {
             self.overlay_wv = None;
         }
@@ -1865,6 +1875,17 @@ impl VelaState {
         false
     }
 
+    pub(crate) fn hide_cmd_panel(&mut self) {
+        self.omni_popup_open = false;
+        self.cmd_visible = false;
+        self.cmd_opened_at = None;
+        if let Some((ref cw, ref wv)) = self.cmd_panel {
+            cw.set_visible(false);
+            platform::hide_window_native(window_raw_handle_isize(cw));
+            platform::webview_set_low_memory(wv, true);
+        }
+    }
+
     pub(crate) fn toggle_command_bar(
         &mut self,
         window: &Window,
@@ -1925,11 +1946,7 @@ impl VelaState {
                 }),
             );
         } else {
-            self.cmd_opened_at = None;
-            if let Some((cmd_window, cmd_wv)) = self.cmd_panel.as_ref() {
-                cmd_window.set_visible(false);
-                platform::webview_set_low_memory(cmd_wv, true);
-            }
+            self.hide_cmd_panel();
         }
     }
 

@@ -1,6 +1,6 @@
 # Vela Browser Screenshots
 
-Verified gallery for **Vela Browser v0.3.0** (`dist/VelaBrowser/vela-browser.exe`, `3.56 MB`). The `v0.3.0` release introduces **Sheer Achromatic Glass** (`glass-dark` default, `glass-light` companion) with 4 switchable native Windows 11 DWM surface materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), and a strict 5-layer blur dose cap, while preserving switchable **Dust Slant**, **Night Sky**, **Warm Paper**, and **Custom Theme Builder**.
+Verified gallery for **Vela Browser v0.3.0** (`dist/VelaBrowser/vela-browser.exe`, `3.57 MB`). **Dust Slant** is the default primary theme across all 7 app shells and the website, with switchable **Sheer Achromatic Glass** (`glass-dark` and `glass-light`) featuring 4 native Windows 11 DWM surface materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), and a strict 5-layer blur dose cap, alongside **Night Sky**, **Warm Paper**, and the **Custom Theme Builder**.
 
 ## Reference Gallery (`v0.3.0`)
 
@@ -71,13 +71,13 @@ Calm frosted obsidian welcome poster with centered blue-glass `Start` disc and l
 
 ## Measured Performance (`v0.3.0`)
 
-Measured on `dist/VelaBrowser/vela-browser.exe` (`3.56 MB`, `3,728,896` bytes):
+Measured on `dist/VelaBrowser/vela-browser.exe` (`3.57 MB`, `3,741,184` bytes):
 
 | State | Host | Chrome Core | Firefox Core | Total |
 | :--- | ---: | ---: | ---: | ---: |
-| Live E2E Startup (`verify_live_browser.py`) | 7.05 MB | 205.12 MB | 0.0 MB | 212.17 MB |
-| RAM Probe Startup (`ram_probe.py`) | 6.8 MB | 203.0 MB | 0.0 MB | 209.8 MB |
-| Chrome Core: 5 Tabs Awake | 7.2 MB | 380.3 MB | 0.0 MB | 387.4 MB |
-| After Trim (4 Hib + 1 Active) | 7.2 MB | 316.5 MB | 0.0 MB | 323.7 MB |
+| Live E2E Startup (`verify_live_browser.py`) | 6.96 MB | 186.19 MB | 0.0 MB | 193.15 MB |
+| RAM Probe Startup (`ram_probe.py`) | 6.5 MB | 184.2 MB | 0.0 MB | 190.6 MB |
+| Chrome Core: 5 Tabs Awake | 7.4 MB | 339.4 MB | 0.0 MB | 346.9 MB |
+| After Trim (4 Hib + 1 Active) | 7.4 MB | 270.0 MB | 0.0 MB | 277.4 MB |
 
-IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.31ms`, `p95=15.86ms`, `max=22.61ms`.
+IPC Probe (`ram_probe.py`): `n=20`, `errors=0`, `p50=3.43ms`, `p95=15.64ms`, `max=24.23ms`.

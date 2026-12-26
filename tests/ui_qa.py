@@ -39,7 +39,7 @@ MOCK_STATE = {
         "protect_audio_tabs": True,
         "adblock_enabled": True,
         "dock_mode": "embed",
-        "theme": "glass-dark",
+        "theme": "dust-slant",
         "window_material": "mica",
         "default_engine": "chrome",
         "auto_archive_hours": 12,
@@ -161,7 +161,7 @@ def main():
             if (msg.action === 'init') {{
               setTimeout(() => window.__velaReceive({{ event: 'state', data: mockState }}), 10);
             }} else if (msg.action === 'toggle_theme') {{
-              const order = ['glass-dark', 'glass-light', 'dust-slant', 'night-sky', 'warm-paper'];
+              const order = ['dust-slant', 'glass-dark', 'glass-light', 'night-sky', 'warm-paper'];
               const idx = order.indexOf(mockState.settings.theme);
               mockState.settings.theme = order[(idx + 1) % order.length];
               mockState.active_custom_theme = null;
@@ -224,16 +224,16 @@ def main():
           }};
         """)
 
-        # 1. Sidebar QA (default glass-dark / mica + native glass + resize)
+        # 1. Sidebar QA (default dust-slant + mica + native glass + resize)
         page.goto(f"{base}/sidebar.html")
         page.wait_for_function("() => { const el = document.getElementById('ram-total'); return el && (el.innerText.includes('149') || el.innerText.includes('148')); }")
-        assert page.get_attribute("html", "data-theme") == "glass-dark"
+        assert page.get_attribute("html", "data-theme") == "dust-slant"
         assert page.get_attribute("html", "data-material") == "mica"
         assert page.get_attribute("html", "data-native-glass") == "true"
         ram_txt = page.inner_text("#ram-total")
         assert ("149" in ram_txt or "148" in ram_txt) and "MB" in ram_txt, f"unexpected ram text: {ram_txt!r}"
         assert "0 idle" in page.content() or "0 MB" in page.content()
-        checks.append("sidebar: Sheer Glass Dark default + mica + native glass + RAM HUD + 0 MB badge")
+        checks.append("sidebar: Dust Slant default + mica + native glass + RAM HUD + 0 MB badge")
 
         # Verify NO Chrome/Firefox switcher exists on top of sidebar
         assert page.locator("#engine-toggle").count() == 0, "Sidebar top must not show Chrome/Firefox switcher"
@@ -537,6 +537,18 @@ def main():
         page.keyboard.press("Enter")
         page.wait_for_timeout(60)
         assert any(m.get("action") == "omnibox_nav" and m.get("accept") is True for m in page.evaluate("window.__posted")), "Expected omnibox_nav accept:true!"
+        # Verify fast type + Enter (<65ms) cancels omniTimer and NEVER fires stale omnibox_query after navigate
+        page.evaluate("window.__posted = []")
+        page.focus("#tb-url")
+        page.fill("#tb-url", "yahoo")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(180)
+        posted_omni = page.evaluate("window.__posted")
+        nav_idx = next((i for i, m in enumerate(posted_omni) if m.get("action") == "navigate" and m.get("url") == "yahoo"), -1)
+        assert nav_idx >= 0, f"Expected navigate for yahoo, got {posted_omni}"
+        assert any(m.get("action") == "omnibox_close" for m in posted_omni), f"Expected omnibox_close, got {posted_omni}"
+        stale_after_nav = [m for m in posted_omni[nav_idx + 1:] if m.get("action") == "omnibox_query"]
+        assert not stale_after_nav, f"Stale omnibox_query fired after navigate: {stale_after_nav}"
         # Verify live zoom pill, split swap, link-to-right, focus button, and capture button
         assert page.locator("#tb-focus").count() == 1
         page.evaluate("window.__mockStateCopy.active_zoom_pct = 120; window.__mockStateCopy.split.active = true; window.__mockStateCopy.split.link_to_right = true; window.__mockStateCopy.active_overlay = null; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
@@ -709,7 +721,7 @@ def main():
         page.set_viewport_size({"width": 1024, "height": 820})
         page.goto(f"{base}/overlay.html")
         page.wait_for_selector("#w-launch")
-        assert page.get_attribute("html", "data-theme") == "glass-dark"
+        assert page.get_attribute("html", "data-theme") == "dust-slant"
         assert page.get_attribute("html", "data-material") == "mica"
         assert "First-Time Setup" not in page.content(), "Welcome eyebrow pill should be removed (R-09)"
         assert page.locator("nav.ov-nav").count() == 0, "Welcome poster should hide the 8-tab nav bar"
@@ -736,6 +748,8 @@ def main():
 
         page.click('[data-ov-tab="themes"]')
         page.wait_for_selector("#ct-save")
+        page.click('[data-pick-theme="glass-dark"]')
+        page.wait_for_timeout(50)
         for mat in ("mica", "mica-alt", "acrylic", "solid"):
             page.click(f'[data-pick-material="{mat}"]')
             page.wait_for_timeout(40)
@@ -752,9 +766,9 @@ def main():
         page.click('[data-pick-theme="custom:forest"]')
         page.wait_for_timeout(60)
         assert page.get_attribute("html", "data-theme") == "custom"
-        page.click('[data-pick-theme="glass-dark"]')
+        page.click('[data-pick-theme="dust-slant"]')
         page.wait_for_timeout(50)
-        assert page.get_attribute("html", "data-theme") == "glass-dark"
+        assert page.get_attribute("html", "data-theme") == "dust-slant"
         checks.append("overlay: Themes switcher (all 4 materials + all 5 built-in themes + custom) OK")
 
         page.click('[data-ov-tab="tabs"]')
@@ -803,8 +817,8 @@ def main():
         page.wait_for_selector("#set-window-material")
         page.wait_for_selector("#set-url-loc")
         assert page.locator("select").count() == 0, "Found native <select> in Settings!"
-        # Custom glass-select dropdown keyboard & Escape tests
-        page.evaluate("window.__posted = []")
+        # Custom glass-select dropdown keyboard, Escape & Glass-theme blur tests
+        page.evaluate("window.__mockStateCopy.settings.theme = 'glass-dark'; window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__posted = []")
         page.click("#set-window-material")
         page.wait_for_selector(".glass-menu.open")
         menu_blur = page.evaluate("getComputedStyle(document.querySelector('.glass-menu')).backdropFilter")
@@ -827,7 +841,7 @@ def main():
         assert (solid_blur or "none") == "none", f"Expected backdrop-filter:none on .glass-menu in solid mode, got {solid_blur!r}"
         page.keyboard.press("Escape")
         page.wait_for_timeout(190)
-        page.evaluate("window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.evaluate("window.__mockStateCopy.settings.theme = 'dust-slant'; window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
         checks.append("overlay: custom glass-select dropdowns (open, ArrowDown, Enter, Escape, focus restore, solid blur cleared) OK")
         page.wait_for_selector("#set-default-browser")
         page.wait_for_selector("#vb-export-btn")
@@ -1105,8 +1119,8 @@ def main():
         for sel, act in [("#parity-rerun", "run_parity_check"), ("#parity-save-note", "save_parity_to_note")]:
             ov_click(sel, act)
 
-        # Clean up mock flags & restore glass-dark theme before AntiSlop audit
-        page.evaluate("window.__mockStateCopy.active_tab_id = 'ess-1'; window.__mockStateCopy.distiller_has_key = false; window.__mockStateCopy.settings.theme = 'glass-dark'; window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        # Clean up mock flags & restore dust-slant theme before AntiSlop audit
+        page.evaluate("window.__mockStateCopy.active_tab_id = 'ess-1'; window.__mockStateCopy.distiller_has_key = false; window.__mockStateCopy.settings.theme = 'dust-slant'; window.__mockStateCopy.settings.window_material = 'mica'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
         checks.append(f"overlay: full 13-view button sweep ({len(ov_swept)} controls) + #home-bm-import & toast anti-wipe OK")
 
         # 7. AntiSlop zero-fail gate across all 3 themes (contrast, clipped focus rings, aria-hidden SVGs, labeled controls)
@@ -1225,7 +1239,7 @@ def main():
         assert sw_heights and max(sw_heights) <= 28, f"Stretched toggle-switch at 740px: {sw_heights}"
         page.set_viewport_size({"width": 1024, "height": 820})
         assert page.locator('[data-perm-kind="camera"]').count() == 1
-        page.evaluate("() => { window.__mockStateCopy.settings.theme = 'glass-dark'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }")
+        page.evaluate("() => { window.__mockStateCopy.settings.theme = 'dust-slant'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }")
         checks.append(f"antislop: 0 contrast/focus/a11y/placeholder/blur-cap errors across 5 themes x 13 views, {total_selects} native <select> elements")
 
         # 8. Apple HIG Mobile (402x874) single-row scrollable nav, >=44px targets, and 200% zoom reflow on BOTH Home & Welcome

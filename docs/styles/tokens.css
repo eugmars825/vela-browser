@@ -50,8 +50,7 @@
    Sheer Achromatic Glass: Dark Mode (4 Material Modes)
    ============================================================ */
 
-/* 1. Glass Dark - Mica (default) */
-:root,
+/* 1. Glass Dark - Mica */
 [data-theme="glass-dark"] {
   color-scheme: dark;
 
@@ -494,7 +493,8 @@
    Preserved Legacy Switchable Themes
    ============================================================ */
 
-/* Switchable Theme: Dust Slant */
+/* Primary Main Theme: Dust Slant */
+:root:not([data-theme]),
 [data-theme="dust-slant"] {
   color-scheme: dark;
   --surface-base: #0a0a0a;

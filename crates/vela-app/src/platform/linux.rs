@@ -194,6 +194,7 @@ pub fn is_default_browser_registered() -> bool {
 }
 pub fn focus_window_native(_hwnd_raw: isize) {}
 pub fn show_window_no_activate(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
+pub fn hide_window_native(_hwnd_raw: isize) {}
 pub fn set_window_owner(_child_hwnd_raw: isize, _owner_hwnd_raw: isize) {}
 pub fn is_window_foreground(_hwnd_raw: isize) -> bool {
     false

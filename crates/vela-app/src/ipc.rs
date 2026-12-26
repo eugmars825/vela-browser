@@ -139,11 +139,11 @@ impl VelaState {
                         self.push_js(&self.sidebar_wv, "omnibox_results", json!({ "query": q, "results": results }));
                     }
                     _ => {
-                        if results.is_empty() {
-                            self.omni_popup_open = false;
-                            if let Some((cw, _)) = self.cmd_panel.as_ref() {
-                                cw.set_visible(false);
-                            }
+                        let recently_navigated = self
+                            .last_navigate_at
+                            .is_some_and(|t| t.elapsed() < Duration::from_millis(250));
+                        if results.is_empty() || recently_navigated {
+                            self.hide_cmd_panel();
                         } else {
                             let _ = self.ensure_cmd_panel(window, event_loop);
                             if let Some((cmd_win, cmd_wv)) = self.cmd_panel.as_ref() {
@@ -199,10 +199,7 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "omnibox_close" => {
-                self.omni_popup_open = false;
-                if let Some((cw, _)) = self.cmd_panel.as_ref() {
-                    cw.set_visible(false);
-                }
+                self.hide_cmd_panel();
                 json!({ "ok": true })
             }
             "autofill_vault_login" => {
@@ -433,8 +430,8 @@ impl VelaState {
             }
             "cmd_submit" => {
                 let from_omni = self.omni_popup_open;
-                self.omni_popup_open = false;
-                self.toggle_command_bar(window, false, None);
+                self.hide_cmd_panel();
+                self.last_navigate_at = Some(std::time::Instant::now());
                 if let Some(tid) = msg.get("tab_id").and_then(|v| v.as_str()) {
                     let _ = self.activate_tab(tid, window, #[cfg(target_os = "linux")] gtk_fixed);
                     return json!({ "ok": true, "tab_id": tid });
@@ -475,6 +472,7 @@ impl VelaState {
                 json!({ "ok": true, "url": u })
             }
             "new_tab" => {
+                self.hide_cmd_panel();
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("about:blank");
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy);
                 let group = msg.get("group").and_then(|v| v.as_str()).map(TabGroupKind::from_str_lossy).unwrap_or(TabGroupKind::Today);
@@ -1029,6 +1027,7 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "new_tab_focus" => {
+                self.hide_cmd_panel();
                 match self.create_tab("about:blank", None, TabGroupKind::Today, window, #[cfg(target_os = "linux")] gtk_fixed) {
                     Ok(id) => {
                         if self.settings.url_bar_location == "sidebar" && !self.sidebar_collapsed {
@@ -1044,12 +1043,15 @@ impl VelaState {
                 }
             }
             "close_active_tab" => {
+                self.hide_cmd_panel();
                 if let Some(tid) = self.active_tab_id.clone() {
                     self.close_tab_by_id(&tid, window, #[cfg(target_os = "linux")] gtk_fixed);
                 }
                 json!({ "ok": true })
             }
             "navigate" => {
+                self.hide_cmd_panel();
+                self.last_navigate_at = Some(std::time::Instant::now());
                 let url_in = msg.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
                 if url_in.is_empty() {
                     return json!({ "ok": false, "error": "empty url" });
@@ -1082,6 +1084,11 @@ impl VelaState {
                 self.mark_onboarding_completed();
                 self.active_tab_id = Some(tid.clone());
                 if let Some(idx) = self.tabs.iter().position(|t| t.id == tid) {
+                    let prev_url = self.tabs[idx].url.clone();
+                    if prev_url != resolved {
+                        let host = normalize_host(&resolved);
+                        self.tabs[idx].title = if host.is_empty() { resolved.clone() } else { host };
+                    }
                     self.tabs[idx].url = resolved.clone();
                     self.tabs[idx].sleep_state = TabSleepState::Active;
                     self.tabs[idx].last_active_ms = Utc::now().timestamp_millis();
@@ -1135,6 +1142,7 @@ impl VelaState {
                 json!({ "ok": true, "url": resolved })
             }
             "nav_back" => {
+                self.hide_cmd_panel();
                 if self.overlay_view.take().is_some() {
                     self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 }
@@ -1146,6 +1154,7 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "nav_forward" => {
+                self.hide_cmd_panel();
                 if self.overlay_view.take().is_some() {
                     self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 }
@@ -1157,6 +1166,7 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "nav_reload" => {
+                self.hide_cmd_panel();
                 let had_overlay = self.overlay_view.take().is_some();
                 if let Some(tid) = self.active_tab_id.clone() && let Some(t) = self.tabs.iter().find(|x| x.id == tid) {
                     if t.engine == CoreEngine::Chrome {
@@ -1194,6 +1204,7 @@ impl VelaState {
                 }
             }
             "toggle_split" => {
+                self.hide_cmd_panel();
                 if self.split.active {
                     self.split.active = false;
                     self.split.secondary_tab_id = None;
@@ -1219,6 +1230,7 @@ impl VelaState {
                 json!({ "ok": true, "split": self.split })
             }
             "open_peek" => {
+                self.hide_cmd_panel();
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("https://developer.mozilla.org/");
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy).unwrap_or(CoreEngine::Chrome);
                 self.peek_win = None;
@@ -1259,6 +1271,7 @@ impl VelaState {
                 json!({ "ok": false })
             }
             "open_mini_window" => {
+                self.hide_cmd_panel();
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("https://developer.mozilla.org/");
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy).unwrap_or(CoreEngine::Chrome);
                 self.mini_win = None;
@@ -1295,6 +1308,7 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "toggle_notes" => {
+                self.hide_cmd_panel();
                 self.notes_open = !self.notes_open;
                 if self.notes_open && self.notes_wv.is_none() {
                     let chrome_rgba = self.chrome_bg_rgba();
@@ -1382,11 +1396,11 @@ impl VelaState {
             }
             "toggle_theme" => {
                 self.settings.theme = match self.settings.theme.as_str() {
+                    "dust-slant" => "glass-dark".to_string(),
                     "glass-dark" | "dark" => "glass-light".to_string(),
-                    "glass-light" | "light" => "dust-slant".to_string(),
-                    "dust-slant" => "night-sky".to_string(),
+                    "glass-light" | "light" => "night-sky".to_string(),
                     "night-sky" => "warm-paper".to_string(),
-                    _ => "glass-dark".to_string(),
+                    _ => "dust-slant".to_string(),
                 };
                 let _ = self.db.save_settings(&self.settings);
                 self.apply_theme_to_window(window);
@@ -1420,7 +1434,7 @@ impl VelaState {
                     let _ = self.db.delete_custom_theme(id);
                     self.custom_themes = self.db.list_custom_themes().unwrap_or_default();
                     if self.settings.theme == format!("custom:{id}") {
-                        self.settings.theme = "glass-dark".to_string();
+                        self.settings.theme = "dust-slant".to_string();
                         let _ = self.db.save_settings(&self.settings);
                         self.apply_theme_to_window(window);
                     }
@@ -1649,6 +1663,7 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "switch_space" => {
+                self.hide_cmd_panel();
                 if let Some(sp) = msg.get("space_id").and_then(|v| v.as_str()) {
                     self.active_space_id = sp.to_string();
                     let _ = self.db.set_setting_raw("active_space_id", sp);
@@ -1716,6 +1731,7 @@ impl VelaState {
                 json!({ "ok": true, "archived_count": archived.len() })
             }
             "close_tab" => {
+                self.hide_cmd_panel();
                 if let Some(tid) = msg.get("tab_id").and_then(|v| v.as_str()) {
                     self.close_tab_by_id(tid, window, #[cfg(target_os = "linux")] gtk_fixed);
                 }
@@ -1822,6 +1838,7 @@ impl VelaState {
                 json!({ "ok": true, "onboarding_completed": false })
             }
             "open_overlay" => {
+                self.hide_cmd_panel();
                 let view = msg.get("view").and_then(|v| v.as_str()).unwrap_or("home");
                 self.overlay_view = Some(view.to_string());
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);

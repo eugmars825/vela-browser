@@ -12,33 +12,33 @@ const MATERIAL_LABELS = {
 
 const RAM_STATES = {
   startup: {
-    total: "212.2",
-    host: 7.0,
-    chrome: 205.2,
+    total: "190.6",
+    host: 6.5,
+    chrome: 184.2,
     ff: 0.0,
     desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.",
     meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5",
   },
   "five-tabs": {
-    total: "401.0",
-    host: 7.6,
-    chrome: 393.4,
+    total: "346.9",
+    host: 7.4,
+    chrome: 339.4,
     ff: 0.0,
     desc: "Active benchmark load with 5 Chrome Core tabs awake simultaneously and 5 hibernated tabs at 0 MB.",
     meta: "Source: tests/ram_probe.py | Awake: 5 | Hibernated: 5",
   },
   "post-trim": {
-    total: "329.7",
-    host: 7.6,
-    chrome: 322.1,
+    total: "277.4",
+    host: 7.4,
+    chrome: 270.0,
     ff: 0.0,
-    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 71.3 MB.",
-    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 71.3 MB",
+    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 69.5 MB.",
+    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 69.5 MB",
   },
   "e2e-standby": {
-    total: "207.84",
-    host: 6.75,
-    chrome: 201.09,
+    total: "193.15",
+    host: 6.96,
+    chrome: 186.19,
     ff: 0.0,
     desc: "Live desktop E2E startup inside frameless Win32 shell (caption=1px, visible_toplevel_leaks=0, supports_native_glass=true).",
     meta: "Source: tests/verify_live_browser.py | Standby Firefox: 0.0 MB",
@@ -150,17 +150,17 @@ function isReducedMotion() {
 function updateMaterialStatus() {
   const statusEl = document.getElementById("material-mode-label");
   if (!statusEl) return;
-  const theme = document.documentElement.getAttribute("data-theme") || "glass-dark";
+  const theme = document.documentElement.getAttribute("data-theme") || "dust-slant";
   const material = document.documentElement.getAttribute("data-material") || "mica";
   if (theme.startsWith("glass-")) {
     statusEl.textContent = MATERIAL_LABELS[material] || MATERIAL_LABELS.mica;
   } else {
-    statusEl.textContent = "Previewing legacy theme";
+    statusEl.textContent = "Opaque theme (DWM applies to Glass Dark/Light)";
   }
 }
 
 function applyTheme(theme) {
-  const next = VALID_THEMES.has(theme) ? theme : "glass-dark";
+  const next = VALID_THEMES.has(theme) ? theme : "dust-slant";
   document.documentElement.setAttribute("data-theme", next);
   try {
     localStorage.setItem(THEME_KEY, next);
@@ -188,7 +188,7 @@ function applyMaterial(material) {
 }
 
 function initAppearance() {
-  let initialTheme = "glass-dark";
+  let initialTheme = "dust-slant";
   let initialMaterial = "mica";
   try {
     const savedTheme = localStorage.getItem(THEME_KEY);

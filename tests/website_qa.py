@@ -318,7 +318,7 @@ def main():
           };
         }""")
         assert meta["lang"] == "en" and meta["title"] and meta["h1Count"] == 1 and meta["landmarks"], meta
-        assert meta["theme"] == "glass-dark" and meta["material"] == "mica", meta
+        assert meta["theme"] == "dust-slant" and meta["material"] == "mica", meta
         assert meta["motionReady"] == "true", meta
         assert meta["nativeSelects"] == 0, f"Unexpected native <select>: {meta['nativeSelects']}"
         assert meta["hasV030"], "Missing v0.3.0 copy"
@@ -332,7 +332,7 @@ def main():
             if "lightbox" in (im["src"] or ""):
                 continue
             assert im["w"] and im["h"] and im["alt"], f"Image missing dims/alt: {im}"
-        checks.append(f"semantics & defaults: glass-dark/mica, motionReady=true, v0.3.0, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
+        checks.append(f"semantics & defaults: dust-slant/mica, motionReady=true, v0.3.0, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
 
         # 2. Single-row header verification at 1280px and 960px
         h1280 = check_header_single_row(page, 1280)
@@ -406,16 +406,16 @@ def main():
 
         # 7. RAM Timing Board interactive click-through
         for key, expected in [
-            ("startup", "212.2"),
-            ("five-tabs", "401.0"),
-            ("post-trim", "329.7"),
-            ("e2e-standby", "207.84"),
+            ("startup", "190.6"),
+            ("five-tabs", "346.9"),
+            ("post-trim", "277.4"),
+            ("e2e-standby", "193.15"),
         ]:
             page.click(f'[data-ram-state="{key}"]')
             assert expected in page.inner_text("#ram-total-val"), f"RAM state {key} mismatch"
             assert page.get_attribute(f'[data-ram-state="{key}"]', "aria-pressed") == "true"
         page.click('[data-ram-state="post-trim"]')
-        checks.append("ram board: startup (212.2) -> five-tabs (401.0) -> post-trim (329.7) -> e2e-standby (207.84) OK")
+        checks.append("ram board: startup (190.6) -> five-tabs (346.9) -> post-trim (277.4) -> e2e-standby (193.15) OK")
 
         # 8. Screenshot workbench click-through (all 8 tabs) + keyboard ArrowRight + lightbox open/close/backdrop/Escape/focus restore
         for i in range(8):

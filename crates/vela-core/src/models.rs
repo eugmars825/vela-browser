@@ -430,7 +430,7 @@ pub struct RamSettings {
     pub protect_audio_tabs: bool,
     pub adblock_enabled: bool,
     pub dock_mode: DockMode,
-    pub theme: String, // glass-dark | glass-light | dust-slant | night-sky | warm-paper | custom
+    pub theme: String, // dust-slant | glass-dark | glass-light | night-sky | warm-paper | custom
     #[serde(default = "default_window_material")]
     pub window_material: String, // mica | mica-alt | acrylic | solid
     pub default_engine: CoreEngine,
@@ -485,7 +485,7 @@ impl Default for RamSettings {
             protect_audio_tabs: true,
             adblock_enabled: true,
             dock_mode: DockMode::Embed,
-            theme: "glass-dark".to_string(),
+            theme: "dust-slant".to_string(),
             window_material: default_window_material(),
             default_engine: CoreEngine::Chrome,
             auto_archive_hours: 12,

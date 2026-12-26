@@ -164,14 +164,14 @@ def main():
         ram0 = http_get(f"{base_api}/ram")
         assert ram0["ram"]["firefox_running"] is False and ram0["ram"]["firefox_ram_mb"] == 0, ram0
         st0 = http_get(f"{base_api}/state")
-        assert st0["snapshot"]["settings"]["theme"] == "glass-dark", st0["snapshot"]["settings"]
+        assert st0["snapshot"]["settings"]["theme"] == "dust-slant", st0["snapshot"]["settings"]
         assert st0["snapshot"]["settings"]["window_material"] == "mica", st0["snapshot"]["settings"]
         assert st0["snapshot"]["sidebar_mini"] is False, st0["snapshot"]
         assert st0["snapshot"]["onboarding_completed"] is False, st0["snapshot"]
         assert st0["snapshot"]["active_overlay"] == "welcome", st0["snapshot"]
         results.append(
             f"3. Startup RAM verified: Host={ram0['ram']['host_ram_mb']}MB Chrome={ram0['ram']['chrome_ram_mb']}MB "
-            f"Firefox=0MB (theme=glass-dark, material=mica, first_start=welcome)"
+            f"Firefox=0MB (theme=dust-slant, material=mica, first_start=welcome)"
         )
 
         # Always-pinned sidebar toggles full -> mini -> full cleanly
@@ -373,8 +373,8 @@ def main():
         for mat in ("mica", "acrylic", "solid", "mica"):
             m_res = http_post(f"{base_api}/command", {"action": "set_window_material", "material": mat})
             assert m_res.get("ok") and m_res["window_material"] == mat, m_res
+        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "glass-dark"})["theme"] == "glass-dark"
         assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "glass-light"})["theme"] == "glass-light"
-        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "dust-slant"})["theme"] == "dust-slant"
         assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "warm-paper"})["theme"] == "warm-paper"
         ct = http_post(f"{base_api}/command", {
             "action": "save_custom_theme",
@@ -390,8 +390,8 @@ def main():
             "is_dark": True,
         })
         assert ct.get("ok") and ct["theme"] == "custom:e2e-cobalt", ct
-        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "glass-dark"})["theme"] == "glass-dark"
-        results.append("10. Theme & material switching (mica->acrylic->solid->mica, glass-dark->glass-light->dust-slant->warm-paper->custom->glass-dark) OK")
+        assert http_post(f"{base_api}/command", {"action": "set_theme", "theme": "dust-slant"})["theme"] == "dust-slant"
+        results.append("10. Theme & material switching (mica->acrylic->solid->mica, dust-slant->glass-dark->glass-light->warm-paper->custom->dust-slant) OK")
 
         ce = http_post(f"{base_api}/command", {"action": "install_chrome_extension", "path": str(chrome_ext)})
         assert ce.get("ok") and ce["extension"]["name"] == "Vela Test Ext", ce
@@ -729,6 +729,38 @@ def main():
         pk_imp = http_post(f"{base_api}/command", {"action": "import_workspace_pack", "path": str(pack_file)})
         assert pk_imp.get("ok") and pk_imp["summary"]["tabs"] >= 1, pk_imp
         results.append("17i. Wave T-012 (Link-to-Right, Focus Curtain, Auto-Heal, RAM Policy/Site Receipt, Zero-Secret .vela-pack) OK")
+
+        if win32gui and win32process:
+            def visible_cmd_bar_hwnds():
+                found = []
+                def cb_cmd(hwnd, _):
+                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                    if pid == proc.pid and win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "Vela Command Bar":
+                        found.append(hwnd)
+                win32gui.EnumWindows(cb_cmd, None)
+                return found
+
+            time.sleep(0.35)
+            q1 = http_post(f"{base_api}/command", {"action": "omnibox_query", "source": "topbar", "query": "page"})
+            assert q1.get("ok") and len(q1.get("results", [])) > 0, q1
+            time.sleep(0.3)
+            vis_open = visible_cmd_bar_hwnds()
+            assert len(vis_open) == 1, f"Expected 1 visible Vela Command Bar HWND after omnibox_query, got {vis_open}"
+            http_post(f"{base_api}/command", {"action": "omnibox_close"})
+            time.sleep(0.25)
+            vis_closed = visible_cmd_bar_hwnds()
+            assert len(vis_closed) == 0, f"Expected Vela Command Bar HWND hidden after omnibox_close, still visible: {vis_closed}"
+
+            time.sleep(0.3)
+            q2 = http_post(f"{base_api}/command", {"action": "omnibox_query", "source": "topbar", "query": "page"})
+            assert q2.get("ok") and len(q2.get("results", [])) > 0, q2
+            time.sleep(0.25)
+            assert len(visible_cmd_bar_hwnds()) == 1, "Expected Vela Command Bar HWND visible on second omnibox_query"
+            http_post(f"{base_api}/command", {"action": "navigate", "url": page2})
+            time.sleep(0.25)
+            vis_after_nav = visible_cmd_bar_hwnds()
+            assert len(vis_after_nav) == 0, f"Expected Vela Command Bar HWND hidden after navigate, still visible: {vis_after_nav}"
+            results.append("17j. Topbar omnibox Win32 HWND opens & hides cleanly on omnibox_close and navigate OK")
 
         try:
             http_post(f"{base_api}/command", {"action": "quit"}, timeout=3.0)

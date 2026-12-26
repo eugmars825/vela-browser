@@ -1260,11 +1260,39 @@ impl VelaDatabase {
             "INSERT INTO history(id, url, title, visit_count, last_visit_ms, favicon_url, source_browser)
              VALUES(?1, ?2, ?3, 1, ?4, ?5, ?6)
              ON CONFLICT(url) DO UPDATE SET
-               title = CASE WHEN excluded.title != '' THEN excluded.title ELSE history.title END,
+               title = CASE
+                 WHEN excluded.title != ''
+                   AND excluded.title NOT LIKE 'http://%'
+                   AND excluded.title NOT LIKE 'https://%'
+                   AND lower(excluded.title) != 'problem loading page'
+                 THEN excluded.title
+                 ELSE history.title
+               END,
                visit_count = history.visit_count + 1,
                last_visit_ms = excluded.last_visit_ms,
                favicon_url = COALESCE(excluded.favicon_url, history.favicon_url)",
             params![Uuid::new_v4().to_string(), url, title, now, favicon_url, source_browser],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_history_title(&self, url: &str, title: &str) -> Result<()> {
+        let t = title.trim();
+        let tl = t.to_ascii_lowercase();
+        if url.is_empty()
+            || url.starts_with("about:")
+            || url.starts_with("vela://")
+            || t.is_empty()
+            || tl == "problem loading page"
+            || tl == "new tab"
+            || t.starts_with("http://")
+            || t.starts_with("https://")
+        {
+            return Ok(());
+        }
+        self.conn.execute(
+            "UPDATE history SET title=?1 WHERE url=?2",
+            params![t, url],
         )?;
         Ok(())
     }
@@ -2156,22 +2184,34 @@ impl VelaDatabase {
 
         let match_raw_url = ql.starts_with("http") || ql.starts_with("www.");
         let allow_sorry = ql.contains("sorry");
+        let allow_problem = ql.contains("problem");
+        let mut seen_tab_keys: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+        let mut seen_hist_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         for tab in active_tabs {
-            let tl = tab.title.to_ascii_lowercase();
+            let raw_tl = tab.title.trim().to_ascii_lowercase();
+            if !allow_problem && raw_tl == "problem loading page" {
+                continue;
+            }
+            if !allow_sorry && tab.url.contains("/sorry/index") {
+                continue;
+            }
+            let clean_title = clean_omnibox_title(&tab.title, &tab.url);
+            let tl = clean_title.to_ascii_lowercase();
             let ul = if match_raw_url {
                 tab.url.to_ascii_lowercase()
             } else {
                 strip_scheme_and_www(&tab.url)
             };
-            if !allow_sorry && tab.url.contains("/sorry/index") {
+            let dedupe_key = (tl.clone(), tab.url.trim_end_matches('/').to_ascii_lowercase());
+            if !seen_tab_keys.insert(dedupe_key) {
                 continue;
             }
             if ql.is_empty() || tl.contains(&ql) || ul.contains(&ql) {
                 let score = if tl.starts_with(&ql) { 900 } else { 750 };
                 results.push(CommandBarResult {
                     kind: "tab".to_string(),
-                    title: tab.title.clone(),
+                    title: clean_title,
                     subtitle: format!("{} · {}", tab.engine.as_str(), tab.url),
                     url: tab.url.clone(),
                     tab_id: Some(tab.id.clone()),
@@ -2205,18 +2245,26 @@ impl VelaDatabase {
             if !allow_sorry && h.url.contains("/sorry/index") {
                 continue;
             }
+            if !allow_problem && h.title.trim().eq_ignore_ascii_case("problem loading page") {
+                continue;
+            }
+            let norm_url = h.url.trim_end_matches('/').to_ascii_lowercase();
+            let clean_title = clean_omnibox_title(&h.title, &h.url);
             let ul = if match_raw_url {
                 h.url.to_ascii_lowercase()
             } else {
                 strip_scheme_and_www(&h.url)
             };
-            if !ql.is_empty() && !h.title.to_ascii_lowercase().contains(&ql) && !ul.contains(&ql) {
+            if !ql.is_empty() && !clean_title.to_ascii_lowercase().contains(&ql) && !ul.contains(&ql) {
+                continue;
+            }
+            if !seen_hist_urls.insert(norm_url) {
                 continue;
             }
             let frecency = 400 + (h.visit_count.min(100) * 2);
             results.push(CommandBarResult {
                 kind: "history".to_string(),
-                title: if h.title.is_empty() { h.url.clone() } else { h.title },
+                title: clean_title,
                 subtitle: h.url.clone(),
                 url: h.url,
                 tab_id: None,
@@ -2287,6 +2335,19 @@ fn strip_scheme_and_www(url: &str) -> String {
         .or_else(|| lower.strip_prefix("http://"))
         .unwrap_or(&lower);
     no_scheme.strip_prefix("www.").unwrap_or(no_scheme).to_string()
+}
+
+fn clean_omnibox_title(title: &str, url: &str) -> String {
+    let trimmed = title.trim();
+    if trimmed.is_empty() || trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let host = crate::adblock::normalize_host(url);
+        if !host.is_empty() {
+            return host;
+        }
+        let stripped = strip_scheme_and_www(url);
+        return if stripped.is_empty() { url.to_string() } else { stripped };
+    }
+    trimmed.to_string()
 }
 
 pub fn looks_like_url(input: &str) -> bool {
