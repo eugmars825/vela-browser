@@ -8,6 +8,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 76px;
   background: var(--surface-base);
   color: var(--text-primary);
   font-family: var(--font-ui);
@@ -129,18 +130,28 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
-.slant-chip::before {
+.slant-chip::before,
+.slant-chip::after {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--slant-chip-idle);
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   pointer-events: none;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   transition: background var(--dur-fast) ease-out;
 }
 
-.slant-chip:hover:not(:disabled)::before {
+.slant-chip::before {
+  inset: 0;
+  z-index: -2;
+  background: var(--border-strong);
+}
+
+.slant-chip::after {
+  inset: 1px 1.5px;
+  z-index: -1;
+  background: var(--slant-chip-idle);
+}
+
+.slant-chip:hover:not(:disabled)::after {
   background: var(--surface-hover);
 }
 
@@ -152,7 +163,10 @@ summary:focus-visible {
 
 .slant-chip.active::before,
 .slant-chip[aria-pressed="true"]::before,
-.slant-chip[aria-selected="true"]::before {
+.slant-chip[aria-selected="true"]::before,
+.slant-chip.active::after,
+.slant-chip[aria-pressed="true"]::after,
+.slant-chip[aria-selected="true"]::after {
   background: var(--action-primary);
 }
 
@@ -220,11 +234,28 @@ summary:focus-visible {
   padding: 0 20px;
 }
 
+.slant-btn-quiet::before,
+.slant-btn-quiet::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  clip-path: polygon(11px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
+  transition: background var(--dur-fast) ease-out;
+}
+
 .slant-btn-quiet::before {
+  inset: 0;
+  z-index: -2;
+  background: var(--border-strong);
+}
+
+.slant-btn-quiet::after {
+  inset: 1px 1.5px;
+  z-index: -1;
   background: var(--surface-recessed);
 }
 
-.slant-btn-quiet:hover::before {
+.slant-btn-quiet:hover::after {
   background: var(--surface-hover);
 }
 
@@ -306,7 +337,7 @@ summary:focus-visible {
   font-weight: 800;
   color: var(--text-secondary);
   background: var(--surface-recessed);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
@@ -371,6 +402,7 @@ summary:focus-visible {
   overflow: hidden;
   background: var(--poster-bg);
   color: var(--poster-bone);
+  --focus-ring: var(--poster-bone);
   border-radius: 0 0 var(--radius-poster-bottom) var(--radius-poster-bottom);
   padding: clamp(44px, 7vw, 84px) 0 clamp(44px, 6vw, 72px);
 }
@@ -388,8 +420,8 @@ summary:focus-visible {
 .poster-silhouettes {
   position: absolute;
   inset: 0;
-  left: 16%;
-  width: 88%;
+  left: 48%;
+  width: 58%;
   height: 100%;
   color: var(--poster-silhouette);
   pointer-events: none;
@@ -439,10 +471,27 @@ summary:focus-visible {
 }
 
 .hero-poster .slant-btn-orange::before {
+  inset: 0;
+  z-index: -2;
+  background: var(--poster-bone);
+}
+
+.hero-poster .slant-btn-orange::after {
+  content: "";
+  position: absolute;
+  inset: 1.5px 2px;
+  z-index: -1;
   background: var(--poster-ink);
+  clip-path: polygon(11px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
+  pointer-events: none;
+  transition: background var(--dur-fast) ease-out;
 }
 
 .hero-poster .slant-btn-orange:hover::before {
+  background: var(--poster-bone);
+}
+
+.hero-poster .slant-btn-orange:hover::after {
   background: var(--poster-well);
 }
 
@@ -460,7 +509,8 @@ summary:focus-visible {
   text-shadow: 1px 1px 0 var(--poster-burn);
 }
 
-.hero-poster .slant-btn-quiet::before {
+.hero-poster .slant-btn-quiet::before,
+.hero-poster .slant-btn-quiet::after {
   display: none;
   background: transparent;
 }
@@ -845,6 +895,13 @@ section[id] {
   gap: 8px;
 }
 
+.compare-search-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 .compare-search {
   min-height: 40px;
   width: 240px;
@@ -1131,9 +1188,9 @@ section[id] {
     border-radius: 0 0 26px 26px;
   }
   .poster-silhouettes {
-    opacity: 0.18;
-    left: 28%;
-    width: 90%;
+    opacity: 0.12;
+    left: 55%;
+    width: 65%;
   }
   .hero-lead {
     padding-right: 12px;
@@ -1157,6 +1214,7 @@ section[id] {
   }
   .compare-search-wrap {
     width: 100%;
+    flex-wrap: wrap;
   }
   .hero-metrics,
   .tier-strip {

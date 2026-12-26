@@ -1178,7 +1178,7 @@ function renderSettings() {
           <div class="row-gap">
             <button class="btn-secondary" id="set-mcp-copy" type="button">Copy Endpoint</button>
             <span class="pill-tag" id="set-mcp-state">${state?.mcp_running ? "Running" : "Off"}</span>
-            <button class="toggle-switch" id="set-mcp-toggle" type="button" role="switch" aria-checked="${Boolean(state?.mcp_running)}" aria-label="Toggle local MCP server"><span style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;color:${state?.mcp_running ? "var(--action-primary-text)" : "var(--text-primary)"};">${state?.mcp_running ? "Running" : "Off"}</span></button>
+            <button class="toggle-switch" id="set-mcp-toggle" type="button" role="switch" aria-checked="${Boolean(state?.mcp_running)}" aria-label="Toggle local MCP server"><span class="sr-only">${state?.mcp_running ? "Running" : "Off"}</span></button>
           </div>
         </div>
       </div>
@@ -1325,8 +1325,6 @@ function render() {
       b.onclick = () => post("new_tab", { url: b.dataset.openUrl });
     });
     const newTabFn = () => post("new_tab_focus");
-    const ntBtn = document.getElementById("home-new-tab");
-    if (ntBtn) ntBtn.onclick = newTabFn;
     const dialAdd = document.getElementById("home-dial-add-btn");
     if (dialAdd) dialAdd.onclick = newTabFn;
     const bmImport = document.getElementById("home-bm-import");
@@ -1526,7 +1524,11 @@ function render() {
     });
     document.getElementById("mig-preview-custom").onclick = () => {
       const path = document.getElementById("mig-custom-path").value.trim();
-      if (path) post("migration_preview", { profile_path: path });
+      if (path) {
+        migBusy = true;
+        render();
+        post("migration_preview", { profile_path: path });
+      }
     };
     const runBtn = document.getElementById("mig-run");
     if (runBtn && previewData) {
@@ -1781,6 +1783,8 @@ on("bookmarks_data", (d) => {
     if (el) {
       el.innerHTML = renderHomeBookmarksHtml();
       el.querySelectorAll("[data-open-url]").forEach((b) => { b.onclick = () => post("new_tab", { url: b.dataset.openUrl }); });
+      const bmImport = document.getElementById("home-bm-import");
+      if (bmImport) bmImport.onclick = () => switchView("migrate");
     }
     return;
   }
@@ -1822,10 +1826,18 @@ on("omnibox_results", (d) => {
       drop.classList.add("hidden");
       if (b.dataset.omniTab) post("activate_tab", { tab_id: b.dataset.omniTab });
       else post("navigate", { url: b.dataset.omniUrl });
+      document.getElementById("home-search")?.blur();
     };
   });
 });
-on("toast", (d) => { feedbackMsg = d?.message || ""; render(); });
+on("toast", (d) => {
+  feedbackMsg = d?.message || "";
+  const active = document.activeElement;
+  if (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
+    return;
+  }
+  render();
+});
 
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;

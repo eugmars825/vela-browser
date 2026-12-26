@@ -34,16 +34,16 @@
   --surface-active: #2e2c29;
   --surface-backdrop: rgba(10, 10, 10, 0.86);
 
-  --poster-bg: #cc3700;
-  --poster-streak: rgba(255, 106, 31, 0.36);
-  --poster-burn: rgba(112, 24, 0, 0.68);
+  --poster-bg: #b83000;
+  --poster-streak: rgba(255, 106, 31, 0.16);
+  --poster-burn: rgba(96, 20, 0, 0.72);
   --poster-silhouette: #ff2e93;
   --poster-ink: #0a0a0a;
-  --poster-well: rgba(10, 10, 10, 0.52);
+  --poster-well: rgba(10, 10, 10, 0.56);
   --poster-bone: #f6f1e7;
 
   --border-subtle: rgba(246, 241, 231, 0.14);
-  --border-strong: rgba(246, 241, 231, 0.24);
+  --border-strong: rgba(246, 241, 231, 0.44);
   --card-border: transparent;
   --track-empty: rgba(246, 241, 231, 0.14);
 
@@ -90,7 +90,7 @@
   --poster-bone: #f1f3f8;
 
   --border-subtle: rgba(232, 236, 245, 0.11);
-  --border-strong: rgba(232, 236, 245, 0.22);
+  --border-strong: rgba(232, 236, 245, 0.44);
   --card-border: rgba(232, 236, 245, 0.09);
   --track-empty: rgba(232, 236, 245, 0.13);
 
@@ -137,7 +137,7 @@
   --poster-bone: #fffdf9;
 
   --border-subtle: rgba(26, 32, 44, 0.12);
-  --border-strong: rgba(26, 32, 44, 0.24);
+  --border-strong: rgba(26, 32, 44, 0.52);
   --card-border: rgba(26, 32, 44, 0.10);
   --track-empty: rgba(26, 32, 44, 0.13);
 

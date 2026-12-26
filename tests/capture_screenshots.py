@@ -211,14 +211,13 @@ def main():
         w, h = r - x, b - y
         print(f"Window rect: x={x} y={y} w={w} h={h}")
 
-        # Also capture 01/02 cleanly if needed
         win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
         win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 60, 40, 1280, 820, win32con.SWP_SHOWWINDOW)
         if not (OUT_DIR / "01_welcome_dark.png").is_file():
             capture_rect(x, y, w, h, OUT_DIR / "01_welcome_dark.png")
         print("Saved 01_welcome_dark.png")
 
-        # 2. Split View: Chrome Core (left) + Firefox Core (right)
+        # Split View: Chrome Core (left) + Firefox Core (right)
         t1 = http_post(f"{api}/command", {"action": "new_tab", "url": chrome_url, "engine": "chrome"})["tab_id"]
         time.sleep(1.2)
         t2 = http_post(f"{api}/command", {"action": "new_tab", "url": firefox_url, "engine": "firefox"})["tab_id"]
@@ -246,19 +245,19 @@ def main():
             capture_rect(x, y, w, h, OUT_DIR / name)
             print(f"Saved {name}")
 
-        # 3. Migration Wizard with synthetic Arc profile preview
+        # Migration Wizard with synthetic Arc profile preview
         http_post(f"{api}/command", {"action": "open_overlay", "view": "migrate"})
         time.sleep(0.6)
         http_post(f"{api}/command", {"action": "migration_preview", "profile_path": str(mock_arc_prof)})
         time.sleep(1.0)
         snap("03_migration_wizard.png")
 
-        # 4. RAM Governor (showing real live Host + Chrome + Firefox MB!)
+        # RAM Governor (live Host + Chrome + Firefox MB)
         http_post(f"{api}/command", {"action": "open_overlay", "view": "ram"})
         time.sleep(1.0)
         snap("04_ram_governor.png")
 
-        # 5. Light theme + active Chrome tab + Floating Command Bar
+        # Light theme + active Chrome tab + Floating Command Bar
         http_post(f"{api}/command", {"action": "unload_firefox"})
         http_post(f"{api}/command", {"action": "toggle_theme"})
         http_post(f"{api}/command", {"action": "activate_tab", "tab_id": t1})
@@ -296,7 +295,6 @@ def main():
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
 
-    # Verify non-blank PNGs
     print("\n=== Verification ===")
     for name in [
         "01_welcome_dark.png",

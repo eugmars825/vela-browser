@@ -226,6 +226,7 @@ function initRamBoard() {
 
 function initGallery() {
   const tabs = Array.from(document.querySelectorAll("[data-shot]"));
+  const panel = document.getElementById("gallery-panel");
   const img = document.getElementById("wb-img");
   const title = document.getElementById("wb-title");
   const desc = document.getElementById("wb-desc");
@@ -248,6 +249,9 @@ function initGallery() {
     img.alt = s.alt;
     title.textContent = s.title;
     desc.textContent = s.desc;
+    if (panel && tabs[safeIdx].id) {
+      panel.setAttribute("aria-labelledby", tabs[safeIdx].id);
+    }
     tabs.forEach((t, i) => {
       const active = i === safeIdx;
       t.classList.toggle("active", active);
@@ -361,6 +365,7 @@ function initCompareFilter() {
 
 function initInstall() {
   const tabs = Array.from(document.querySelectorAll("[data-os]"));
+  const panel = document.getElementById("install-panel");
   const cmdEl = document.getElementById("install-cmd");
   const noteEl = document.getElementById("install-note");
   const copyBtn = document.getElementById("copy-cmd-btn");
@@ -370,7 +375,7 @@ function initInstall() {
   let currentOs = "windows";
   let statusTimer = 0;
 
-  const setOs = (os) => {
+  const setOs = (os, focusTab = false) => {
     const data = INSTALL_COMMANDS[os];
     if (!data) return;
     currentOs = os;
@@ -381,10 +386,32 @@ function initInstall() {
       const on = t.dataset.os === os;
       t.classList.toggle("active", on);
       t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      if (on && panel && t.id) panel.setAttribute("aria-labelledby", t.id);
+      if (on && focusTab) t.focus();
     });
   };
 
-  tabs.forEach((t) => t.addEventListener("click", () => setOs(t.dataset.os)));
+  tabs.forEach((t, idx) => {
+    t.addEventListener("click", () => setOs(t.dataset.os));
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setOs(tabs[(idx + 1) % tabs.length].dataset.os, true);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setOs(tabs[(idx - 1 + tabs.length) % tabs.length].dataset.os, true);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        setOs(tabs[0].dataset.os, true);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        setOs(tabs[tabs.length - 1].dataset.os, true);
+      }
+    });
+  });
+
+  setOs("windows");
 
   copyBtn.addEventListener("click", async () => {
     const text = INSTALL_COMMANDS[currentOs].cmd;

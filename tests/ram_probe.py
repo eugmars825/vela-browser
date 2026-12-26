@@ -85,7 +85,6 @@ def main():
         time.sleep(1.0)
         s2 = snap("After Trim (4 Hib + 1 Active)")
 
-        # Latency probe (20 requests)
         latencies = []
         errs = 0
         for _ in range(20):

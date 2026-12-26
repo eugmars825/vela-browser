@@ -239,18 +239,18 @@
         <p class="section-intro">Every view shares centralized tokens across Dust Slant, Night Sky, Warm Paper, and user-created themes.</p>
 
         <div class="gallery-tabs" role="tablist" aria-label="Screenshot views">
-          <button class="slant-chip active" role="tab" type="button" data-shot="0" aria-selected="true">Home &amp; Split</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="1" aria-selected="false">Site Receipt</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="2" aria-selected="false">Workspace Packs</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="3" aria-selected="false">Sidebar &amp; Notes</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="4" aria-selected="false">Dual-Core Parity</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="5" aria-selected="false">Warm Paper</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="6" aria-selected="false">Night Sky</button>
-          <button class="slant-chip" role="tab" type="button" data-shot="7" aria-selected="false">Live Dual-Core</button>
+          <button class="slant-chip active" id="shot-tab-0" role="tab" type="button" data-shot="0" aria-selected="true" aria-controls="gallery-panel">Home &amp; Split</button>
+          <button class="slant-chip" id="shot-tab-1" role="tab" type="button" data-shot="1" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Site Receipt</button>
+          <button class="slant-chip" id="shot-tab-2" role="tab" type="button" data-shot="2" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Workspace Packs</button>
+          <button class="slant-chip" id="shot-tab-3" role="tab" type="button" data-shot="3" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Sidebar &amp; Notes</button>
+          <button class="slant-chip" id="shot-tab-4" role="tab" type="button" data-shot="4" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Dual-Core Parity</button>
+          <button class="slant-chip" id="shot-tab-5" role="tab" type="button" data-shot="5" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Warm Paper</button>
+          <button class="slant-chip" id="shot-tab-6" role="tab" type="button" data-shot="6" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Night Sky</button>
+          <button class="slant-chip" id="shot-tab-7" role="tab" type="button" data-shot="7" aria-selected="false" aria-controls="gallery-panel" tabindex="-1">Live Dual-Core</button>
         </div>
 
         <div class="workbench-grid">
-          <div class="workbench-frame">
+          <div class="workbench-frame" id="gallery-panel" role="tabpanel" aria-labelledby="shot-tab-0">
             <img
               id="wb-img"
               src="./assets/02_home_split_zoom.png"
@@ -295,8 +295,8 @@
             <button class="slant-chip" type="button" data-cmp-filter="privacy" aria-pressed="false">Privacy &amp; Migration</button>
           </div>
           <div class="compare-search-wrap">
-            <label class="sr-only" for="compare-search">Filter comparison rows</label>
-            <input id="compare-search" class="compare-search" type="search" placeholder="Filter rows (e.g. split, RAM)" />
+            <label class="compare-search-label" for="compare-search">Filter rows</label>
+            <input id="compare-search" class="compare-search" type="search" placeholder="e.g. split, RAM" />
           </div>
         </div>
 
@@ -404,11 +404,12 @@
         <div class="install-grid">
           <div class="panel-card">
             <div class="os-tabs" role="tablist" aria-label="Build instructions by operating system">
-              <button class="slant-chip active" role="tab" type="button" data-os="windows" aria-selected="true">Windows 10/11</button>
-              <button class="slant-chip" role="tab" type="button" data-os="macos" aria-selected="false">macOS 12+</button>
-              <button class="slant-chip" role="tab" type="button" data-os="linux" aria-selected="false">Linux</button>
+              <button class="slant-chip active" id="os-tab-windows" role="tab" type="button" data-os="windows" aria-selected="true" aria-controls="install-panel">Windows 10/11</button>
+              <button class="slant-chip" id="os-tab-macos" role="tab" type="button" data-os="macos" aria-selected="false" aria-controls="install-panel" tabindex="-1">macOS 12+</button>
+              <button class="slant-chip" id="os-tab-linux" role="tab" type="button" data-os="linux" aria-selected="false" aria-controls="install-panel" tabindex="-1">Linux</button>
             </div>
 
+            <div id="install-panel" role="tabpanel" aria-labelledby="os-tab-windows">
             <div class="code-block-wrap">
               <pre><code id="install-cmd">git clone https://github.com/eugmars825/vela-browser.git
 cd vela-browser
@@ -422,6 +423,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
             </div>
 
             <p class="install-note" id="install-note">Requires Edge WebView2 Runtime (preinstalled on Windows 11). Install Mozilla Firefox to enable optional Firefox Core (0.0 MB when idle). Latest Windows and Linux CI artifacts are on <a href="https://github.com/eugmars825/vela-browser/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a>.</p>
+            </div>
           </div>
 
           <div class="panel-card">
@@ -462,6 +464,6 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
     </div>
   </dialog>
 
-  <script type="module" src="./js/site.js" defer></script>
+  <script type="module" src="./js/site.js"></script>
 </body>
 </html>

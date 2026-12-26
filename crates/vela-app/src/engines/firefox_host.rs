@@ -9,7 +9,7 @@ use vela_core::bidi::{BiDiEvent, FirefoxBiDiClient};
 use vela_core::gecko::{GeckoProfileManager, detect_firefox_binary};
 use vela_core::models::{DockMode, PortableCookie};
 
-/// Manages the strictly lazy-spawned Firefox Core process (0 MB when idle!),
+/// Manages the strictly lazy-spawned Firefox Core process (0 MB when idle),
 /// its WebDriver BiDi connection, 1:1 tab -> context map, and platform docking.
 pub struct FirefoxCoreHost {
     rt: Arc<Runtime>,
@@ -254,12 +254,8 @@ impl FirefoxCoreHost {
 
         self.port = Some(port);
 
-        // Step 1: Run WebSocket connect retries concurrently with 25ms pre-docking via tokio::select!
-        // so Firefox's MozillaWindowClass is captured and reparented while still hidden and cold-start
-        // WebSocket handshakes are never cut off at 120ms under load.
-        // Step 2: Once connected, run session.new() to completion (cancelling it mid-flight leaves a
-        // dangling session and triggers "Maximum number of active sessions") while continuing 25ms
-        // pre-docking ticks in parallel.
+        // Connect and pre-dock concurrently via tokio::select! so MozillaWindowClass is captured while hidden.
+        // Finish session.new() uncancelled; aborting mid-flight leaks an active session slot.
         let ws_url = format!("ws://127.0.0.1:{port}/session");
         let rt = Arc::clone(&self.rt);
         let started_at = std::time::Instant::now();

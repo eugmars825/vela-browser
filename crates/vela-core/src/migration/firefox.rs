@@ -44,7 +44,6 @@ pub fn extract_firefox(
         return out;
     };
 
-    // 1. Places SQLite (Bookmarks + History)
     if (opts.import_spaces_and_bookmarks || opts.import_history)
         && let Some(places) = shadow.copy_sqlite(&profile_path.join("places.sqlite"))
         && let Ok(conn) = Connection::open_with_flags(&places, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -95,7 +94,7 @@ pub fn extract_firefox(
         }
     }
 
-    // 2. Cookies SQLite (unencrypted plaintext in Firefox, works in both cores)
+    // Plaintext in Firefox, usable in both cores.
     if opts.import_cookies
         && let Some(c_copy) = shadow.copy_sqlite(&profile_path.join("cookies.sqlite"))
         && let Ok(conn) = Connection::open_with_flags(&c_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -123,7 +122,6 @@ pub fn extract_firefox(
         out.cookies.extend(rows.flatten());
     }
 
-    // 3. Open Tabs (`sessionstore-backups/recovery.jsonlz4` or `sessionstore.jsonlz4`)
     if opts.import_open_tabs {
         let sess_candidates = [
             profile_path.join("sessionstore-backups/recovery.jsonlz4"),
@@ -181,7 +179,6 @@ pub fn extract_firefox(
         }
     }
 
-    // 4. Saved Passwords (`key4.db` + `logins.json`)
     if opts.import_passwords
         && let Some(logins_copy) = shadow.copy_file(&profile_path.join("logins.json"))
         && let Ok(text) = std::fs::read_to_string(logins_copy)
@@ -219,7 +216,6 @@ pub fn extract_firefox(
         }
     }
 
-    // 5. Form Autofill (`formhistory.sqlite`)
     if opts.import_autofill
         && let Some(fh) = shadow.copy_sqlite(&profile_path.join("formhistory.sqlite"))
         && let Ok(conn) = Connection::open_with_flags(&fh, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -237,7 +233,6 @@ pub fn extract_firefox(
         out.autofill.extend(rows.flatten());
     }
 
-    // 6. Search Engines (`search.json.mozlz4`)
     if opts.import_search_engines
         && let Some(sc) = shadow.copy_file(&profile_path.join("search.json.mozlz4"))
         && let Ok(raw) = std::fs::read(sc)
@@ -270,7 +265,6 @@ pub fn extract_firefox(
         }
     }
 
-    // 7. Extensions (`extensions.json`)
     if opts.import_extensions
         && let Some(ext_copy) = shadow.copy_file(&profile_path.join("extensions.json"))
         && let Ok(text) = std::fs::read_to_string(ext_copy)
@@ -308,7 +302,6 @@ pub fn extract_firefox(
         }
     }
 
-    // 8. Site Permissions (`permissions.sqlite`)
     if opts.import_permissions
         && let Some(perm_copy) = shadow.copy_sqlite(&profile_path.join("permissions.sqlite"))
         && let Ok(conn) = Connection::open_with_flags(&perm_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)

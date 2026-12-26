@@ -71,7 +71,6 @@ pub fn extract_chromium(
         return out;
     };
 
-    // 1. Arc StorableSidebar.json (Spaces, Folders, Essentials, Pinned/Unpinned Tabs)
     if opts.import_spaces_and_bookmarks || opts.import_open_tabs {
         let arc_file = if user_data_root.join("StorableSidebar.json").is_file() {
             Some(user_data_root.join("StorableSidebar.json"))
@@ -89,7 +88,6 @@ pub fn extract_chromium(
         }
     }
 
-    // 2. Bookmarks JSON
     if opts.import_spaces_and_bookmarks
         && let Some(bm_copy) = shadow.copy_file(&profile_path.join("Bookmarks"))
         && let Ok(text) = std::fs::read_to_string(bm_copy)
@@ -102,7 +100,6 @@ pub fn extract_chromium(
         }
     }
 
-    // 3. History SQLite
     if opts.import_history
         && let Some(hist_copy) = shadow.copy_sqlite(&profile_path.join("History"))
         && let Ok(conn) = Connection::open_with_flags(&hist_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -130,7 +127,6 @@ pub fn extract_chromium(
         None
     };
 
-    // 4. Cookies SQLite
     if opts.import_cookies {
         let cookie_src = if profile_path.join("Network/Cookies").is_file() {
             profile_path.join("Network/Cookies")
@@ -196,7 +192,6 @@ pub fn extract_chromium(
         }
     }
 
-    // 5. Saved Passwords (Login Data)
     if opts.import_passwords
         && let Some(ld_copy) = shadow.copy_sqlite(&profile_path.join("Login Data"))
         && let Ok(conn) = Connection::open_with_flags(&ld_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -241,7 +236,6 @@ pub fn extract_chromium(
         }
     }
 
-    // 6. Search Engines & Autofill (Web Data)
     if (opts.import_search_engines || opts.import_autofill)
         && let Some(wd_copy) = shadow.copy_sqlite(&profile_path.join("Web Data"))
         && let Ok(conn) = Connection::open_with_flags(&wd_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -280,7 +274,6 @@ pub fn extract_chromium(
         }
     }
 
-    // 7. Extensions inventory
     if opts.import_extensions {
         let ext_dir = profile_path.join("Extensions");
         if ext_dir.is_dir()
@@ -322,7 +315,6 @@ pub fn extract_chromium(
         }
     }
 
-    // 8. Site Permissions (Preferences JSON)
     if opts.import_permissions
         && let Some(pref_copy) = shadow.copy_file(&profile_path.join("Preferences"))
         && let Ok(text) = std::fs::read_to_string(pref_copy)
@@ -350,7 +342,7 @@ pub fn extract_chromium(
         }
     }
 
-    // 9. Chromium Sessions (SNSS best-effort URL scan -> imported as hibernated 0 MB tabs)
+    // SNSS best-effort URL scan; imported as hibernated 0 MB tabs.
     if opts.import_open_tabs {
         let sess_dir = profile_path.join("Sessions");
         if sess_dir.is_dir()
@@ -430,7 +422,7 @@ fn walk_chromium_bookmarks(node: &Value, folder_path: &str, browser: &str, out: 
     }
 }
 
-/// Parses Arc Browser `StorableSidebar.json` into Vela Spaces, Folders, Essentials, Pinned & Today Tabs!
+/// Parses Arc Browser `StorableSidebar.json` into Vela Spaces, Folders, Essentials, Pinned & Today Tabs.
 pub fn parse_arc_sidebar(json: &Value, opts: &MigrationOptions, out: &mut ChromiumExtracted) {
     let now = Utc::now().timestamp_millis();
     // Arc stores alternating [id, obj, id, obj, ...] arrays in `sidebar.containers[1]`
@@ -488,7 +480,6 @@ pub fn parse_arc_sidebar(json: &Value, opts: &MigrationOptions, out: &mut Chromi
                 sort_order: 10 + idx as i64,
             });
         }
-        // Walk pinned & unpinned container IDs
         let mut container_ids: Vec<(String, TabGroupKind)> = Vec::new();
         if let Some(cids) = sp.get("containerIDs").and_then(|v| v.as_array()) {
             let mut i = 0;
@@ -572,7 +563,6 @@ fn walk_arc_item(
         return;
     }
 
-    // Folder item
     if let Some(children) = item.get("childrenIds").and_then(|v| v.as_array())
         && !children.is_empty()
     {

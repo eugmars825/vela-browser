@@ -1,25 +1,4 @@
-"""Live compiled desktop E2E QA for Vela Browser (T-002 Dust Slant + Holsu UX + Themes + Extensions).
-
-Verifies on the real compiled `vela-browser.exe`:
-  1. Startup & /health OK
-  2. Frameless Win32 window visible (WS_CAPTION stripped)
-  3. Startup RAM verified: Firefox Core = 0 MB (standby)
-  4. Chrome Core tab navigation
-  5. Firefox Core BiDi active + HWND docked
-  6. Split View (Chrome + Firefox side-by-side)
-  7. Peek -> Split View flow
-  8. Encrypted Notes toggle + save/read round-trip (plaintext absent on disk)
-  9. Mini Window open + move into Space
- 10. Theme switching (dust-slant -> warm-paper -> custom -> dust-slant)
- 11. User-installed Chrome unpacked extension folder
- 12. User-installed Firefox .xpi add-on
- 13. Custom JS/CSS Userscript save/list
- 14. Auto-archive endpoint & clear
- 15. Firefox Core unloaded cleanly back to 0 MB
- 16. Chrome Core deep hibernation drops active tab WebViews to 0
- 17. Synthetic Arc/Chromium + bookmarks.html + passwords.csv migration & Undo
- 18. Graceful exit (0 lingering processes)
-"""
+"""Live compiled desktop E2E QA for Vela Browser."""
 import http.server
 import json
 import shutil
@@ -452,7 +431,7 @@ def main():
         assert undo_res.get("ok")
         results.append("17. Arc/Chromium + HTML/CSV migration & 1-click Undo OK")
 
-        # Step 17b: Core Traffic Control, Site Controls, and Opt-In Local MCP Server (JSON-RPC 2.0)
+        # Core Traffic Control, Site Controls, and opt-in local MCP server (JSON-RPC 2.0)
         assert http_get(f"{base_api}/state")["snapshot"]["mcp_running"] is False, "MCP must be OFF by default"
         tr_res = http_post(f"{base_api}/command", {
             "action": "save_domain_route",
@@ -489,7 +468,7 @@ def main():
         assert mcp_off.get("ok") and mcp_off.get("mcp_running") is False, mcp_off
         results.append("17b. Core Traffic Control, Site Controls & Opt-In MCP JSON-RPC (no Vault exposed) OK")
 
-        # Step 17c: Track D/E/F (Bookmarks, Private Space zero history, Dual-Core Mirror Split, Firefox Find/Reader, Ram Peak)
+        # Bookmarks, Private Space zero history, Dual-Core Mirror Split, Firefox Find/Reader, RAM peak
         bm_add = http_post(f"{base_api}/command", {"action": "toggle_bookmark", "url": page1, "title": "Vela BM Probe"})
         assert bm_add.get("ok") and bm_add.get("bookmarked") is True, bm_add
         bm_rm = http_post(f"{base_api}/command", {"action": "toggle_bookmark", "url": page1, "title": "Vela BM Probe"})
@@ -534,7 +513,7 @@ def main():
         assert http_post(f"{base_api}/command", {"action": "clear_browsing_data", "history": True, "archived": False, "site_prefs": False, "cookies": False}).get("ok")
         results.append("17c. Track D-I (Bookmarks, Sealed Private Space zero-disk-leak, Dual-Core Sync/Resize, FF Find/Reader, Search Engines, Reorder, Clear Data) OK")
 
-        # Step 17d: Track J (Single-instance URL handoff, Fullscreen toggle, Sidebar focus_url_bar)
+        # Single-instance URL handoff, fullscreen toggle, sidebar focus_url_bar
         handoff_url = f"http://127.0.0.1:{fix_port}/handoff-probe"
         fwd_proc = subprocess.run(
             [str(exe), "--data-dir", str(data_dir), handoff_url],
@@ -562,7 +541,7 @@ def main():
         http_post(f"{base_api}/command", {"action": "update_settings", "url_bar_location": "topbar"})
         results.append("17d. Track J (Single-instance URL handoff, Fullscreen toggle, Sidebar Ctrl+L focus) OK")
 
-        # Step 17e: Track L (Encrypted .vela-vault bundle export/import + Offline Distiller -> Encrypted Note)
+        # Encrypted .vela-vault bundle export/import + offline distiller to encrypted note
         http_post(f"{base_api}/command", {"action": "toggle_bookmark", "url": page1, "title": "BundleBMProbe"})
         bundle_file = tmp / "e2e_backup.vela-vault"
         exp_res = http_post(f"{base_api}/command", {
@@ -598,7 +577,7 @@ def main():
         assert b"## Key Takeaways" not in ndb, "Distilled note plaintext leaked to SQLite/WAL!"
         results.append("17e. Track L (.vela-vault encrypted export/import + Offline Distiller -> encrypted Note) OK")
 
-        # Step 17f: Track M (Omnibox query, Site Permissions, Find, Reader, Sidebar width persistence)
+        # Omnibox query, site permissions, find, reader, sidebar width persistence
         oq = http_post(f"{base_api}/command", {"action": "omnibox_query", "source": "home", "query": "Page"})
         assert oq.get("ok") and len(oq.get("results", [])) >= 1, oq
         pm = http_post(f"{base_api}/command", {"action": "set_site_permission", "host": "127.0.0.1", "permission": "camera", "setting": "deny"})
@@ -611,7 +590,7 @@ def main():
         assert rsb.get("ok") and rsb["width"] == 288, rsb
         results.append("17f. Track M (Omnibox, Site Permissions, Find, Rich Reader, Sidebar persist) OK")
 
-        # Step 17g: Track O (Dual-Core Parity check -> Note, Sleep stale tabs, Custom Shortcuts)
+        # Dual-core parity check to note, sleep stale tabs, custom shortcuts
         par_res = http_post(f"{base_api}/command", {"action": "run_parity_check"})
         assert par_res.get("ok"), par_res
         time.sleep(0.5)
@@ -622,7 +601,7 @@ def main():
         assert sc_res.get("ok") and sc_res["settings"]["shortcuts"]["toggle_sidebar"] == "Ctrl+Shift+B", sc_res
         results.append("17g. Track O (Dual-Core Parity -> encrypted Note, Sleep Stale, Custom Shortcuts) OK")
 
-        # Step 17h: Tracks P + Q + R (Multi-tab undo, Site Boost, Native Capture PNG, Split Search + Swap, Snapshots, Space update, Bookmark delete)
+        # Multi-tab undo, site boost, native capture PNG, split search/swap, snapshots, space update, bookmark delete
         t_u1 = http_post(f"{base_api}/command", {"action": "new_tab", "url": page1})["tab_id"]
         t_u2 = http_post(f"{base_api}/command", {"action": "new_tab", "url": page1})["tab_id"]
         http_post(f"{base_api}/command", {"action": "close_tab", "tab_id": t_u1})
@@ -697,7 +676,7 @@ def main():
         assert not any(b["url"] == "https://example.org/del-e2e" for b in bms_after), "Bookmark not deleted!"
         results.append("17h. Tracks P/Q/R (Multi-Tab Undo, Site Boost, PNG Capture->Note, Split Search/Swap, Snapshots, Space Update, Bookmark Del) OK")
 
-        # Step 17i: Wave T-012 (Auto-Heal, Link-to-Right Split, Privacy/RAM X-Ray, Focus Curtain, Shareable .vela-pack)
+        # Auto-heal, link-to-right split, privacy/RAM X-ray, focus curtain, shareable .vela-pack
         ltr_on = http_post(f"{base_api}/command", {"action": "toggle_link_to_right", "enabled": True})
         assert ltr_on.get("ok") and ltr_on.get("link_to_right") is True, ltr_on
         ltr_off = http_post(f"{base_api}/command", {"action": "toggle_link_to_right", "enabled": False})
@@ -740,7 +719,7 @@ def main():
         proc.wait(timeout=8)
         results.append("18. Graceful exit OK (0 lingering process)")
 
-        # Step 19: Second start with the SAME data_dir lands directly on Home Page (not Welcome)
+        # Second start with the same data_dir lands directly on Home Page (not Welcome)
         port2 = free_port()
         base_api2 = f"http://127.0.0.1:{port2}"
         proc2 = subprocess.Popen(

@@ -2,10 +2,13 @@
 import functools
 import http.server
 import os
+import re
 import socketserver
 import sys
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -50,6 +53,11 @@ AUDIT_JS = r"""() => {
     return bg;
   }
   function effectiveBgWithPseudo(el) {
+    const after = getComputedStyle(el, '::after');
+    const ac = parseColor(after.backgroundColor);
+    if (ac && ac[3] > 0 && after.content && after.content !== 'none' && after.display !== 'none') {
+      return blend(ac, effectiveBg(el));
+    }
     const before = getComputedStyle(el, '::before');
     const bc = parseColor(before.backgroundColor);
     if (bc && bc[3] > 0 && before.content && before.content !== 'none' && before.display !== 'none') {
@@ -58,10 +66,84 @@ AUDIT_JS = r"""() => {
     return effectiveBg(el);
   }
   const fails = [];
+  const nontextFails = [];
   const clipped = [];
   const unlabeled = [];
   const deadLinks = [];
   let svgMissing = 0;
+
+  function checkBorderContrast(el, label, minRatio = 3.0) {
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const bw = parseFloat(cs.borderTopWidth || '0');
+    const bc = parseColor(cs.borderTopColor);
+    if (!bw || !bc || bc[3] === 0) {
+      nontextFails.push({label, reason: 'missing border'});
+      return;
+    }
+    const parentBg = effectiveBg(el.parentElement || document.body);
+    const effBorder = blend(bc, parentBg);
+    const ratio = contrast(effBorder, parentBg);
+    if (ratio < minRatio) {
+      nontextFails.push({label, ratio: +ratio.toFixed(2), minRatio, border: cs.borderTopColor});
+    }
+  }
+  function checkPseudoEdgeContrast(el, pseudo, label, minRatio = 3.0) {
+    if (!el) return;
+    const ps = getComputedStyle(el, pseudo);
+    const pc = parseColor(ps.backgroundColor);
+    if (!pc || pc[3] === 0 || ps.display === 'none' || !ps.content || ps.content === 'none') {
+      nontextFails.push({label, reason: 'missing ' + pseudo});
+      return;
+    }
+    const parentBg = effectiveBg(el.parentElement || document.body);
+    const effEdge = blend(pc, parentBg);
+    const ratio = contrast(effEdge, parentBg);
+    if (ratio < minRatio) {
+      nontextFails.push({label, ratio: +ratio.toFixed(2), minRatio, color: ps.backgroundColor});
+    }
+  }
+
+  checkBorderContrast(document.getElementById('compare-search'), 'compare-search border');
+  checkBorderContrast(document.querySelector('.hero-frame'), 'hero-frame border');
+  checkBorderContrast(document.querySelector('.code-block-wrap'), 'code-block-wrap border');
+  checkBorderContrast(document.querySelector('.header-actions .theme-btn:not([aria-pressed="true"])'), 'theme-btn border');
+  checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Inspect GitHub rim');
+  checkPseudoEdgeContrast(document.querySelector('.slant-chip:not(.active)'), '::before', 'slant-chip idle rim');
+  checkPseudoEdgeContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), '::before', 'slant-btn-quiet rim');
+
+  // Check hero focus-ring contrast against poster-bg
+  const poster = document.querySelector('.hero-poster');
+  if (poster) {
+    const pCs = getComputedStyle(poster);
+    const pBg = parseColor(pCs.backgroundColor);
+    const tmp = document.createElement('span');
+    tmp.style.color = 'var(--focus-ring)';
+    tmp.style.position = 'absolute';
+    poster.appendChild(tmp);
+    const fr = parseColor(getComputedStyle(tmp).color);
+    tmp.remove();
+    if (pBg && fr) {
+      const frRatio = contrast(blend(fr, pBg), pBg);
+      if (frRatio < 3.0) {
+        nontextFails.push({label: 'hero focus-ring vs poster-bg', ratio: +frRatio.toFixed(2), minRatio: 3.0});
+      }
+    }
+    // Check hero-lead text contrast over blended poster-streak
+    const streak = poster.querySelector('.poster-streak');
+    const lead = poster.querySelector('.hero-lead');
+    if (streak && lead && pBg) {
+      const sCol = parseColor(getComputedStyle(streak).backgroundColor);
+      const lCol = parseColor(getComputedStyle(lead).color);
+      if (sCol && lCol) {
+        const sEff = blend(sCol, pBg);
+        const sRatio = contrast(blend(lCol, sEff), sEff);
+        if (sRatio < 4.5) {
+          nontextFails.push({label: 'hero-lead vs poster-streak', ratio: +sRatio.toFixed(2), minRatio: 4.5});
+        }
+      }
+    }
+  }
 
   for (const el of document.querySelectorAll('*')) {
     const r = el.getBoundingClientRect();
@@ -74,8 +156,12 @@ AUDIT_JS = r"""() => {
     if (el.tagName === 'svg' && el.getAttribute('aria-hidden') !== 'true' && !el.getAttribute('aria-label')) {
       svgMissing++;
     }
-    if (el.matches('input, select, textarea') && !el.getAttribute('aria-label') && !(el.id && document.querySelector('label[for="'+el.id+'"]')) && !el.closest('label')) {
-      unlabeled.push(el.id || el.tagName);
+    if (el.matches('input, select, textarea')) {
+      const lbl = el.id ? document.querySelector('label[for="'+el.id+'"]') : null;
+      const hasVisibleLbl = lbl && !lbl.classList.contains('sr-only') && getComputedStyle(lbl).display !== 'none' && lbl.getBoundingClientRect().width > 1;
+      if (!hasVisibleLbl && !el.closest('label')) {
+        unlabeled.push(el.id || el.tagName);
+      }
     }
     if (el.tagName === 'A') {
       const href = el.getAttribute('href') || '';
@@ -102,8 +188,32 @@ AUDIT_JS = r"""() => {
       }
     }
   }
-  return {fails, clipped, unlabeled, deadLinks, svgMissing};
+  return {fails, nontextFails, clipped, unlabeled, deadLinks, svgMissing};
 }"""
+
+
+def check_external_links():
+    urls = set()
+    for rel in ("index.html", "js/site.js"):
+        txt = (DOCS_DIR / rel).read_text(encoding="utf-8")
+        for m in re.findall(r'https://[^\s"\'<>)]+', txt):
+            urls.add(m.rstrip(".,;"))
+    results = []
+    for u in sorted(urls):
+        req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "Mozilla/5.0 vela-website-qa"})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                assert r.status == 200, f"HTTP {r.status} for {u}"
+                results.append(f"{r.status}:{u}")
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 405):
+                req2 = urllib.request.Request(u, method="GET", headers={"User-Agent": "Mozilla/5.0 vela-website-qa"})
+                with urllib.request.urlopen(req2, timeout=12) as r2:
+                    assert r2.status == 200, f"HTTP {r2.status} for {u}"
+                    results.append(f"{r2.status}:{u}")
+            else:
+                raise AssertionError(f"External link failed: HTTP {e.code} {u}")
+    return results
 
 
 def main():
@@ -155,13 +265,15 @@ def main():
         assert meta["lang"] == "en" and meta["title"] and meta["h1Count"] == 1 and meta["landmarks"], meta
         assert "user-scalable=no" not in meta["vp"] and "maximum-scale=1" not in meta["vp"], meta["vp"]
         assert not meta["hasEmDash"], "Em dash detected in rendered body text!"
+        scroll_pad = page.evaluate("() => ({pad: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop || '0'), hdr: document.querySelector('.site-header').getBoundingClientRect().height})")
+        assert scroll_pad["pad"] >= scroll_pad["hdr"], f"scroll-padding-top obscured by sticky header: {scroll_pad}"
         hero = meta["imgs"][0]
         assert hero["fp"] == "high" and hero["loading"] != "lazy" and hero["natW"] > 0, hero
         for im in meta["imgs"]:
             if "lightbox" in (im["src"] or ""):
                 continue
             assert im["w"] and im["h"] and im["alt"], f"Image missing dims/alt: {im}"
-        checks.append(f"semantics & R-40: lang=en, h1=1, landmarks=4, hero fetchpriority=high (no lazy), {len(meta['imgs'])} sized imgs, 0 em dashes")
+        checks.append(f"semantics & focus-not-obscured: lang=en, h1=1, landmarks=4, scrollPaddingTop={scroll_pad['pad']}px >= header {scroll_pad['hdr']:.0f}px, 0 em dashes")
 
         # 2. Capture Dust Slant desktop above-the-fold screenshot
         page.screenshot(path=str(SHOT_DIR / "desktop_dust_1280.png"))
@@ -175,6 +287,7 @@ def main():
             # Force lazy images loaded before auditing
             aud = page.evaluate(AUDIT_JS)
             assert not aud["fails"], f"Contrast fail in {th}: {aud['fails'][:6]}"
+            assert not aud["nontextFails"], f"Non-text contrast fail in {th}: {aud['nontextFails']}"
             assert not aud["clipped"], f"Clipped focus ring in {th}: {aud['clipped']}"
             assert not aud["unlabeled"], f"Unlabeled input in {th}: {aud['unlabeled']}"
             assert not aud["deadLinks"], f"Dead anchor in {th}: {aud['deadLinks']}"
@@ -182,7 +295,7 @@ def main():
             if th == "warm-paper":
                 page.screenshot(path=str(SHOT_DIR / "desktop_warm_paper_1280.png"))
         page.click('.header-actions [data-theme-pick="dust-slant"]')
-        checks.append("themes & AA audit: dust-slant -> night-sky -> warm-paper -> dust-slant, 0 contrast/focus/a11y/dead-link errors")
+        checks.append("themes, AA text & 1.4.11 non-text audit: dust-slant -> night-sky -> warm-paper -> dust-slant, 0 text/non-text/focus/label/dead-link errors")
 
         # 4. RAM Timing Board interactive click-through
         for key, expected in [
@@ -202,6 +315,8 @@ def main():
             page.click(f'[data-shot="{i}"]')
             page.wait_for_timeout(40)
             assert page.get_attribute(f'[data-shot="{i}"]', "aria-selected") == "true"
+            assert page.get_attribute(f'[data-shot="{i}"]', "aria-controls") == "gallery-panel"
+            assert page.get_attribute("#gallery-panel", "aria-labelledby") == f"shot-tab-{i}"
             nat_w = page.evaluate("() => { const i = document.getElementById('wb-img'); return i.complete ? i.naturalWidth : -1; }")
             if nat_w == -1:
                 page.wait_for_timeout(200)
@@ -212,32 +327,55 @@ def main():
         assert page.get_attribute('[data-shot="1"]', "aria-selected") == "true"
         page.click("#lightbox-open-btn")
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is True
+        page.click("#lightbox-close-btn")
+        page.wait_for_timeout(40)
+        assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
+        assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn'") is True
+        page.click("#lightbox-open-btn")
+        page.wait_for_timeout(40)
+        page.mouse.click(4, 4)
+        page.wait_for_timeout(40)
+        assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
+        page.click("#lightbox-open-btn")
         page.keyboard.press("Escape")
         page.wait_for_timeout(60)
         assert page.evaluate("() => document.getElementById('lightbox-modal').open") is False
         assert page.evaluate("() => document.activeElement?.id === 'lightbox-open-btn'") is True
-        checks.append("gallery & lightbox: 8/8 tabs load real PNGs, ArrowRight keyboard nav, dialog open/Escape close/focus restore OK")
+        checks.append("gallery & lightbox: 8/8 tabs + aria-controls/tabpanel + ArrowRight + open/close-btn/backdrop/Escape/focus restore OK")
 
         # 6. Comparison table filter chips + search empty state + Reset
         assert page.locator("#compare-tbody tr:not(.hidden)").count() == 7
         for cat, exp_cnt in [("engine", 3), ("workflow", 2), ("privacy", 2), ("all", 7)]:
             page.click(f'[data-cmp-filter="{cat}"]')
             assert page.locator("#compare-tbody tr:not(.hidden)").count() == exp_cnt, f"Filter {cat} count mismatch"
+        page.fill("#compare-search", "split")
+        split_cnt = page.locator("#compare-tbody tr:not(.hidden)").count()
+        assert 0 < split_cnt < 7, f"Expected non-empty subset for 'split', got {split_cnt}"
         page.fill("#compare-search", "zzzzz_no_match")
         assert page.locator("#compare-empty:not(.hidden)").count() == 1
         assert page.locator("#compare-table.hidden").count() == 1
         page.click("#compare-reset-btn")
         assert page.locator("#compare-tbody tr:not(.hidden)").count() == 7
         assert page.locator("#compare-empty.hidden").count() == 1
-        checks.append("comparison filter: all/engine(3)/workflow(2)/privacy(2), empty state on 'zzzzz_no_match', Reset restores 7 rows OK")
+        checks.append(f"comparison filter: all/engine(3)/workflow(2)/privacy(2), 'split' match({split_cnt}), empty state, Reset restores 7 rows OK")
 
-        # 7. Install OS tabs + Copy button feedback + capture lower desktop view
+        # 7. Install OS tabs (click + aria-controls + keyboard nav) + Copy button feedback + capture lower desktop view
         page.click('[data-os="macos"]')
         assert "build_macos.sh" in page.inner_text("#install-cmd")
+        assert page.get_attribute("#install-panel", "aria-labelledby") == "os-tab-macos"
         page.click('[data-os="linux"]')
         assert "build_linux.sh" in page.inner_text("#install-cmd")
+        assert page.get_attribute("#install-panel", "aria-labelledby") == "os-tab-linux"
         page.click('[data-os="windows"]')
         assert "build_windows.ps1" in page.inner_text("#install-cmd")
+        assert page.get_attribute('[data-os="windows"]', "aria-controls") == "install-panel"
+        page.focus("#os-tab-windows")
+        page.keyboard.press("ArrowRight")
+        assert page.get_attribute("#os-tab-macos", "aria-selected") == "true"
+        page.keyboard.press("End")
+        assert page.get_attribute("#os-tab-linux", "aria-selected") == "true"
+        page.keyboard.press("Home")
+        assert page.get_attribute("#os-tab-windows", "aria-selected") == "true"
         page.click("#copy-cmd-btn")
         page.wait_for_timeout(80)
         copy_txt = page.inner_text("#copy-status").strip()
@@ -245,7 +383,7 @@ def main():
         page.click('nav a[href="#compare"]')
         page.wait_for_timeout(350)
         page.screenshot(path=str(SHOT_DIR / "desktop_compare_install_1280.png"))
-        checks.append(f"install tabs & copy: windows/macos/linux swap cmds + copy feedback ({copy_txt!r}) OK")
+        checks.append(f"install tabs & copy: windows/macos/linux + aria-controls/tabpanel + ArrowRight/End/Home + copy ({copy_txt!r}) OK")
 
         # 8. Check every loaded image across the entire page succeeded
         broken = page.evaluate("""() => Array.from(document.querySelectorAll('img')).filter(i => i.complete && i.naturalWidth === 0).map(i => i.src)""")
@@ -254,7 +392,7 @@ def main():
         # 9. Mobile 402x874 and 375x812 + 200% zoom + mobile menu + >=44px tap targets
         for mw, mh in ((402, 874), (375, 812)):
             page.set_viewport_size({"width": mw, "height": mh})
-            page.evaluate("() => window.scrollTo(0, 0)")
+            page.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
             page.wait_for_timeout(100)
             ov = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
             assert not ov, f"Horizontal overflow at {mw}x{mh}"
@@ -262,6 +400,10 @@ def main():
                 page.screenshot(path=str(SHOT_DIR / "mobile_402.png"))
                 page.click("#mobile-nav-toggle")
                 assert page.get_attribute("#mobile-nav-toggle", "aria-expanded") == "true"
+                for mth in ("night-sky", "warm-paper", "dust-slant"):
+                    page.click(f'#mobile-drawer [data-theme-pick="{mth}"]')
+                    assert page.get_attribute("html", "data-theme") == mth
+                    assert page.get_attribute(f'#mobile-drawer [data-theme-pick="{mth}"]', "aria-pressed") == "true"
                 page.keyboard.press("Escape")
                 assert page.get_attribute("#mobile-nav-toggle", "aria-expanded") == "false"
                 assert page.evaluate("() => document.activeElement?.id === 'mobile-nav-toggle'") is True
@@ -276,9 +418,19 @@ def main():
             ov200 = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
             page.evaluate("document.documentElement.style.fontSize = ''")
             assert not ov200, f"Horizontal overflow at {mw}x{mh} with 200% font size"
-        checks.append("mobile & zoom: 402x874 & 375x812 zero overflow (100% + 200% font scale), menu Escape/focus restore, >=44px tap targets OK")
+        checks.append("mobile & zoom: 402x874 & 375x812 zero overflow (100% + 200% font scale), 3 mobile theme buttons, menu Escape/focus restore, >=44px tap targets OK")
+
+        # 10. Reduced motion media query check
+        page.emulate_media(reduced_motion="reduce")
+        rm = page.evaluate("() => ({scroll: getComputedStyle(document.documentElement).scrollBehavior, dur: getComputedStyle(document.querySelector('.slant-chip')).transitionDuration})")
+        rm_dur = float(rm["dur"].rstrip("s")) if rm["dur"].endswith("s") else 999.0
+        assert rm["scroll"] == "auto" and rm_dur <= 0.001, f"prefers-reduced-motion not applied: {rm}"
+        checks.append(f"prefers-reduced-motion: scroll={rm['scroll']}, transitionDuration={rm['dur']} OK")
 
         browser.close()
+
+    ext = check_external_links()
+    checks.append(f"external links: {len(ext)}/{len(ext)} HTTP 200 OK")
 
     httpd.shutdown()
     print(f"WEBSITE QA PASSED: {len(checks)}/{len(checks)}")

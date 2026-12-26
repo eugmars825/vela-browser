@@ -126,7 +126,7 @@ def main():
     with sync_playwright() as p:
         b = p.chromium.launch()
 
-        # 1. Dust Slant Welcome Poster (desktop 1280x820)
+        # Dust Slant Welcome Poster (desktop 1280x820)
         pg1 = b.new_page(viewport={"width": 1280, "height": 820})
         inject_mock(pg1, "dust-slant")
         pg1.goto(f"{base}/overlay.html")
@@ -134,7 +134,7 @@ def main():
         pg1.wait_for_timeout(300)
         pg1.screenshot(path=str(OUT / "01_dust_slant_welcome.png"))
 
-        # 2. Dust Slant Mobile (402x874)
+        # Dust Slant Mobile (402x874)
         pg2 = b.new_page(viewport={"width": 402, "height": 874})
         inject_mock(pg2, "dust-slant")
         pg2.goto(f"{base}/overlay.html")
@@ -142,7 +142,7 @@ def main():
         pg2.wait_for_timeout(300)
         pg2.screenshot(path=str(OUT / "02_dust_slant_mobile.png"))
 
-        # 3. Themes Studio & Custom Theme Builder (1100x800)
+        # Themes Studio & Custom Theme Builder (1100x800)
         pg3 = b.new_page(viewport={"width": 1100, "height": 800})
         inject_mock(pg3, "dust-slant")
         pg3.goto(f"{base}/overlay.html")
@@ -152,7 +152,7 @@ def main():
         pg3.wait_for_timeout(250)
         pg3.screenshot(path=str(OUT / "03_themes_builder.png"))
 
-        # 4. Extensions Manager (1100x800)
+        # Extensions Manager (1100x800)
         pg4 = b.new_page(viewport={"width": 1100, "height": 800})
         inject_mock(pg4, "dust-slant")
         pg4.goto(f"{base}/overlay.html")
@@ -162,7 +162,7 @@ def main():
         pg4.wait_for_timeout(250)
         pg4.screenshot(path=str(OUT / "04_extensions_manager.png"))
 
-        # 5. Warm Paper theme: Sidebar + Encrypted Notes + Topbar composed with real iframes
+        # Warm Paper theme: Sidebar + Encrypted Notes + Topbar composed with real iframes
         pg5 = b.new_page(viewport={"width": 1200, "height": 780})
         pg5.set_content(f"""<!doctype html>
         <html lang="en" data-theme="warm-paper">
@@ -208,7 +208,7 @@ def main():
         pg5.wait_for_timeout(400)
         pg5.screenshot(path=str(OUT / "05_warm_paper_notes.png"))
 
-        # 6. Always-pinned Full Sidebar vs 64px Mini Sidebar rail (Dust Slant)
+        # Always-pinned Full Sidebar vs 64px Mini Sidebar rail (Dust Slant)
         pg6 = b.new_page(viewport={"width": 440, "height": 820})
         pg6.set_content(f"""<!doctype html>
         <html lang="en" data-theme="dust-slant">
@@ -240,7 +240,7 @@ def main():
         pg6.wait_for_timeout(300)
         pg6.screenshot(path=str(OUT / "06_pinned_and_mini_sidebar.png"))
 
-        # 7. Settings View with Browser Core selector
+        # Settings View with Browser Core selector
         pg7 = b.new_page(viewport={"width": 1100, "height": 780})
         inject_mock(pg7, "dust-slant")
         pg7.goto(f"{base}/overlay.html")
@@ -250,7 +250,7 @@ def main():
         pg7.wait_for_timeout(250)
         pg7.screenshot(path=str(OUT / "07_settings_core_selector.png"))
 
-        # 8. Full realistic Dust Slant browser chrome with direct URL bars (Topbar + Sidebar)
+        # Full realistic Dust Slant browser chrome with direct URL bars (Topbar + Sidebar)
         pg8 = b.new_page(viewport={"width": 1280, "height": 780})
         pg8.set_content(f"""<!doctype html>
         <html lang="en" data-theme="dust-slant">
@@ -284,7 +284,7 @@ def main():
         pg8.wait_for_timeout(300)
         pg8.screenshot(path=str(OUT / "08_browser_chrome_urlbar.png"))
 
-        # 9. 200% zoom DPR crop of bottom .sb-dock at 256px width (zero white scrollbar proof)
+        # 200% zoom DPR crop of bottom .sb-dock at 256px width (zero white scrollbar proof)
         ctx9 = b.new_context(viewport={"width": 256, "height": 820}, device_scale_factor=2)
         pg9 = ctx9.new_page()
         inject_mock(pg9, "dust-slant")

@@ -98,7 +98,7 @@ pub fn webview_browser_pid(_webview: &wry::WebView) -> Option<u32> {
 }
 
 pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Result<(), String> {
-    Ok(())
+    Err("Unpacked Chrome extensions are not yet supported on macOS (WKWebView).".to_string())
 }
 
 pub fn copy_text_native(_text: &str) -> bool {

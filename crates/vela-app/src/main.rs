@@ -3565,7 +3565,6 @@ impl VelaState {
                 self.broadcast_state(window);
                 json!({ "ok": true, "split": self.split })
             }
-            // Lazy Peek window
             "open_peek" => {
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("https://developer.mozilla.org/");
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy).unwrap_or(CoreEngine::Chrome);
@@ -3606,7 +3605,6 @@ impl VelaState {
                 }
                 json!({ "ok": false })
             }
-            // Lazy Mini Window
             "open_mini_window" => {
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("https://developer.mozilla.org/");
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy).unwrap_or(CoreEngine::Chrome);
@@ -3643,7 +3641,6 @@ impl VelaState {
                 self.broadcast_state(window);
                 json!({ "ok": true })
             }
-            // Lazy encrypted side-by-side Notes pane
             "toggle_notes" => {
                 self.notes_open = !self.notes_open;
                 if self.notes_open && self.notes_wv.is_none() {
@@ -3706,7 +3703,6 @@ impl VelaState {
                 }
                 json!({ "ok": true })
             }
-            // Themes & Custom Theme Builder
             "set_theme" => {
                 if let Some(t) = msg.get("theme").and_then(|v| v.as_str()) {
                     self.settings.theme = t.to_string();
@@ -3762,7 +3758,6 @@ impl VelaState {
                 }
                 json!({ "ok": true })
             }
-            // User-Installable Extensions & Userscripts
             "install_store_extension" => {
                 let target = msg.get("url_or_id").and_then(|v| v.as_str()).unwrap_or("").trim();
                 let store = msg.get("store").and_then(|v| v.as_str()).unwrap_or("chrome");
@@ -3892,7 +3887,6 @@ impl VelaState {
                 }
                 json!({ "ok": true })
             }
-            // Spaces & Folders
             "create_space" => {
                 let name = msg.get("name").and_then(|v| v.as_str()).unwrap_or("New Space");
                 let sp = Space {
@@ -4017,7 +4011,6 @@ impl VelaState {
                 }
                 json!({ "ok": true })
             }
-            // Archive & History Pocket
             "get_archived" => {
                 let items = self.db.list_archived_tabs(100).unwrap_or_default();
                 self.push_js(&self.sidebar_wv, "archived_data", json!({ "items": items }));

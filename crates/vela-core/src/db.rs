@@ -348,7 +348,6 @@ impl VelaDatabase {
                 params![id, sp, title, url, eng, now, order],
             )?;
         }
-        // Starter color-coded folder (Holsu / Arc feel)
         self.conn.execute(
             "INSERT OR IGNORE INTO folders(id, space_id, parent_folder_id, name, color_key, is_collapsed, sort_order)
              VALUES('fld-design-day','space-personal',NULL,'Design Day','butter',0,0)",
@@ -426,7 +425,6 @@ impl VelaDatabase {
         self.set_setting_raw("adblock_allowlist", &serde_json::to_string(hosts)?)
     }
 
-    // --- Core Traffic Control (Domain Route Rules) ---
     pub fn list_domain_routes(&self) -> Result<Vec<DomainRouteRule>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, pattern, engine, space_id, enabled FROM domain_routes ORDER BY rowid ASC",
@@ -471,7 +469,6 @@ impl VelaDatabase {
         Ok(())
     }
 
-    // --- Per-Site Controls ---
     pub fn list_site_prefs(&self) -> Result<Vec<SitePrefs>> {
         let mut stmt = self.conn.prepare(
             "SELECT host, zoom_pct, dark_page, compat_mode, cookie_reject, zapped_json, font_override, page_tint, custom_css, ram_policy FROM site_prefs ORDER BY host ASC",
@@ -772,7 +769,6 @@ impl VelaDatabase {
         })
     }
 
-    // --- Spaces & Folders ---
     pub fn list_spaces(&self) -> Result<Vec<Space>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, icon, accent_key, default_engine, sort_order FROM spaces ORDER BY sort_order ASC",
@@ -969,7 +965,7 @@ impl VelaDatabase {
         Ok(())
     }
 
-    // --- Encrypted Side-by-Side Notes (Holsu-style, AES-256-GCM at rest) ---
+    // Encrypted at rest (AES-256-GCM)
     pub fn list_notes(&self, space_id: &str) -> Result<Vec<NoteEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, space_id, tab_id, title, content_enc, updated_ms
@@ -1023,7 +1019,7 @@ impl VelaDatabase {
         Ok(())
     }
 
-    // --- 12h Auto-Archive & History Pocket (Holsu / Arc Temporal Tabs) ---
+    // 12h auto-archive and history pocket
     pub fn archive_tabs_now(&self, tabs: &[Tab], reason: &str) -> Result<Vec<ArchivedTab>> {
         let now = Utc::now().timestamp_millis();
         let mut archived = Vec::new();
@@ -1157,7 +1153,6 @@ impl VelaDatabase {
         Ok(())
     }
 
-    // --- Tabs ---
     pub fn list_tabs(&self) -> Result<Vec<Tab>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, space_id, folder_id, group_kind, title, url, favicon_url, engine, sleep_state,
@@ -1244,7 +1239,6 @@ impl VelaDatabase {
         Ok(removed)
     }
 
-    // --- History ---
     pub fn record_visit(
         &self,
         url: &str,
@@ -1316,7 +1310,6 @@ impl VelaDatabase {
         Ok(rows)
     }
 
-    // --- Bookmarks ---
     pub fn insert_bookmarks_bulk(&self, items: &[Bookmark]) -> Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
         let mut count = 0usize;
@@ -1403,7 +1396,7 @@ impl VelaDatabase {
         Ok(rows)
     }
 
-    // --- Vault (Encrypted at Rest) ---
+    // Encrypted at rest
     fn encrypt_secret(&self, plaintext: &str) -> Result<String> {
         let key = Key::<Aes256Gcm>::from_slice(&self.vault_key);
         let cipher = Aes256Gcm::new(key);
@@ -1822,7 +1815,6 @@ impl VelaDatabase {
         })
     }
 
-    // --- Search Engines / Extensions / Autofill / Permissions / Cookies ---
     pub fn list_search_engines(&self) -> Result<Vec<SearchEngine>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, keyword, url_template, is_default FROM search_engines ORDER BY is_default DESC, name ASC",
@@ -2133,13 +2125,11 @@ impl VelaDatabase {
         Ok(n as usize)
     }
 
-    // --- Frecency Command Bar Search ---
     pub fn search_command_bar(&self, raw_query: &str, active_tabs: &[Tab]) -> Result<Vec<CommandBarResult>> {
         let q = raw_query.trim();
         let ql = q.to_ascii_lowercase();
         let mut results = Vec::new();
 
-        // Search bangs
         for eng in self.list_search_engines()? {
             if ql.starts_with(&eng.keyword.to_ascii_lowercase()) {
                 let term = q[eng.keyword.len()..].trim();
@@ -2158,7 +2148,6 @@ impl VelaDatabase {
             }
         }
 
-        // Open tabs
         for tab in active_tabs {
             let tl = tab.title.to_ascii_lowercase();
             let ul = tab.url.to_ascii_lowercase();
@@ -2176,7 +2165,6 @@ impl VelaDatabase {
             }
         }
 
-        // Bookmarks
         for bm in self.list_bookmarks(&ql, 8)? {
             results.push(CommandBarResult {
                 kind: "bookmark".to_string(),
@@ -2189,7 +2177,6 @@ impl VelaDatabase {
             });
         }
 
-        // History
         for h in self.list_history(&ql, 8)? {
             let frecency = 400 + (h.visit_count.min(100) * 2);
             results.push(CommandBarResult {
@@ -2203,7 +2190,6 @@ impl VelaDatabase {
             });
         }
 
-        // Direct URL or default search
         if !q.is_empty() {
             let resolved = resolve_omnibox_input(q, &self.list_search_engines()?);
             results.push(CommandBarResult {
@@ -2222,7 +2208,6 @@ impl VelaDatabase {
         Ok(results)
     }
 
-    // --- Pre-migration Snapshot & Undo Rollback ---
     pub fn has_migration_backup(&self) -> bool {
         self.backup_path.is_file()
     }

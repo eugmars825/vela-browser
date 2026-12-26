@@ -144,6 +144,7 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
 /* Dust Slant Poster Sheet */
 .poster-sheet {
   position: relative;
+  --focus-ring: var(--poster-bone);
   background: var(--poster-bg);
   color: var(--poster-bone);
   border-radius: 0 0 var(--radius-poster-bottom) var(--radius-poster-bottom);
@@ -372,6 +373,17 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
 .home-section { padding: 14px 0; border-top: 1px solid var(--border-subtle); }
 .home-mem-strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border-subtle); margin-top: 8px; }
 .hidden { display: none !important; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .tb-site-btn {
   display: inline-flex;
   align-items: center;
@@ -974,7 +986,8 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
   transition: transform var(--dur-fast) var(--ease-out-expo);
 }
 .toggle-switch[aria-checked="true"] { background: var(--action-primary); border-color: var(--action-primary); }
-.toggle-switch[aria-checked="true"]::after { transform: translateX(23px); }
+.toggle-switch[aria-checked="true"]::after { background: var(--action-primary-text); transform: translateX(23px); }
+.toggle-switch[aria-checked="true"] .sr-only { color: var(--action-primary-text); }
 select.field-input {
   appearance: none;
   background-color: var(--surface-recessed);

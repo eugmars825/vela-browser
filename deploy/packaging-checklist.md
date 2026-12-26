@@ -6,11 +6,11 @@
   - Embeds system Mozilla Firefox (`userChrome.css` + WebDriver BiDi) via Win32 `JobObject` + `SetParent` (`SyncedOverlay` fallback).
   - Package with `scripts/build_windows.ps1` -> `dist/VelaBrowser/vela-browser.exe` (`3.47 MB`).
 - **macOS 12+ (`aarch64-apple-darwin` & `x86_64-apple-darwin`)**
-  - Uses `tao` + `wry` (`WKWebView`) + CDP Chrome Core / BiDi Firefox Core.
+  - Uses `tao` + `wry` (`WKWebView`) + BiDi Firefox Core (`CdpChromeClient` in `vela-core` is not yet wired into `vela-app`).
   - Package with `scripts/build_macos.sh` -> `dist/Vela.app`.
   - Code signing & notarization deferred until release credentials are supplied.
 - **Linux (`x86_64-unknown-linux-gnu`, X11 & Wayland)**
-  - Uses GTK3 `Fixed` multi-webview container (`webkit2gtk-4.1`) + CDP Chrome Core / BiDi Firefox Core.
+  - Uses GTK3 `Fixed` multi-webview container (`webkit2gtk-4.1`) + BiDi Firefox Core (`CdpChromeClient` in `vela-core` is not yet wired into `vela-app`).
   - Package with `scripts/build_linux.sh` -> `dist/VelaBrowser-linux/`.
 
 ## Safety & Hygiene (T-012 Verified on Windows)

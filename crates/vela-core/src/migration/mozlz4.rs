@@ -27,7 +27,6 @@ pub fn decompress_mozlz4(data: &[u8]) -> Result<Vec<u8>, MozLz4Error> {
         let token = src[i];
         i += 1;
 
-        // Literal length
         let mut lit_len = (token >> 4) as usize;
         if lit_len == 15 {
             loop {
@@ -49,10 +48,9 @@ pub fn decompress_mozlz4(data: &[u8]) -> Result<Vec<u8>, MozLz4Error> {
         i += lit_len;
 
         if i >= src.len() {
-            break; // End of block
+            break;
         }
 
-        // Match offset (little-endian u16)
         if i + 2 > src.len() {
             return Err(MozLz4Error::Truncated);
         }
@@ -62,7 +60,6 @@ pub fn decompress_mozlz4(data: &[u8]) -> Result<Vec<u8>, MozLz4Error> {
             return Err(MozLz4Error::Corrupt(format!("invalid offset {offset}")));
         }
 
-        // Match length (minimum 4)
         let mut match_len = (token & 0x0F) as usize + 4;
         if (token & 0x0F) == 15 {
             loop {

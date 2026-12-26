@@ -1143,6 +1143,7 @@ pub fn webview_capture_png(
     on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
 ) {
     use std::cell::RefCell;
+    use std::rc::Rc;
     use webview2_com::CapturePreviewCompletedHandler;
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use windows::Win32::Foundation::HGLOBAL;
@@ -1160,7 +1161,8 @@ pub fn webview_capture_png(
         }
     };
     let stream_cb = stream.clone();
-    let cb_slot = RefCell::new(Some(on_done));
+    let cb_slot = Rc::new(RefCell::new(Some(on_done)));
+    let cb_slot_err = Rc::clone(&cb_slot);
     let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
         let Some(cb) = cb_slot.borrow_mut().take() else {
             return Ok(());
@@ -1204,6 +1206,8 @@ pub fn webview_capture_png(
         )
     } {
         // Handler won't fire if synchronous invocation fails.
-        let _ = e;
+        if let Some(cb) = cb_slot_err.borrow_mut().take() {
+            cb(Err(format!("CapturePreview invocation failed: {e}")));
+        }
     }
 }

@@ -208,7 +208,6 @@ pub fn decrypt_nss_pbes2(der: &[u8], global_salt: &[u8], master_password: &[u8])
     if pbes2_params.len() < 2 {
         return None;
     }
-    // KDF params
     let kdf_seq = parse_der_children(pbes2_params[0].data);
     let kdf_params = parse_der_children(kdf_seq.get(1)?.data);
     let entry_salt = kdf_params.first()?.data;
@@ -223,7 +222,6 @@ pub fn decrypt_nss_pbes2(der: &[u8], global_salt: &[u8], master_password: &[u8])
         .and_then(|n| if n.tag == 0x02 && !n.data.is_empty() { Some(n.data[n.data.len() - 1] as usize) } else { None })
         .unwrap_or(32);
 
-    // Cipher IV
     let enc_seq = parse_der_children(pbes2_params[1].data);
     let iv_node = enc_seq.get(1)?;
     let mut iv = iv_node.data.to_vec();

@@ -336,6 +336,158 @@ def main():
         page.evaluate("window.__mockStateCopy.pending_auto_heal = null; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
         checks.append("sidebar: Auto-Heal banner + Mini Rail indicator OK")
 
+        # Full sidebar button sweep (full, mini, URL mode, context menus, pocket, banners, folders, now playing)
+        sb_clicked = set()
+        def sb_hit(sel, expect_action=None, reset_posted=False):
+            if reset_posted:
+                page.evaluate("window.__posted = []")
+            page.locator(sel).first.click()
+            page.wait_for_timeout(20)
+            sb_clicked.add(sel)
+            if expect_action:
+                assert any(m.get("action") == expect_action for m in page.evaluate("window.__posted")), f"Expected {expect_action} from {sel}"
+
+        page.set_viewport_size({"width": 256, "height": 820})
+        page.evaluate("""() => {
+          const s = window.__mockStateCopy;
+          s.sidebar_mini = false;
+          s.is_private_space = false;
+          s.active_space_id = 'space-personal';
+          s.active_tab_id = 'ess-1';
+          s.settings.url_bar_location = 'topbar';
+          s.tabs[0].is_playing_audio = true;
+          s.pending_autofill = { tab_id: 'ess-1', host: 'developer.mozilla.org', logins: [{ id: 'vl-1', username: 'user@example.com' }] };
+          s.pending_auto_heal = { tab_id: 'ess-1', host: 'broken.example', current_engine: 'chrome', target_engine: 'firefox', errors: 3 };
+          s.pending_save_login = { host: 'developer.mozilla.org', username: 'new@example.com' };
+          window.__velaReceive({ event: 'state', data: s });
+        }""")
+        page.wait_for_selector("#btn-heal-switch")
+        for sel, act in [
+            ("#btn-all-tabs", "open_overlay"),
+            ("#btn-private", "toggle_private_space"),
+            ("#btn-cmd-trigger", "open_command_bar"),
+            ("#btn-shield", "toggle_adblock"),
+            ("#btn-add-folder", "create_folder"),
+            ("[data-color-toggle]", None),
+            ("[data-set-fcolor]", "set_folder_color"),
+            ("[data-folder-id]", "toggle_folder"),
+            ("[data-folder-del]", "delete_folder"),
+            ("#btn-new-tab", "new_tab_focus"),
+            ("#btn-pocket", "get_archived"),
+            ("[data-restore]", "restore_archived"),
+            ("[data-np-jump]", "activate_tab"),
+            ("[data-np-mute]", "toggle_mute_tab"),
+            ("[data-fill-login]", "autofill_vault_login"),
+            ("#btn-heal-switch", "heal_tab_core"),
+            ("#btn-heal-always", "heal_tab_core"),
+            ("#btn-heal-dismiss", "dismiss_auto_heal"),
+            ("#btn-save-login-yes", "confirm_save_login"),
+            ("#btn-save-login-no", "dismiss_save_login"),
+            ("#btn-trim", "trim_ram"),
+            ("#btn-ram-view", "open_overlay"),
+            ("[data-space-id]", "switch_space"),
+            ("#btn-add-space", "create_space"),
+            ("#btn-migrate", "open_overlay"),
+            ("#btn-exts", "open_overlay"),
+            ("#btn-settings", "open_overlay"),
+        ]:
+            sb_hit(sel, act, reset_posted=True)
+
+        # Hover tab row to expose sleep/close/mute buttons (set tab-1 playing audio temporarily)
+        page.evaluate("window.__mockStateCopy.tabs[2].is_playing_audio = true; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.hover('.tab-row[data-tab-id="tab-1"]')
+        page.wait_for_timeout(20)
+        sb_hit('.tab-row[data-tab-id="tab-1"] [data-mute-tab]', "toggle_mute_tab", reset_posted=True)
+        sb_hit('.tab-row[data-tab-id="tab-1"] [data-sleep]', "sleep_tab", reset_posted=True)
+        sb_hit('.tab-row[data-tab-id="tab-1"] [data-close]', "close_tab", reset_posted=True)
+
+        # Toast undo button
+        page.click("#btn-clear-today")
+        page.wait_for_selector("#toast-undo-btn")
+        sb_hit("#toast-undo-btn", "undo_clear_today", reset_posted=True)
+
+        # Tab context menu items
+        for act in ("peek", "split", "mini", "switch", "mute", "pin", "move:space-work", "copy", "dup", "sleep", "close_others", "close"):
+            page.locator('.tab-row[data-tab-id="tab-1"]').click(button="right")
+            page.wait_for_selector(f'.ctx-item[data-act="{act}"]')
+            page.click(f'.ctx-item[data-act="{act}"]')
+            page.wait_for_timeout(10)
+            sb_clicked.add(f'ctx-tab:{act}')
+        page.evaluate("window.__mockStateCopy.tabs[2].is_playing_audio = false; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+
+        # Space context menu items
+        for act in ("rename", "eng:firefox", "ico:spacePersonal", "ico:spaceWork", "ico:spaceDev", "delete"):
+            page.locator('.space-btn[data-space-id="space-personal"]').click(button="right")
+            page.wait_for_selector(f'.ctx-item[data-sp-act="{act}"]')
+            page.click(f'.ctx-item[data-sp-act="{act}"]')
+            page.wait_for_timeout(10)
+            if act == "rename":
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(10)
+            sb_clicked.add(f'ctx-space:{act}')
+
+        # Private space End button
+        page.evaluate("window.__mockStateCopy.is_private_space = true; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.wait_for_selector("#btn-end-private")
+        sb_hit("#btn-end-private", "close_private_space", reset_posted=True)
+
+        # Sidebar URL mode buttons + omnibox dropdown + deferred-blur click regression
+        page.evaluate("window.__mockStateCopy.is_private_space = false; window.__mockStateCopy.settings.url_bar_location = 'sidebar'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.wait_for_selector("#sb-url")
+        for sel, act in [
+            ("#btn-back", "nav_back"),
+            ("#btn-fwd", "nav_forward"),
+            ("#btn-reload", "nav_reload"),
+            ("#btn-home", "open_overlay"),
+            ("#btn-copy-url", "copy_active_url"),
+            ("#sb-site-btn", "open_overlay"),
+            ("#sb-bm-btn", "toggle_bookmark"),
+        ]:
+            sb_hit(sel, act, reset_posted=True)
+        # Verify deferred render on blur does NOT swallow a click on #btn-home
+        page.evaluate("window.__posted = []")
+        page.focus("#sb-url")
+        page.fill("#sb-url", "https://draft.example")
+        page.evaluate("window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.click("#btn-home")
+        page.wait_for_timeout(40)
+        assert any(m.get("action") == "open_overlay" and m.get("view") == "home" for m in page.evaluate("window.__posted")), "Blur render swallowed click on #btn-home!"
+        # Omnibox dropdown item click
+        page.focus("#sb-url")
+        page.evaluate("window.__velaReceive({ event: 'omnibox_results', data: { results: [{ title: 'Docs', subtitle: 'example.com', url: 'https://example.com', tab_id: '' }] } })")
+        page.wait_for_selector(".omni-item")
+        sb_hit(".omni-item", "navigate", reset_posted=True)
+
+        # Mini rail buttons (including audio mute, heal prompt, vault prompt)
+        page.evaluate("window.__mockStateCopy.settings.url_bar_location = 'topbar'; window.__mockStateCopy.sidebar_mini = true; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        page.set_viewport_size({"width": 64, "height": 820})
+        page.wait_for_selector("#mini-vault-prompt")
+        for sel, act in [
+            ("#btn-omnibox", "focus_url_bar"),
+            ("#btn-new-tab", "new_tab_focus"),
+            ("#btn-shield", "toggle_adblock"),
+            ("#mini-audio-mute", "toggle_mute_tab"),
+            ("#mini-heal-prompt", "toggle_sidebar"),
+            ("#mini-vault-prompt", "toggle_sidebar"),
+            ("#btn-ram-view", "open_overlay"),
+            ("#btn-trim", "trim_ram"),
+        ]:
+            page.evaluate("window.__mockStateCopy.sidebar_mini = true; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+            page.wait_for_selector(sel)
+            sb_hit(sel, act, reset_posted=True)
+        # Restore sidebar defaults
+        page.evaluate("""() => {
+          const s = window.__mockStateCopy;
+          s.sidebar_mini = false;
+          s.tabs[0].is_playing_audio = false;
+          s.pending_autofill = null;
+          s.pending_auto_heal = null;
+          s.pending_save_login = null;
+          window.__velaReceive({ event: 'state', data: s });
+        }""")
+        page.set_viewport_size({"width": 256, "height": 820})
+        checks.append(f"sidebar: full button sweep ({len(sb_clicked)} controls/actions) + deferred-blur click OK")
+
         # 2. Topbar QA (direct editable URL bar + adaptive widths + zero clipped window controls)
         page.set_viewport_size({"width": 1024, "height": 38})
         page.goto(f"{base}/topbar.html")
@@ -404,9 +556,57 @@ def main():
         assert any(m.get("action") == "open_overlay" and m.get("view") == "home" for m in page.evaluate("window.__posted"))
         page.evaluate("window.__velaReceive({ event: 'open_find', data: {} })")
         assert page.locator("#tb-find-bar:not(.hidden)").count() == 1
-        checks.append("topbar: direct #tb-url + omnibox accept + Zoom pill + Swap + Capture + Bookmark + Compare + Ext pins + Downloads + Find OK")
+        # Complete topbar button sweep (nav, site, bm, store install, ext pin, split controls, find, window buttons)
+        tb_clicked = set()
+        page.evaluate("""() => {
+          const s = window.__mockStateCopy;
+          s.active_overlay = null;
+          s.tabs[0].url = 'https://chromewebstore.google.com/detail/sample/abcdefghijklmnopqrstuvwxyzabcdef';
+          s.split.active = true;
+          s.active_zoom_pct = 120;
+          window.__velaReceive({ event: 'state', data: s });
+        }""")
+        page.set_viewport_size({"width": 1240, "height": 42})
+        page.wait_for_selector("#tb-install-ext:not(.hidden)")
+        page.fill("#tb-find-input", "vela")
+        for sel, act in [
+            ("#tb-find-prev", "find_in_page"),
+            ("#tb-find-next", "find_in_page"),
+            ("#tb-find-close", "close_find"),
+            ("#tb-back", "nav_back"),
+            ("#tb-fwd", "nav_forward"),
+            ("#tb-reload", "nav_reload"),
+            ("#tb-site-btn", "open_overlay"),
+            ("#tb-bm-btn", "toggle_bookmark"),
+            ("#tb-install-ext", "install_store_extension"),
+            (".tb-ext-pin", "activate_extension"),
+            ("#tb-downloads", "open_overlay"),
+            ("#tb-compare", "compare_cores"),
+            ("#tb-parity", "run_parity_check"),
+            ("#tb-reader", "toggle_reader_mode"),
+            ("#tb-capture", "capture_page"),
+            ("#tb-peek", "open_peek"),
+            ("#tb-split", "toggle_split"),
+            ("#tb-split-links", "toggle_link_to_right"),
+            ("#tb-split-swap", "swap_split"),
+            ("#tb-split-sync", "toggle_sync_scroll"),
+            ("#tb-split-ratio", "resize_split"),
+            ("#tb-focus", "toggle_focus_mode"),
+            ("#tb-notes", "toggle_notes"),
+            ("#tb-mini", "open_mini_window"),
+            ("#win-min", "window_minimize"),
+            ("#win-max", "window_toggle_maximize"),
+            ("#win-close", "window_close"),
+        ]:
+            page.evaluate("window.__posted = []")
+            page.locator(sel).first.click()
+            page.wait_for_timeout(15)
+            tb_clicked.add(sel)
+            assert any(m.get("action") == act for m in page.evaluate("window.__posted")), f"Topbar {sel} did not post {act}"
+        page.evaluate("window.__mockStateCopy.tabs[0].url = 'https://developer.mozilla.org/'; window.__mockStateCopy.split.active = false; window.__mockStateCopy.active_zoom_pct = 100; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        checks.append(f"topbar: direct #tb-url + omnibox accept + full sweep ({len(tb_clicked)} buttons) OK")
 
-        # 3. Notes QA (checklist toggle + anti-wipe + Snap button)
+        # 3. Notes QA (checklist toggle + anti-wipe + all buttons + empty state)
         page.set_viewport_size({"width": 320, "height": 760})
         page.goto(f"{base}/notes.html")
         page.wait_for_selector("#note-content")
@@ -415,28 +615,71 @@ def main():
         page.fill("#note-content", "Typing draft must survive state tick")
         page.evaluate("window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
         assert page.input_value("#note-content") == "Typing draft must survive state tick", "Notes text wiped on state tick!"
-        checks.append("notes: interactive checklist + Snap + anti-wipe on state tick OK")
+        notes_clicked = 0
+        for sel, act in [
+            ("#note-add-chk", None),
+            ("#note-attach", None),
+            ("#note-clip-page", "clip_page_to_note"),
+            ("#note-distill-page", "distill_page_to_note"),
+            ("#note-snap-page", "capture_page"),
+            ("#note-new", "save_note"),
+            ("[data-nid]", None),
+            ("#note-close", "toggle_notes"),
+        ]:
+            page.evaluate("window.__posted = []")
+            page.locator(sel).first.click()
+            page.wait_for_timeout(15)
+            notes_clicked += 1
+            if act:
+                assert any(m.get("action") == act for m in page.evaluate("window.__posted")), f"Notes {sel} did not post {act}"
+        # Delete both notes to verify empty state + #note-empty-new
+        while page.locator("#note-del").count() > 0:
+            page.click("#note-del")
+            page.wait_for_timeout(15)
+            notes_clicked += 1
+        page.wait_for_selector("#note-empty-new")
+        page.evaluate("window.__posted = []")
+        page.click("#note-empty-new")
+        page.wait_for_selector("#note-content")
+        assert any(m.get("action") == "save_note" for m in page.evaluate("window.__posted"))
+        notes_clicked += 1
+        checks.append(f"notes: checklist + anti-wipe + full sweep ({notes_clicked} clicks incl. empty state) OK")
 
-        # 4. Peek & Mini window bars
+        # 4. Peek & Mini window bars (click every button)
         page.set_viewport_size({"width": 860, "height": 42})
         page.goto(f"{base}/peek.html")
         page.wait_for_selector("#pk-split")
+        for sel, act in [("#pk-split", "peek_to_split"), ("#pk-keep", "peek_keep_in_space"), ("#pk-close", "close_peek")]:
+            page.evaluate("window.__posted = []")
+            page.click(sel)
+            page.wait_for_timeout(15)
+            assert any(m.get("action") == act for m in page.evaluate("window.__posted")), f"Peek {sel} did not post {act}"
         page.set_viewport_size({"width": 520, "height": 42})
         page.goto(f"{base}/mini.html")
         page.wait_for_selector("#mini-promote")
-        checks.append("peek & mini: floating bar controls render cleanly")
+        for sel, act in [("#mini-promote", "mini_to_space"), ("#mini-close", "close_mini_window")]:
+            page.evaluate("window.__posted = []")
+            page.click(sel)
+            page.wait_for_timeout(15)
+            assert any(m.get("action") == act for m in page.evaluate("window.__posted")), f"Mini {sel} did not post {act}"
+        checks.append("peek & mini: all 5 floating bar buttons clicked & verified")
 
-        # 5. Command Bar QA (including > quick actions)
+        # 5. Command Bar QA (including > quick actions + clicking [data-idx])
         page.set_viewport_size({"width": 640, "height": 420})
         page.goto(f"{base}/commandbar.html")
         page.wait_for_selector("#cmd-input")
         page.fill("#cmd-input", ">theme")
-        page.wait_for_selector(".cmd-item")
+        page.wait_for_selector(".cmd-item[data-idx='0']")
+        page.evaluate("window.__posted = []")
+        page.click(".cmd-item[data-idx='0']")
+        page.wait_for_timeout(20)
+        assert any(m.get("action") == "close_command_bar" for m in page.evaluate("window.__posted"))
+        assert any(m.get("action") == "open_overlay" and m.get("view") == "themes" for m in page.evaluate("window.__posted"))
         page.fill("#cmd-input", "@gh rust")
-        page.wait_for_selector(".cmd-item")
+        page.wait_for_selector(".cmd-item[data-idx='0']")
         # Verify NO Chrome/Firefox toggle exists in command bar top
         assert page.locator("#core-chrome").count() == 0 and page.locator("#core-firefox").count() == 0
-        checks.append("commandbar: > quick actions + @gh search (no top core toggle)")
+        checks.append("commandbar: > quick actions click + @gh search (no top core toggle)")
 
         # 6. Overlay QA (First-Start Welcome -> Home Page, All Tabs, Site Controls, Themes, Extensions, Import, RAM, Vault, History, Settings)
         page.set_viewport_size({"width": 1024, "height": 820})
@@ -552,6 +795,256 @@ def main():
         assert page.locator(".ov-tab").count() == 8, f"Expected trimmed 8-tab overlay nav, got {page.locator('.ov-tab').count()}"
         checks.append("overlay: 8-tab nav, RAM Peak/Reclaimed, Vault, History, Settings (no duplicate Core select, Traffic Control, MCP) OK")
 
+        # Full overlay button sweep across all 13 views + regression checks
+        ov_swept = set()
+        def ov_click(sel, act=None):
+            page.evaluate("window.__posted = []")
+            page.locator(sel).first.click()
+            page.wait_for_timeout(15)
+            ov_swept.add(sel)
+            if act:
+                assert any(m.get("action") == act for m in page.evaluate("window.__posted")), f"Overlay {sel} did not post {act}"
+
+        # Regression: #home-bm-import partial re-render binding while #home-search is focused
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.focus("#home-search")
+        page.evaluate("window.__velaReceive({ event: 'bookmarks_data', data: { items: [] } })")
+        page.wait_for_selector("#home-bm-import")
+        ov_click("#home-bm-import")
+        page.wait_for_selector("#mig-scan")  # must have navigated to migrate view!
+
+        # Home remaining buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.evaluate("window.__velaReceive({ event: 'history_data', data: { items: [{ title: 'Hist', url: 'https://example.org/h', visit_count: 2 }] } })")
+        page.evaluate("window.__velaReceive({ event: 'bookmarks_data', data: { items: [{ id: 'b1', title: 'BM', url: 'https://example.org/b', folder_path: 'Root' }] } })")
+        page.wait_for_selector("[data-open-url]")
+        ov_click("[data-open-url]", "new_tab")
+        ov_click("[data-home-tab]", "activate_tab")
+        page.fill("#home-search", "rust")
+        ov_click("#home-split-search", "split_search")
+        page.fill("#home-search", "https://example.org/go")
+        ov_click("#home-search-go", "navigate")
+        ov_click("#home-dial-add-btn", "new_tab_focus")
+        ov_click("#home-core-chip")
+        page.wait_for_selector("#set-url-loc")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        ov_click("#home-go-import")
+        page.wait_for_selector("#mig-scan")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        ov_click("#home-go-backup")
+        page.wait_for_selector("#vb-export-btn")
+        # Home omnibox item click (wait for blurFadeIn so click check sees a stable dropdown)
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.wait_for_timeout(250)
+        page.focus("#home-search")
+        page.evaluate("window.__velaReceive({ event: 'omnibox_results', data: { results: [{ title: 'Omni', subtitle: 'example.com', url: 'https://example.com', kind: 'tab', tab_id: '' }] } })")
+        page.wait_for_selector("#home-omni-drop [data-omni-url]")
+        ov_click("#home-omni-drop [data-omni-url]", "navigate")
+
+        # Welcome buttons
+        for sel, wait_sel in [
+            ("#w-themes-well", "#ct-save"),
+            ("#w-ext-well", "#ext-store-chrome-btn"),
+            ("#w-settings-well", "#set-url-loc"),
+            ("#w-mig-well", "#mig-scan"),
+            ("#w-open-tab", "#home-search"),
+            ("#w-migrate", "#mig-scan"),
+        ]:
+            page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+            page.wait_for_selector(sel)
+            ov_click(sel)
+            page.wait_for_selector(wait_sel)
+
+        # Tabs view buttons
+        page.evaluate("window.__mockStateCopy.snapshots = [{ id: 'sn-1', name: 'Work', tabs: [{ title: 'T', url: 'https://example.com' }] }]; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'tabs' } })")
+        page.wait_for_selector("#snap-save-btn")
+        page.fill("#pack-path", "C:/Mock/work.vela-pack")
+        for sel, act in [
+            ("#snap-save-btn", "save_snapshot"),
+            ("[data-snap-restore]", "restore_snapshot"),
+            ("[data-snap-del]", "delete_snapshot"),
+            ("#pack-export-btn", "export_workspace_pack"),
+            ("#pack-import-btn", "import_workspace_pack"),
+            ("[data-all-tab]", "activate_tab"),
+        ]:
+            ov_click(sel, act)
+
+        # Downloads view buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'downloads' } })")
+        for sel, act in [("[data-dl-open]", "open_download"), ("[data-dl-reveal]", "open_download"), ("#dl-clear", "clear_downloads")]:
+            ov_click(sel, act)
+
+        # Site Controls view (empty state + populated state)
+        page.evaluate("window.__mockStateCopy.active_tab_id = null; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'site' } })")
+        ov_click("#site-go-home")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'site' } })")
+        ov_click("#site-open-settings")
+        page.evaluate("window.__mockStateCopy.active_tab_id = 'ess-1'; window.__mockStateCopy.site_prefs = [{ host: 'developer.mozilla.org', zoom_pct: 110, dark_page: false, compat_mode: false, cookie_reject: true, zapped_selectors: ['.ad'] }]; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'site' } })")
+        page.fill("#site-zap-sel", ".banner")
+        for sel, act in [
+            ("#site-switch-core", "switch_engine"),
+            ("#site-compare-cores", "compare_cores"),
+            ("#site-always-ff", "save_domain_route"),
+            ("#site-always-chrome", "save_domain_route"),
+            ("#site-shield-toggle", "toggle_site_shield"),
+            ("#site-cookie-toggle", "update_site_prefs"),
+            ("#site-dark-toggle", "update_site_prefs"),
+            ("#site-zoom-out", "update_site_prefs"),
+            ("#site-zoom-in", "update_site_prefs"),
+            ("#site-zoom-reset", "update_site_prefs"),
+            ("#site-zap-live", "start_zap_element"),
+            ("#site-zap-clear", "update_site_prefs"),
+            ("#site-zap-add", "update_site_prefs"),
+            ("#site-compat-toggle", "update_site_prefs"),
+            ("[data-boost-font='serif']", "update_site_prefs"),
+            ("[data-boost-tint='warm']", "update_site_prefs"),
+            ("#site-boost-apply", "update_site_prefs"),
+            ("#site-boost-reset", "update_site_prefs"),
+            ("[data-ram-policy='never_sleep']", "update_site_prefs"),
+            ("#site-clear-data", "clear_site_data"),
+        ]:
+            if sel == "#site-zap-add":
+                page.fill("#site-zap-sel", ".banner")
+            ov_click(sel, act)
+
+        # Themes view buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'themes' } })")
+        ov_click("[data-del-theme]", "delete_custom_theme")
+        page.fill("#ct-name", "Audit Theme")
+        ov_click("#ct-save", "save_custom_theme")
+
+        # Extensions view buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'extensions' } })")
+        page.fill("#ext-store-url", "ublock-origin")
+        page.fill("#ext-chrome-path", "C:/Mock/ext")
+        page.fill("#ext-ff-path", "C:/Mock/addon.xpi")
+        for sel, act in [
+            ("#ext-store-chrome-btn", "install_store_extension"),
+            ("#ext-store-ff-btn", "install_store_extension"),
+            ("[data-curated-store]", "install_store_extension"),
+            ("#ext-chrome-btn", "install_chrome_extension"),
+            ("#ext-ff-btn", "install_firefox_xpi"),
+            ("#us-save-btn", "save_user_script"),
+            ("[data-ext-toggle]", "toggle_extension"),
+            ("[data-ext-del]", "remove_extension"),
+            ("[data-us-toggle]", "toggle_user_script"),
+            ("[data-us-del]", "delete_user_script"),
+        ]:
+            page.evaluate("window.__velaReceive({ event: 'extensions_data', data: { items: [{ id: 'ext-1', name: 'Reader', version: '1.0', browser_engine: 'chrome', source_browser: 'User', enabled: true }] } }); window.__velaReceive({ event: 'user_scripts_data', data: { items: [{ id: 'us-1', name: 'Clean', match_pattern: '*', enabled: true }] } })")
+            if sel in ("#ext-store-chrome-btn", "#ext-store-ff-btn"):
+                page.fill("#ext-store-url", "ublock-origin")
+            elif sel == "#ext-chrome-btn":
+                page.fill("#ext-chrome-path", "C:/Mock/ext")
+            elif sel == "#ext-ff-btn":
+                page.fill("#ext-ff-path", "C:/Mock/addon.xpi")
+            ov_click(sel, act)
+
+        # Migrate view buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'migrate' } })")
+        page.fill("#mig-custom-path", "C:/Mock/Profile")
+        page.fill("#mig-file-path", "C:/Mock/bookmarks.html")
+        for sel, act in [
+            ("#mig-scan", "migration_detect"),
+            ("#mig-undo", "migration_undo"),
+            ("#mig-preview-custom", "migration_preview"),
+            ("[data-prof]", "migration_preview"),
+            ("#mig-run", "migration_run"),
+            ("#mig-file-btn", "migration_import_file"),
+        ]:
+            if sel == "#mig-preview-custom":
+                page.fill("#mig-custom-path", "C:/Mock/Profile")
+            elif sel == "#mig-file-btn":
+                page.fill("#mig-file-path", "C:/Mock/bookmarks.html")
+            ov_click(sel, act)
+
+        # RAM view buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'ram' } })")
+        for sel, act in [
+            ("[data-preset='balanced']", "update_settings"),
+            ("#ram-trim-all", "trim_ram"),
+            ("#ram-sleep-stale", "sleep_stale_tabs"),
+            ("#ram-unload-ff", "unload_firefox"),
+            ("[data-ram-switch]", "switch_engine"),
+            ("[data-ram-sleep]", "sleep_tab"),
+            ("[data-ram-wake]", "activate_tab"),
+        ]:
+            ov_click(sel, act)
+
+        # Vault view buttons + toast anti-wipe regression
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'vault' } })")
+        page.evaluate("window.__velaReceive({ event: 'vault_data', data: { items: [{ id: 'vl-1', origin_url: 'https://example.com', username: 'me@example.com', source_browser: 'Vela' }] } })")
+        page.fill("#v-origin", "https://example.org")
+        page.fill("#v-user", "u@example.org")
+        page.fill("#v-pass", "supersecret")
+        page.evaluate("window.__velaReceive({ event: 'toast', data: { message: 'Background toast' } })")
+        assert page.input_value("#v-pass") == "supersecret", "Toast wiped active vault password input!"
+        for sel, act in [("#v-save", "save_vault_login"), ("[data-vault-copy]", "copy_vault_password"), ("[data-vault-del]", "delete_vault_login")]:
+            ov_click(sel, act)
+
+        # History view buttons
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'history' } })")
+        page.evaluate("window.__velaReceive({ event: 'archived_data', data: { items: [{ id: 'a-1', title: 'Old', url: 'https://example.org/old', reason: '12h' }] } })")
+        page.evaluate("window.__velaReceive({ event: 'bookmarks_data', data: { items: [{ id: 'bm-qa-1', title: 'QA BM', url: 'https://example.org', folder_path: 'Saved' }] } })")
+        for sel, act in [("#hist-clear-arch", "clear_archived"), ("[data-arch-restore]", "restore_archived"), ("[data-bm-del]", "delete_bookmark")]:
+            ov_click(sel, act)
+
+        # Settings view buttons
+        page.evaluate("window.__mockStateCopy.distiller_has_key = true; window.__mockStateCopy.search_engines = [{ id: 'g', name: 'Google', keyword: '@g', url_template: 'https://www.google.com/search?q={q}', is_default: true }, { id: 'ddg', name: 'DDG', keyword: '@ddg', url_template: 'https://duckduckgo.com/?q={q}', is_default: false }]; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.fill("#tc-pattern", "example.net")
+        page.fill("#se-name", "Crates")
+        page.fill("#se-kw", "@cr")
+        page.fill("#se-tpl", "https://crates.io/search?q={q}")
+        for sel, act in [
+            ("#set-switch-active-core", "switch_engine"),
+            ("#set-default-browser", "register_default_browser"),
+            ("#set-update-filters", "update_filter_lists"),
+            ("#set-adblock", "toggle_adblock"),
+            ("#set-cookie-reject", "update_settings"),
+            ("#set-audio", "update_settings"),
+            ("#set-auto-heal", "update_settings"),
+            ("#set-focus-domains-save", "update_settings"),
+            ("#set-focus-enter", "toggle_focus_mode"),
+            ("#tc-add", "save_domain_route"),
+            ("[data-tc-del]", "delete_domain_route"),
+            ("[data-se-default]", "set_default_search_engine"),
+            ("[data-se-del]", "delete_search_engine"),
+            ("#se-add", "save_search_engine"),
+            ("#clr-data-btn", "clear_browsing_data"),
+            ("#vb-export-btn", "export_profile_bundle"),
+            ("#vb-import-btn", "import_profile_bundle"),
+            ("#set-distiller-enabled", "update_settings"),
+            ("#set-distiller-save", "update_settings"),
+            ("#set-distiller-clear-key", "save_distiller_key"),
+            ("#sc-save-btn", "update_settings"),
+            ("#sc-reset-btn", "update_settings"),
+            ("#set-mcp-copy", "copy_active_url"),
+            ("#set-reset-welcome", "reset_onboarding"),
+        ]:
+            if sel == "#tc-add":
+                page.fill("#tc-pattern", "example.net")
+            elif sel == "#se-add":
+                page.fill("#se-name", "Crates")
+                page.fill("#se-kw", "@cr")
+                page.fill("#se-tpl", "https://crates.io/search?q={q}")
+            ov_click(sel, act)
+        ov_click("#set-open-vault")
+        page.wait_for_selector("#v-save")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        ov_click("#set-open-import")
+        page.wait_for_selector("#mig-scan")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        ov_click("#set-open-welcome")
+        page.wait_for_selector("#w-launch")
+
+        # Parity view buttons
+        page.evaluate("window.__mockStateCopy.parity_report = { chrome: { engine: 'chrome', title: 'C', viewport_w: 600, viewport_h: 700, scroll_h: 900, dom_nodes: 42, images_broken: 0, images_total: 1, console_errors: 0 }, firefox: null }; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'parity' } })")
+        for sel, act in [("#parity-rerun", "run_parity_check"), ("#parity-save-note", "save_parity_to_note")]:
+            ov_click(sel, act)
+
+        # Clean up mock flags before AntiSlop audit
+        page.evaluate("window.__mockStateCopy.active_tab_id = 'ess-1'; window.__mockStateCopy.distiller_has_key = false; window.__velaReceive({ event: 'state', data: window.__mockStateCopy })")
+        checks.append(f"overlay: full 13-view button sweep ({len(ov_swept)} controls) + #home-bm-import & toast anti-wipe OK")
+
         # 7. AntiSlop zero-fail gate across all 3 themes (contrast, clipped focus rings, aria-hidden SVGs, labeled controls)
         audit_js = r"""() => {
           function parseColor(str) {
@@ -575,8 +1068,13 @@ def main():
             let stack = [];
             let cur = el;
             while (cur && cur.nodeType === 1) {
-              const c = parseColor(getComputedStyle(cur).backgroundColor);
+              const cs = getComputedStyle(cur);
+              const c = parseColor(cs.backgroundColor);
               if (c && c[3] > 0) stack.push(c);
+              if (cur.matches('.slant-chip, .slant-btn-primary, .slant-btn-secondary, .ram-trim-btn')) {
+                const pb = parseColor(getComputedStyle(cur, '::before').backgroundColor);
+                if (pb && pb[3] > 0) stack.push(pb);
+              }
               cur = cur.parentElement;
             }
             const base = parseColor(getComputedStyle(document.body).backgroundColor) || [10, 10, 10, 1];
@@ -612,7 +1110,7 @@ def main():
                 const size = parseFloat(cs.fontSize);
                 const bold = parseInt(cs.fontWeight, 10) >= 700;
                 const req = (size >= 24 || (size >= 18.66 && bold)) ? 3.0 : 4.5;
-                if (ratio < req && !el.closest('.slant-chip, .slant-btn-primary, .slant-btn-secondary, .ram-trim-btn')) {
+                if (ratio < req) {
                   fails.push({cls: el.className, text: ownText.slice(0, 20), ratio: +ratio.toFixed(2), req});
                 }
               }
@@ -621,7 +1119,7 @@ def main():
           return {fails, clipped, unlabeled, svgMissing};
         }"""
         for theme in ("dust-slant", "night-sky", "warm-paper"):
-            for view_name in ("home", "welcome", "tabs", "site", "extensions", "migrate", "ram", "vault", "history", "settings", "downloads", "parity"):
+            for view_name in ("home", "welcome", "tabs", "downloads", "site", "migrate", "themes", "extensions", "ram", "vault", "history", "settings", "parity"):
                 page.set_viewport_size({"width": 1024, "height": 820})
                 page.evaluate("(t) => { window.__mockStateCopy.settings.theme = t; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }", theme)
                 page.evaluate("(v) => window.__velaReceive({ event: 'view', data: { view: v } })", view_name)
@@ -642,7 +1140,7 @@ def main():
         page.set_viewport_size({"width": 1024, "height": 820})
         assert page.locator('[data-perm-kind="camera"]').count() == 1
         page.evaluate("() => { window.__mockStateCopy.settings.theme = 'dust-slant'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }")
-        checks.append("antislop: 0 contrast/focus/a11y/placeholder errors across 3 themes x 12 views + compact toggles OK")
+        checks.append("antislop: 0 contrast/focus/a11y/placeholder errors across 3 themes x 13 views (incl. slant controls) + compact toggles OK")
 
         # 8. Apple HIG Mobile (402x874) single-row scrollable nav, >=44px targets, and 200% zoom reflow on BOTH Home & Welcome
         page.set_viewport_size({"width": 402, "height": 874})

@@ -100,11 +100,14 @@ function openTabMenu(e, tab) {
     <button class="ctx-item danger" data-act="close_others" type="button">${icon("close")}<span>Close Other Tabs</span></button>
     <button class="ctx-item danger" data-act="close" type="button">${icon("trash")}<span>Close Tab</span></button>
   `;
-  const mx = Math.min(e.clientX, window.innerWidth - 190);
-  const my = Math.min(e.clientY, window.innerHeight - 360);
+  const rawX = Number.isFinite(e.clientX) ? e.clientX : 12;
+  const rawY = Number.isFinite(e.clientY) ? e.clientY : 12;
+  menu.classList.remove("hidden");
+  const mh = menu.offsetHeight || 380;
+  const mx = Math.min(rawX, window.innerWidth - (menu.offsetWidth || 190) - 8);
+  const my = Math.min(rawY, window.innerHeight - mh - 8);
   menu.style.left = `${Math.max(8, mx)}px`;
   menu.style.top = `${Math.max(8, my)}px`;
-  menu.classList.remove("hidden");
 
   menu.querySelectorAll("[data-act]").forEach((btn) => {
     btn.onclick = () => {
@@ -141,11 +144,14 @@ function openSpaceMenu(e, space) {
     <button class="ctx-item" data-sp-act="ico:spaceDev" type="button">${icon("spaceDev")}<span>Icon: Code</span></button>
     ${canDelete ? `<div class="ctx-sep"></div><button class="ctx-item danger" data-sp-act="delete" type="button">${icon("trash")}<span>Delete Space</span></button>` : ""}
   `;
-  const mx = Math.min(e.clientX, window.innerWidth - 190);
-  const my = Math.max(8, e.clientY - (canDelete ? 220 : 180));
-  menu.style.left = `${Math.max(8, mx)}px`;
-  menu.style.top = `${my}px`;
+  const rawX = Number.isFinite(e.clientX) ? e.clientX : 12;
+  const rawY = Number.isFinite(e.clientY) ? e.clientY : window.innerHeight - 240;
   menu.classList.remove("hidden");
+  const mh = menu.offsetHeight || (canDelete ? 220 : 180);
+  const mx = Math.min(rawX, window.innerWidth - (menu.offsetWidth || 190) - 8);
+  const my = Math.min(rawY - mh, window.innerHeight - mh - 8);
+  menu.style.left = `${Math.max(8, mx)}px`;
+  menu.style.top = `${Math.max(8, my)}px`;
 
   menu.querySelectorAll("[data-sp-act]").forEach((btn) => {
     btn.onclick = () => {
@@ -173,7 +179,7 @@ function renderTabRow(tab, activeId) {
   const isMuted = (state?.muted_tab_ids || []).includes(tab.id);
   const showAudio = Boolean(tab.is_playing_audio) || isMuted;
   return `
-    <div class="tab-row ${isAct ? "active" : ""} ${isHib ? "hibernated" : ""}" tabindex="0" draggable="true" data-tab-id="${esc(tab.id)}" role="option" aria-selected="${isAct}">
+    <div class="tab-row ${isAct ? "active" : ""} ${isHib ? "hibernated" : ""}" tabindex="0" draggable="true" data-tab-id="${esc(tab.id)}" role="listitem" aria-current="${isAct ? "true" : "false"}">
       ${faviconHtml(tab.url, tab.engine, defEng, tab.title)}
       <span class="tab-title">${esc(tab.title || tab.url)}</span>
       ${showAudio ? `<button class="tab-audio-btn" type="button" data-mute-tab="${esc(tab.id)}" title="${isMuted ? "Unmute tab" : "Mute tab"}" aria-label="${isMuted ? "Unmute tab" : "Mute tab"}">${icon(isMuted ? "volumeOff" : "volume")}</button>` : ""}
@@ -253,10 +259,10 @@ function render() {
       </div>
       <div class="sb-dock mini-dock">
         ${state.spaces.map((s) => `
-          <button class="space-btn ${s.id === state.active_space_id ? "active" : ""}" data-space-id="${esc(s.id)}" title="${esc(s.name)}" aria-label="Switch to ${esc(s.name)} space">${icon(s.icon)}</button>`).join("")}
-        <button class="icon-btn" id="btn-themes" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
-        <button class="icon-btn" id="btn-exts" title="Extensions" aria-label="Open Extensions">${icon("extensions")}</button>
-        <button class="icon-btn" id="btn-settings" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
+          <button class="space-btn ${s.id === state.active_space_id ? "active" : ""}" type="button" data-space-id="${esc(s.id)}" title="${esc(s.name)}" aria-label="Switch to ${esc(s.name)} space">${icon(s.icon)}</button>`).join("")}
+        <button class="icon-btn" id="btn-themes" type="button" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
+        <button class="icon-btn" id="btn-exts" type="button" title="Extensions" aria-label="Open Extensions">${icon("extensions")}</button>
+        <button class="icon-btn" id="btn-settings" type="button" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
       </div>
     `;
     document.getElementById("btn-brand-home").onclick = () => post("open_overlay", { view: "home" });
@@ -391,7 +397,7 @@ function render() {
                   ${editingFolderId === f.id
                     ? `<input id="folder-rename-input" class="folder-rename-input" type="text" value="${esc(f.name)}" aria-label="Rename folder" />`
                     : `<button class="folder-name" type="button" data-folder-id="${esc(f.id)}" title="Click to toggle, double-click to rename">${esc(f.name)}</button>`}
-                  <button class="tab-act-btn" data-folder-del="${esc(f.id)}" title="Delete folder" aria-label="Delete folder">${icon("close")}</button>
+                  <button class="tab-act-btn" type="button" data-folder-del="${esc(f.id)}" title="Delete folder" aria-label="Delete folder">${icon("close")}</button>
                 </div>
                 ${showSwatches ? `
                   <div class="color-swatches">
@@ -412,7 +418,7 @@ function render() {
           </div>
         </div>
         <button class="new-tab-btn" id="btn-new-tab" type="button">${icon("plus")}<span>New Tab</span></button>
-        <div class="tab-list" role="listbox" aria-label="Open tabs">
+        <div class="tab-list" role="list" aria-label="Open tabs">
           ${todayTabs.length === 0
             ? `<div style="padding:8px;font-size:11px;color:var(--text-muted);">No open tabs in Today.</div>`
             : todayTabs.map((t) => renderTabRow(t, state.active_tab_id)).join("")}
@@ -500,13 +506,13 @@ function render() {
     <div class="sb-dock">
       <div class="space-dots">
         ${state.spaces.map((s) => `
-          <button class="space-btn ${s.id === state.active_space_id ? "active" : ""}" data-space-id="${esc(s.id)}" title="${esc(s.name)}" aria-label="Switch to ${esc(s.name)} space">${icon(s.icon)}</button>`).join("")}
+          <button class="space-btn ${s.id === state.active_space_id ? "active" : ""}" type="button" data-space-id="${esc(s.id)}" title="${esc(s.name)}" aria-label="Switch to ${esc(s.name)} space">${icon(s.icon)}</button>`).join("")}
         <button class="space-btn" id="btn-add-space" type="button" title="New Space" aria-label="Create new Space">${icon("plus")}</button>
       </div>
-      <button class="icon-btn" id="btn-migrate" title="Import data" aria-label="Import browser data">${icon("migrate")}</button>
-      <button class="icon-btn" id="btn-themes" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
-      <button class="icon-btn" id="btn-exts" title="Extensions" aria-label="Open Extensions">${icon("extensions")}</button>
-      <button class="icon-btn" id="btn-settings" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
+      <button class="icon-btn" id="btn-migrate" type="button" title="Import data" aria-label="Import browser data">${icon("migrate")}</button>
+      <button class="icon-btn" id="btn-themes" type="button" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
+      <button class="icon-btn" id="btn-exts" type="button" title="Extensions" aria-label="Open Extensions">${icon("extensions")}</button>
+      <button class="icon-btn" id="btn-settings" type="button" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
     </div>
     <div class="resize-handle" id="resize-handle" title="Drag to resize sidebar"></div>
   `;
@@ -576,7 +582,7 @@ function render() {
       setTimeout(() => document.getElementById("sb-omni-drop")?.classList.add("hidden"), 160);
       if (pendingRenderAfterBlur) {
         pendingRenderAfterBlur = false;
-        render();
+        setTimeout(() => render(), 0);
       } else if (shortUrl && sbUrlEl.value === fullUrl) {
         sbUrlEl.value = shortUrl;
       }
@@ -699,8 +705,11 @@ function render() {
   const fRen = document.getElementById("folder-rename-input");
   if (fRen && editingFolderId) {
     const fid = editingFolderId;
+    let folderDone = false;
     fRen.select();
     const commitFolder = () => {
+      if (folderDone) return;
+      folderDone = true;
       const next = fRen.value.trim();
       editingFolderId = null;
       pendingRenderAfterBlur = false;
@@ -709,15 +718,18 @@ function render() {
     };
     fRen.onkeydown = (e) => {
       if (e.key === "Enter") { e.preventDefault(); commitFolder(); }
-      else if (e.key === "Escape") { e.preventDefault(); editingFolderId = null; pendingRenderAfterBlur = false; render(); }
+      else if (e.key === "Escape") { e.preventDefault(); folderDone = true; editingFolderId = null; pendingRenderAfterBlur = false; render(); }
     };
-    fRen.onblur = commitFolder;
+    fRen.onblur = () => { setTimeout(commitFolder, 0); };
   }
   const sRen = document.getElementById("space-rename-input");
   if (sRen && editingSpaceId) {
     const sid = editingSpaceId;
+    let spaceDone = false;
     sRen.select();
     const commitSpace = () => {
+      if (spaceDone) return;
+      spaceDone = true;
       const next = sRen.value.trim();
       editingSpaceId = null;
       pendingRenderAfterBlur = false;
@@ -726,9 +738,9 @@ function render() {
     };
     sRen.onkeydown = (e) => {
       if (e.key === "Enter") { e.preventDefault(); commitSpace(); }
-      else if (e.key === "Escape") { e.preventDefault(); editingSpaceId = null; pendingRenderAfterBlur = false; render(); }
+      else if (e.key === "Escape") { e.preventDefault(); spaceDone = true; editingSpaceId = null; pendingRenderAfterBlur = false; render(); }
     };
-    sRen.onblur = commitSpace;
+    sRen.onblur = () => { setTimeout(commitSpace, 0); };
   }
   app.querySelectorAll("[data-group-drop]").forEach((el) => {
     el.ondragover = (e) => { e.preventDefault(); el.classList.add("drag-over"); };
@@ -845,8 +857,10 @@ on("omnibox_results", (d) => {
       e.preventDefault();
       sbOmniIdx = -1;
       drop.classList.add("hidden");
+      pendingRenderAfterBlur = false;
       if (b.dataset.omniTab) post("activate_tab", { tab_id: b.dataset.omniTab });
       else post("navigate", { url: b.dataset.omniUrl });
+      document.getElementById("sb-url")?.blur();
     };
   });
 });
