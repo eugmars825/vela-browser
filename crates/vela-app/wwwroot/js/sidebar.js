@@ -384,8 +384,8 @@ function render() {
     <div class="url-wrap">
       ${urlInSidebar ? `
         <div class="sb-nav-strip">
-          <button class="icon-btn" id="btn-back" type="button" title="Back (Alt+Left)" aria-label="Back">${icon("back")}</button>
-          <button class="icon-btn" id="btn-fwd" type="button" title="Forward (Alt+Right)" aria-label="Forward">${icon("forward")}</button>
+          <button class="icon-btn" id="btn-back" type="button" title="Back (${state.mod_key === "⌘" ? "Option" : "Alt"}+Left)" aria-label="Back">${icon("back")}</button>
+          <button class="icon-btn" id="btn-fwd" type="button" title="Forward (${state.mod_key === "⌘" ? "Option" : "Alt"}+Right)" aria-label="Forward">${icon("forward")}</button>
           <button class="icon-btn" id="btn-reload" type="button" title="Reload (${mod}+R)" aria-label="Reload">${icon("reload")}</button>
           <button class="icon-btn" id="btn-home" type="button" title="Home" aria-label="Open Home page">${icon("home")}</button>
           <button class="icon-btn" id="btn-copy-url" type="button" title="Copy URL (${mod}+Shift+C)" aria-label="Copy current URL">${icon("copy")}</button>

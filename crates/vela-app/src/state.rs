@@ -136,7 +136,7 @@ impl VelaState {
             {
                 ((MINI_SIDEBAR_W as f64) * scale)
                     .round()
-                    .clamp(76.0_f64, 114.0_f64) as i32
+                    .clamp(40.0_f64, 72.0_f64) as i32
             }
             #[cfg(not(target_os = "macos"))]
             {
@@ -218,7 +218,12 @@ impl VelaState {
         {
             use tao::platform::macos::WindowExtMacOS;
             let tbh = self.effective_topbar_h() as f64;
-            window.set_traffic_light_inset(LogicalPosition::new(12.0_f64, (tbh - 16.0_f64).max(12.0_f64)));
+            let tl_y = if tbh < 34.0_f64 {
+                (tbh - 18.0_f64).max(9.0_f64)
+            } else {
+                (tbh - 16.0_f64).max(12.0_f64)
+            };
+            window.set_traffic_light_inset(LogicalPosition::new(12.0_f64, tl_y));
             if let Some(ref pk) = self.peek_win {
                 pk.window.set_traffic_light_inset(LogicalPosition::new(12.0_f64, (pk_bar_h - 16.0_f64).max(12.0_f64)));
             }
@@ -530,6 +535,17 @@ impl VelaState {
             "nav_back" => ("nav_back", json!({})),
             "nav_forward" => ("nav_forward", json!({})),
             "open_mini" => ("open_mini_window", json!({})),
+            "open_peek" => ("open_peek", json!({})),
+            "toggle_split" => ("toggle_split", json!({})),
+            "open_settings" => ("open_overlay", json!({ "view": "settings" })),
+            "open_themes" => ("open_overlay", json!({ "view": "themes" })),
+            "open_extensions" => ("open_overlay", json!({ "view": "extensions" })),
+            "open_ram" => ("open_overlay", json!({ "view": "ram" })),
+            "open_history" => ("open_overlay", json!({ "view": "history" })),
+            "open_downloads" => ("open_overlay", json!({ "view": "downloads" })),
+            "open_home" => ("open_overlay", json!({ "view": "home" })),
+            "open_migrate" => ("open_overlay", json!({ "view": "migrate" })),
+            "check_updates" => ("check_for_updates", json!({})),
             "tab_next" | "tab_prev" => {
                 let sp_tabs: Vec<String> = self
                     .tabs
@@ -1066,18 +1082,30 @@ impl VelaState {
         let right_x = sb_w;
         let right_w = (win_w - sb_w).max(200);
 
-        // Sidebar is always pinned; the toggle button switches between full and mini rail.
+        // Sidebar is always pinned; on macOS mini-rail mode the topbar spans full width over the rail.
+        let mac_unified_mini = cfg!(target_os = "macos") && self.sidebar_collapsed;
         let _ = self.sidebar_wv.set_visible(true);
-        let _ = self.sidebar_wv.set_bounds(Rect {
-            position: LogicalPosition::new(0, 0).into(),
-            size: LogicalSize::new(sb_w, win_h).into(),
-        });
-
-        let _ = self.topbar_wv.set_visible(true);
-        let _ = self.topbar_wv.set_bounds(Rect {
-            position: LogicalPosition::new(right_x, 0).into(),
-            size: LogicalSize::new(right_w, topbar_h).into(),
-        });
+        if mac_unified_mini {
+            let _ = self.sidebar_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0, topbar_h).into(),
+                size: LogicalSize::new(sb_w, (win_h - topbar_h).max(100)).into(),
+            });
+            let _ = self.topbar_wv.set_visible(true);
+            let _ = self.topbar_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(win_w, topbar_h).into(),
+            });
+        } else {
+            let _ = self.sidebar_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(sb_w, win_h).into(),
+            });
+            let _ = self.topbar_wv.set_visible(true);
+            let _ = self.topbar_wv.set_bounds(Rect {
+                position: LogicalPosition::new(right_x, 0).into(),
+                size: LogicalSize::new(right_w, topbar_h).into(),
+            });
+        }
 
         let overlay_open = self.overlay_view.is_some();
         if overlay_open {
@@ -1990,7 +2018,7 @@ impl VelaState {
         }
     }
 
-    pub(crate) fn trim_and_sleep_all_inactive(&mut self, window: &Window) {
+    pub(crate) fn trim_and_sleep_all_inactive(&mut self, window: &Window) -> usize {
         let mut protected: HashSet<String> = HashSet::new();
         if let Some(ref id) = self.active_tab_id { protected.insert(id.clone()); }
         if self.split.active {
@@ -2003,13 +2031,15 @@ impl VelaState {
             .filter(|t| !protected.contains(&t.id) && t.sleep_state != TabSleepState::Hibernated)
             .map(|t| t.id.clone())
             .collect();
+        let hibernated_count = ids.len();
         for id in ids { self.hibernate_tab(&id); }
         if !self.firefox.has_awake_tabs() { self.firefox.shutdown(); }
         let mut trim_pids = vec![std::process::id()];
         trim_pids.extend(self.chrome_pids.iter().copied());
         ProcessMemoryInspector::trim_working_set(&ProcessMemoryInspector::collect_descendants(&trim_pids));
-                self.refresh_ram();
+        self.refresh_ram();
         self.broadcast_state(window);
+        hibernated_count
     }
 
     pub(crate) fn ensure_cmd_panel(
@@ -2020,13 +2050,17 @@ impl VelaState {
         if self.cmd_panel.is_some() {
             return true;
         }
-        let Ok(cmd_window) = WindowBuilder::new()
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut wb = WindowBuilder::new()
             .with_title("Vela Command Bar")
             .with_decorations(false)
             .with_visible(false)
-            .with_inner_size(LogicalSize::new(560.0, 350.0))
-            .build(event_loop)
-        else {
+            .with_inner_size(LogicalSize::new(560.0, 350.0));
+        #[cfg(target_os = "macos")]
+        {
+            wb = wb.with_transparent(true);
+        }
+        let Ok(cmd_window) = wb.build(event_loop) else {
             return false;
         };
         let cmd_raw = window_raw_handle_isize(&cmd_window);
@@ -2037,10 +2071,10 @@ impl VelaState {
         platform::apply_rounded_corners(cmd_raw);
         let cmd_glass = platform::apply_window_material(cmd_raw, popup_mat, is_dark);
         let (r, g, b) = theme_fallback_rgb(&self.settings.theme, &self.custom_themes);
-        if !cmd_glass {
+        if !cmd_glass && !cfg!(target_os = "macos") {
             platform::set_window_bg_color(cmd_raw, r, g, b);
         }
-        let chrome_rgba = if cmd_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
+        let chrome_rgba = if cmd_glass || cfg!(target_os = "macos") { (0, 0, 0, 0) } else { (r, g, b, 255) };
         let proxy_cmd = self.proxy.clone();
         let mut b = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
@@ -2052,6 +2086,10 @@ impl VelaState {
                     raw: req.body().clone(),
                 });
             });
+        #[cfg(target_os = "macos")]
+        {
+            b = b.with_transparent(true);
+        }
         #[cfg(target_os = "windows")]
         {
             use wry::{Theme, WebViewBuilderExtWindows};
@@ -2093,6 +2131,36 @@ impl VelaState {
         }
     }
 
+    pub(crate) fn push_cmd_open_payload(&self) {
+        let Some((_, cmd_wv)) = self.cmd_panel.as_ref() else {
+            return;
+        };
+        let engines = self.db.list_search_engines().unwrap_or_default();
+        let initial = self.db.search_command_bar("", &self.tabs).unwrap_or_default();
+        let active_eng = self
+            .active_tab_id
+            .as_ref()
+            .and_then(|id| self.tabs.iter().find(|t| &t.id == id))
+            .map(|t| t.engine)
+            .unwrap_or(self.settings.default_engine);
+        self.push_js(
+            cmd_wv,
+            "open",
+            json!({
+                "results": initial,
+                "engines": engines,
+                "default_engine": active_eng,
+                "os_name": platform::os_display_name(),
+                "mod_key": platform::modifier_key_label(),
+                "theme": self.settings.theme,
+                "window_material": self.settings.window_material,
+                "ui_zoom_pct": self.settings.ui_zoom_pct,
+                "supports_native_glass": platform::supports_native_glass(),
+                "custom_theme": self.active_custom_theme()
+            }),
+        );
+    }
+
     pub(crate) fn toggle_command_bar(
         &mut self,
         window: &Window,
@@ -2131,28 +2199,7 @@ impl VelaState {
             cmd_window.set_visible(true);
             cmd_window.set_focus();
             let _ = cmd_wv.focus();
-            let engines = self.db.list_search_engines().unwrap_or_default();
-            let initial = self.db.search_command_bar("", &self.tabs).unwrap_or_default();
-            let active_eng = self
-                .active_tab_id
-                .as_ref()
-                .and_then(|id| self.tabs.iter().find(|t| &t.id == id))
-                .map(|t| t.engine)
-                .unwrap_or(self.settings.default_engine);
-            self.push_js(
-                cmd_wv,
-                "open",
-                json!({
-                    "results": initial,
-                    "engines": engines,
-                    "default_engine": active_eng,
-                    "theme": self.settings.theme,
-                    "window_material": self.settings.window_material,
-                    "ui_zoom_pct": self.settings.ui_zoom_pct,
-                    "supports_native_glass": platform::supports_native_glass(),
-                    "custom_theme": self.active_custom_theme()
-                }),
-            );
+            self.push_cmd_open_payload();
         } else {
             self.hide_cmd_panel();
         }

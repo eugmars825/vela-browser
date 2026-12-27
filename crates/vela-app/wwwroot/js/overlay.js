@@ -557,6 +557,16 @@ function renderWelcome() {
     </div>`;
 }
 
+function isMacHost() {
+  const os = String(state?.os_name || "").toLowerCase();
+  return os.includes("mac") || state?.mod_key === "⌘" || state?.mod_key === "Cmd";
+}
+
+function isWinHost() {
+  const os = String(state?.os_name || "").toLowerCase();
+  return os.includes("win") || (!os && !isMacHost());
+}
+
 function renderThemes() {
   const rawCur = state?.settings?.theme || "dust-slant";
   const cur = rawCur === "dark" ? "glass-dark" : rawCur === "light" ? "glass-light" : rawCur;
@@ -571,14 +581,14 @@ function renderThemes() {
   ];
   const builtins = [
     { id: "dust-slant", name: "Dust Slant", desc: "Default theme: blazing orange poster, magenta peaks, bone on ink.", sw: ["sw-ds-canvas", "sw-ds-panel", "sw-ds-poster", "sw-ds-accent"] },
-    { id: "glass-dark", name: "Sheer Glass Dark", desc: "Achromatic dark glass with Win11 DWM backdrops and sheer blue actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
+    { id: "glass-dark", name: "Sheer Glass Dark", desc: nativeGlass ? "Achromatic dark glass with Win11 DWM backdrops and sheer blue actions." : "Achromatic dark glass with sheer surfaces and translucent blue actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
     { id: "glass-light", name: "Sheer Glass Light", desc: "Airy daylight frosted glass with crystal blue actions.", sw: ["sw-gl-canvas", "sw-gl-panel", "sw-gl-primary", "sw-gl-accent"] },
     { id: "night-sky", name: "Night Sky", desc: "Deep charcoal navy cardstock with soft indigo accent.", sw: ["sw-ns-canvas", "sw-ns-panel", "sw-ns-primary", "sw-ns-accent"] },
     { id: "warm-paper", name: "Warm Paper", desc: "Off-white daylight paper with slate sidebar.", sw: ["sw-wp-canvas", "sw-wp-panel", "sw-wp-primary", "sw-wp-accent"] },
   ];
   const statusActive = nativeGlass && curMat !== "solid" && cur.startsWith("glass-");
   const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
-  const mod = esc(state?.mod_key || "Ctrl");
+  const zoomHint = isMacHost() ? "Cmd+Option+- / + / 0" : "Ctrl+Alt+- / + / 0";
   const tok = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const defCanvas = tok("--swatch-gd-canvas") || tok("--surface-base");
   const defPanel = tok("--swatch-gd-panel") || tok("--surface-card");
@@ -588,13 +598,13 @@ function renderThemes() {
   return `
     <div class="animate-in">
       <h1 class="ov-title">Themes</h1>
-      <div class="ov-sub">Dust Slant is the default theme. Switch to Sheer Achromatic Glass (with Win11 DWM materials) or any of the 5 built-in themes below.</div>
+      <div class="ov-sub">${nativeGlass ? "Dust Slant is the default theme. Switch to Sheer Achromatic Glass (with Win11 DWM materials) or any of the 5 built-in themes below." : "Dust Slant is the default theme. Switch to Sheer Achromatic Glass or any of the 5 built-in themes below."}</div>
 
       <div class="card">
         <div class="row-between">
           <div>
             <strong>Window Material</strong>
-            <div class="muted-copy">Controls native Windows 11 DWM backdrop translucency for Sheer Glass themes.</div>
+            <div class="muted-copy">${nativeGlass ? "Controls native Windows 11 DWM backdrop translucency for Sheer Glass themes." : "Surface style for Sheer Glass themes (native backdrop translucency on Windows 11; matte fallback on macOS/Linux)."}</div>
           </div>
           <span class="material-status-pill ${statusActive ? "is-native" : ""}" id="material-status-pill">${statusActive ? "Win11 DWM Active" : "Solid / Fallback"}</span>
         </div>
@@ -615,7 +625,7 @@ function renderThemes() {
         <div class="row-between">
           <div>
             <strong>Interface Zoom</strong>
-            <div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${mod === "Cmd" ? "Cmd+Option" : "Ctrl+Alt"}+- / + / 0). Page zoom stays separate.</div>
+            <div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${zoomHint}). Page zoom stays separate.</div>
           </div>
           <div class="ui-zoom-stepper" role="group" aria-label="Interface zoom controls">
             <button class="btn-secondary btn-sm" id="th-ui-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
@@ -714,14 +724,14 @@ function renderExtensions() {
       <div class="grid-2">
         <div class="card">
           <strong class="block-heading mb-6">Install Chrome Unpacked Extension</strong>
-          <p class="text-sub-sm mb-8">Point to a folder containing manifest.json. Hot-loads into WebView2 Chrome Core.</p>
-          <input id="ext-chrome-path" class="field-input" type="text" placeholder="C:\\path\\to\\extension-folder" aria-label="Chrome unpacked extension folder path" />
+          <p class="text-sub-sm mb-8">${isWinHost() ? "Point to a folder containing manifest.json. Hot-loads into WebView2 Chrome Core." : "Point to a folder containing manifest.json. Unpacked Chrome folders hot-load on Windows; use Userscripts or Firefox .xpi on macOS/Linux."}</p>
+          <input id="ext-chrome-path" class="field-input" type="text" placeholder="${isWinHost() ? "C:\\path\\to\\extension-folder" : isMacHost() ? "/Users/you/Downloads/extension-folder" : "/home/you/extension-folder"}" aria-label="Chrome unpacked extension folder path" />
           <div class="mt-8"><button class="btn-secondary" id="ext-chrome-btn" type="button">${icon("chrome")}<span>Install Folder</span></button></div>
         </div>
         <div class="card">
           <strong class="block-heading mb-6">Install Firefox Add-on (.xpi)</strong>
           <p class="text-sub-sm mb-8">Copied into your Firefox Core profile and loaded live via BiDi when Firefox is active.</p>
-          <input id="ext-ff-path" class="field-input" type="text" placeholder="C:\\path\\to\\addon.xpi" aria-label="Firefox XPI add-on file path" />
+          <input id="ext-ff-path" class="field-input" type="text" placeholder="${isWinHost() ? "C:\\path\\to\\addon.xpi" : isMacHost() ? "/Users/you/Downloads/addon.xpi" : "/home/you/addon.xpi"}" aria-label="Firefox XPI add-on file path" />
           <div class="mt-8"><button class="btn-secondary" id="ext-ff-btn" type="button">${icon("firefox")}<span>Install .xpi</span></button></div>
         </div>
       </div>
@@ -1011,7 +1021,8 @@ function renderHistory() {
 function renderSettings() {
   const s = state?.settings || {};
   const uiZoom = Number(s.ui_zoom_pct || 100);
-  const mod = esc(state?.mod_key || "Ctrl");
+  const zoomHint = isMacHost() ? "Cmd+Option+- / + / 0" : "Ctrl+Alt+- / + / 0";
+  const nativeGlass = Boolean(state?.supports_native_glass);
   const routes = state?.domain_routes || [];
   const spaces = state?.spaces || [];
   const mcpPort = s.mcp_port || 3847;
@@ -1028,7 +1039,7 @@ function renderSettings() {
           </div>
         </div>
         <div class="data-row">
-          <div><strong>Window Material</strong><div class="muted-copy">Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes.</div></div>
+          <div><strong>Window Material</strong><div class="muted-copy">${nativeGlass ? "Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes." : "Surface style for Sheer Glass themes (native backdrop translucency on Windows 11; matte fallback on macOS/Linux)."}</div></div>
           ${glassSelectHtml({
             id: "set-window-material",
             value: s.window_material || "mica",
@@ -1043,7 +1054,7 @@ function renderSettings() {
           })}
         </div>
         <div class="data-row">
-          <div><strong>Interface Zoom</strong><div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${mod === "Cmd" ? "Cmd+Option" : "Ctrl+Alt"}+- / + / 0). Page zoom stays separate.</div></div>
+          <div><strong>Interface Zoom</strong><div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${zoomHint}). Page zoom stays separate.</div></div>
           <div class="ui-zoom-stepper" role="group" aria-label="Interface zoom controls">
             <button class="btn-secondary btn-sm" id="set-ui-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
             <button class="btn-secondary btn-sm tabular" id="set-ui-zoom-reset" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">${uiZoom}%</button>
@@ -1886,9 +1897,10 @@ function render() {
   lastRenderedView = currentView;
 }
 
-function switchView(v) {
+function switchView(v, syncHost = true) {
   currentView = v;
   feedbackMsg = "";
+  if (syncHost) post("sync_overlay_view", { view: v });
   if (v === "home") { post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
   if (v === "migrate") post("migration_detect");
   if (v === "vault") post("get_vault");
@@ -1903,7 +1915,7 @@ function switchView(v) {
 on("view", (d) => {
   initializedView = true;
   if (d.snapshot) state = d.snapshot;
-  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"));
+  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"), false);
 });
 on("state", (snap) => {
   state = snap;

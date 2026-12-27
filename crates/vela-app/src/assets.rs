@@ -14,7 +14,7 @@ pub(crate) const TOPBAR_H: i32 = 38;
 pub(crate) const INSET: i32 = 6;
 pub(crate) const NOTES_W: i32 = 320;
 #[cfg(target_os = "macos")]
-pub(crate) const MINI_SIDEBAR_W: i32 = 76;
+pub(crate) const MINI_SIDEBAR_W: i32 = 48;
 #[cfg(not(target_os = "macos"))]
 pub(crate) const MINI_SIDEBAR_W: i32 = 64;
 

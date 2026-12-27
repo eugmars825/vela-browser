@@ -188,3 +188,191 @@ pub fn webview_capture_png(
 ) {
     on_done(Err("Native WKWebView PNG capture is unavailable on macOS; Firefox Core supports cross-platform BiDi PNG capture.".to_string()));
 }
+
+pub fn init_macos_menu(
+    proxy: tao::event_loop::EventLoopProxy<crate::cli::UserEvent>,
+) -> muda::Menu {
+    use muda::accelerator::{Accelerator, Code, Modifiers};
+    use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+
+    let accel = |mods: Modifiers, code: Code| Some(Accelerator::new(mods, code));
+    let cmd = Modifiers::SUPER;
+    let cmd_shift = Modifiers::SUPER | Modifiers::SHIFT;
+    let cmd_alt = Modifiers::SUPER | Modifiers::ALT;
+
+    let app_menu = Submenu::with_items(
+        "Vela",
+        true,
+        &[
+            &PredefinedMenuItem::about(Some("About Vela Browser"), None),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("open_settings", "Settings...", true, accel(cmd, Code::Comma)),
+            &MenuItem::with_id("open_themes", "Themes...", true, None),
+            &MenuItem::with_id("check_updates", "Check for Updates...", true, None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::services(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::hide(Some("Hide Vela")),
+            &PredefinedMenuItem::hide_others(None),
+            &PredefinedMenuItem::show_all(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::quit(Some("Quit Vela")),
+        ],
+    )
+    .expect("app menu");
+
+    let file_menu = Submenu::with_items(
+        "File",
+        true,
+        &[
+            &MenuItem::with_id("new_tab", "New Tab", true, accel(cmd, Code::KeyT)),
+            &MenuItem::with_id("new_window", "New Window", true, accel(cmd, Code::KeyN)),
+            &MenuItem::with_id("toggle_private_space", "Toggle Private Space", true, accel(cmd_shift, Code::KeyP)),
+            &MenuItem::with_id("focus_url", "Open Location...", true, accel(cmd, Code::KeyL)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("close_tab", "Close Tab", true, accel(cmd, Code::KeyW)),
+            &PredefinedMenuItem::close_window(Some("Close Window")),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("print_page", "Print...", true, accel(cmd, Code::KeyP)),
+        ],
+    )
+    .expect("file menu");
+
+    let edit_menu = Submenu::with_items(
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(None),
+            &PredefinedMenuItem::redo(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::cut(None),
+            &PredefinedMenuItem::copy(None),
+            &PredefinedMenuItem::paste(None),
+            &PredefinedMenuItem::paste_and_match_style(None),
+            &PredefinedMenuItem::delete(None),
+            &PredefinedMenuItem::select_all(None),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("open_find", "Find on Page...", true, accel(cmd, Code::KeyF)),
+            &MenuItem::with_id("copy_url", "Copy Active URL", true, accel(cmd_shift, Code::KeyC)),
+        ],
+    )
+    .expect("edit menu");
+
+    let view_menu = Submenu::with_items(
+        "View",
+        true,
+        &[
+            &MenuItem::with_id("toggle_sidebar", "Toggle Sidebar", true, accel(cmd, Code::KeyS)),
+            &MenuItem::with_id("reload", "Reload Page", true, accel(cmd, Code::KeyR)),
+            &MenuItem::with_id("reader_mode", "Reader Mode", true, accel(cmd_shift, Code::KeyR)),
+            &MenuItem::with_id("focus_mode", "Focus Curtain", true, accel(cmd_shift, Code::KeyF)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("zoom_in", "Zoom Page In", true, accel(cmd, Code::Equal)),
+            &MenuItem::with_id("zoom_out", "Zoom Page Out", true, accel(cmd, Code::Minus)),
+            &MenuItem::with_id("zoom_reset", "Actual Page Size", true, accel(cmd, Code::Digit0)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("ui_zoom_in", "Zoom Interface In", true, accel(cmd_alt, Code::Equal)),
+            &MenuItem::with_id("ui_zoom_out", "Zoom Interface Out", true, accel(cmd_alt, Code::Minus)),
+            &MenuItem::with_id("ui_zoom_reset", "Reset Interface Zoom", true, accel(cmd_alt, Code::Digit0)),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::fullscreen(None),
+        ],
+    )
+    .expect("view menu");
+
+    let history_menu = Submenu::with_items(
+        "History",
+        true,
+        &[
+            &MenuItem::with_id("nav_back", "Back", true, accel(cmd, Code::BracketLeft)),
+            &MenuItem::with_id("nav_forward", "Forward", true, accel(cmd, Code::BracketRight)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("reopen_closed", "Reopen Closed Tab", true, accel(cmd_shift, Code::KeyT)),
+            &MenuItem::with_id("open_history", "Show All History", true, accel(cmd, Code::KeyY)),
+        ],
+    )
+    .expect("history menu");
+
+    let bookmarks_menu = Submenu::with_items(
+        "Bookmarks",
+        true,
+        &[
+            &MenuItem::with_id("toggle_bookmark", "Bookmark This Page", true, accel(cmd, Code::KeyD)),
+            &MenuItem::with_id("open_home", "Home & Bookmarks", true, None),
+            &MenuItem::with_id("open_migrate", "Import from Another Browser...", true, accel(cmd_shift, Code::KeyM)),
+        ],
+    )
+    .expect("bookmarks menu");
+
+    let spaces_menu = Submenu::with_items(
+        "Spaces",
+        true,
+        &[
+            &MenuItem::with_id("all_tabs", "All Tabs Across Spaces", true, accel(cmd_shift, Code::Backslash)),
+            &MenuItem::with_id("toggle_split", "Split View", true, None),
+            &MenuItem::with_id("toggle_notes", "Encrypted Notes", true, accel(cmd_shift, Code::KeyN)),
+            &MenuItem::with_id("open_peek", "Peek Preview", true, None),
+            &MenuItem::with_id("open_mini", "Mini Window", true, accel(Modifiers::ALT, Code::KeyN)),
+        ],
+    )
+    .expect("spaces menu");
+
+    let tools_menu = Submenu::with_items(
+        "Tools",
+        true,
+        &[
+            &MenuItem::with_id("command_bar", "Command Bar...", true, accel(cmd, Code::KeyK)),
+            &MenuItem::with_id("switch_engine", "Switch Active Tab Core", true, accel(cmd_shift, Code::KeyE)),
+            &MenuItem::with_id("open_extensions", "Extensions", true, None),
+            &MenuItem::with_id("open_ram", "RAM Monitor", true, None),
+            &MenuItem::with_id("open_downloads", "Downloads", true, accel(cmd_alt, Code::KeyL)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("devtools", "Developer Tools", true, accel(cmd_alt, Code::KeyI)),
+        ],
+    )
+    .expect("tools menu");
+
+    let window_menu = Submenu::with_items(
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(None),
+            &PredefinedMenuItem::zoom(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::bring_all_to_front(None),
+        ],
+    )
+    .expect("window menu");
+
+    let help_menu = Submenu::with_items(
+        "Help",
+        true,
+        &[
+            &MenuItem::with_id("check_updates", "Check for Updates...", true, None),
+            &MenuItem::with_id("open_home", "Vela Home", true, None),
+        ],
+    )
+    .expect("help menu");
+
+    let menu = Menu::new();
+    let _ = menu.append_items(&[
+        &app_menu,
+        &file_menu,
+        &edit_menu,
+        &view_menu,
+        &history_menu,
+        &bookmarks_menu,
+        &spaces_menu,
+        &tools_menu,
+        &window_menu,
+        &help_menu,
+    ]);
+    menu.init_for_nsapp();
+    window_menu.set_as_windows_menu_for_nsapp();
+    help_menu.set_as_help_menu_for_nsapp();
+
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev: MenuEvent| {
+        let _ = proxy.send_event(crate::cli::UserEvent::Shortcut(ev.id().0.clone()));
+    })));
+    menu
+}

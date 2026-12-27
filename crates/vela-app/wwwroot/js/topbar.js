@@ -42,22 +42,26 @@ function mount() {
   mounted = true;
   lastLoc = loc;
   const inTopbar = loc !== "sidebar";
+  const isMac = String(state?.os_name || "").toLowerCase().includes("mac") || state?.mod_key === "⌘";
+  const mod = isMac ? "⌘" : "Ctrl";
+  const alt = isMac ? "Option" : "Alt";
   root.innerHTML = `
     ${inTopbar ? `
       <div class="tb-nav-group">
-        <button class="icon-btn" id="tb-back" type="button" title="Back (Alt+Left)" aria-label="Back">${icon("back")}</button>
-        <button class="icon-btn" id="tb-fwd" type="button" title="Forward (Alt+Right)" aria-label="Forward">${icon("forward")}</button>
-        <button class="icon-btn" id="tb-reload" type="button" title="Reload (Ctrl+R)" aria-label="Reload">${icon("reload")}</button>
+        <button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+S)" aria-label="Expand sidebar">${icon("collapse")}</button>
+        <button class="icon-btn" id="tb-back" type="button" title="Back (${alt}+Left)" aria-label="Back">${icon("back")}</button>
+        <button class="icon-btn" id="tb-fwd" type="button" title="Forward (${alt}+Right)" aria-label="Forward">${icon("forward")}</button>
+        <button class="icon-btn" id="tb-reload" type="button" title="Reload (${mod}+R)" aria-label="Reload">${icon("reload")}</button>
         <button class="icon-btn" id="tb-home" type="button" title="Home" aria-label="Open Home page">${icon("home")}</button>
       </div>
       <form class="tb-url-form" id="tb-url-form" role="search">
         <button class="tb-site-btn" id="tb-site-btn" type="button" title="Site Controls" aria-label="Open Site Controls">${icon("globe")}</button>
         <input id="tb-url" class="tb-url-input" type="text" placeholder="Search or enter website URL..." autocomplete="off" spellcheck="false" aria-label="Address bar" />
-        <button class="tb-url-copy tb-bm-btn" id="tb-bm-btn" type="button" title="Bookmark page (Ctrl+D)" aria-label="Bookmark page">${icon("bookmark")}</button>
+        <button class="tb-url-copy tb-bm-btn" id="tb-bm-btn" type="button" title="Bookmark page (${mod}+D)" aria-label="Bookmark page">${icon("bookmark")}</button>
         <button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>
-        <button class="tb-url-copy" id="tb-copy" type="button" title="Copy URL (Ctrl+Shift+C)" aria-label="Copy current URL">${icon("copy")}</button>
+        <button class="tb-url-copy" id="tb-copy" type="button" title="Copy URL (${mod}+Shift+C)" aria-label="Copy current URL">${icon("copy")}</button>
       </form>
-    ` : `<div class="tb-drag-spacer"></div>`}
+    ` : `<button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+S)" aria-label="Expand sidebar">${icon("collapse")}</button><div class="tb-drag-spacer"></div>`}
     <div class="tb-actions">
       ${!inTopbar ? `<button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>` : ""}
       <button class="tb-chip tb-zoom-pill hidden" id="tb-ui-zoom-pill" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">UI 100%</button>
@@ -66,17 +70,17 @@ function mount() {
       <button class="tb-chip icon-only" id="tb-downloads" type="button" title="Downloads" aria-label="Open Downloads">${icon("download")}<span class="tb-dl-badge hidden" id="tb-dl-badge">0</span></button>
       <button class="tb-chip icon-only" id="tb-compare" type="button" title="Compare Chrome and Firefox side-by-side" aria-label="Compare Chrome and Firefox">${icon("compare")}</button>
       <button class="tb-chip hidden" id="tb-parity" type="button" title="Inspect Chrome vs Firefox DOM and error parity" aria-label="Check parity">Parity</button>
-      <button class="tb-chip icon-only" id="tb-reader" type="button" title="Reader mode (Ctrl+Shift+R)" aria-label="Toggle Reader mode">${icon("reader")}</button>
-      <button class="tb-chip icon-only" id="tb-capture" type="button" title="Capture page PNG (Ctrl+Shift+S)" aria-label="Capture page screenshot">${icon("camera")}</button>
+      <button class="tb-chip icon-only" id="tb-reader" type="button" title="Reader mode (${mod}+Shift+R)" aria-label="Toggle Reader mode">${icon("reader")}</button>
+      <button class="tb-chip icon-only" id="tb-capture" type="button" title="Capture page PNG (${mod}+Shift+S)" aria-label="Capture page screenshot">${icon("camera")}</button>
       <button class="tb-chip icon-only" id="tb-peek" type="button" title="Peek preview (Shift+Click link)" aria-label="Open Peek preview">${icon("peek")}</button>
       <button class="tb-chip" id="tb-split" type="button" title="Split View" aria-label="Toggle Split View">${icon("split")}<span>Split</span></button>
       <button class="tb-chip hidden" id="tb-split-links" type="button" title="Open clicked links in right split pane" aria-label="Open clicked links in right pane">${icon("linkRight")}<span>Links</span></button>
       <button class="tb-chip icon-only hidden" id="tb-split-swap" type="button" title="Swap split panes" aria-label="Swap split panes">${icon("swap")}</button>
       <button class="tb-chip hidden" id="tb-split-sync" type="button" title="Sync scroll between split panes" aria-label="Toggle split scroll sync">Sync</button>
       <button class="tb-chip hidden" id="tb-split-ratio" type="button" title="Cycle split ratio (50/50, 65/35, 35/65)" aria-label="Cycle split ratio">50%</button>
-      <button class="tb-chip icon-only" id="tb-focus" type="button" title="Focus Curtain (Ctrl+Shift+F)" aria-label="Toggle Focus Curtain">${icon("focus")}</button>
-      <button class="tb-chip" id="tb-notes" type="button" title="Encrypted Notes (Ctrl+Shift+N)" aria-label="Toggle Notes">${icon("notes")}<span>Notes</span></button>
-      <button class="tb-chip icon-only" id="tb-mini" type="button" title="Mini Window (Alt+N)" aria-label="Open Mini Window">${icon("miniWindow")}</button>
+      <button class="tb-chip icon-only" id="tb-focus" type="button" title="Focus Curtain (${mod}+Shift+F)" aria-label="Toggle Focus Curtain">${icon("focus")}</button>
+      <button class="tb-chip" id="tb-notes" type="button" title="Encrypted Notes (${mod}+Shift+N)" aria-label="Toggle Notes">${icon("notes")}<span>Notes</span></button>
+      <button class="tb-chip icon-only" id="tb-mini" type="button" title="Mini Window (${alt}+N)" aria-label="Open Mini Window">${icon("miniWindow")}</button>
       <span class="tb-sep tb-win-ctrl" aria-hidden="true"></span>
       <button class="win-btn tb-win-ctrl" id="win-min" type="button" title="Minimize" aria-label="Minimize window">${icon("winMin")}</button>
       <button class="win-btn tb-win-ctrl" id="win-max" type="button" title="Maximize or restore" aria-label="Maximize or restore window">${icon("winMax")}</button>
@@ -195,6 +199,8 @@ function mount() {
     post("open_overlay", { view: "extensions" });
     post("install_store_extension", { url_or_id: u, store });
   };
+  const sbToggle = document.getElementById("tb-sidebar-toggle");
+  if (sbToggle) sbToggle.onclick = () => post("toggle_sidebar");
   document.getElementById("tb-downloads").onclick = () => post("open_overlay", { view: "downloads" });
   document.getElementById("tb-compare").onclick = () => post("compare_cores");
   const parityBtn = document.getElementById("tb-parity");
@@ -295,7 +301,28 @@ function update() {
   if (!state) return;
   mount();
   applyOs(state.os_name);
+  document.documentElement.setAttribute("data-sb-collapsed", state.sidebar_mini ? "true" : "false");
   applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
+  const isMac = String(state.os_name || "").toLowerCase().includes("mac") || state.mod_key === "⌘";
+  const mod = isMac ? "⌘" : "Ctrl";
+  const alt = isMac ? "Option" : "Alt";
+  const titleMap = {
+    "tb-sidebar-toggle": `${state.sidebar_mini ? "Expand" : "Collapse"} sidebar (${mod}+S)`,
+    "tb-back": `Back (${alt}+Left)`,
+    "tb-fwd": `Forward (${alt}+Right)`,
+    "tb-reload": `Reload (${mod}+R)`,
+    "tb-bm-btn": `Bookmark page (${mod}+D)`,
+    "tb-copy": `Copy URL (${mod}+Shift+C)`,
+    "tb-reader": `Reader mode (${mod}+Shift+R)`,
+    "tb-capture": `Capture page PNG (${mod}+Shift+S)`,
+    "tb-focus": `Focus Curtain (${mod}+Shift+F)`,
+    "tb-notes": `Encrypted Notes (${mod}+Shift+N)`,
+    "tb-mini": `Mini Window (${alt}+N)`,
+  };
+  for (const [id, t] of Object.entries(titleMap)) {
+    const el = document.getElementById(id);
+    if (el) el.title = t;
+  }
 
   const tab = state.tabs?.find((t) => t.id === state.active_tab_id);
   const ov = state.active_overlay || null;

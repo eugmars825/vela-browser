@@ -57,6 +57,8 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    #[cfg(target_os = "macos")]
+    let _macos_menu = platform::init_macos_menu(proxy.clone());
 
     let init_w = settings.window_width.clamp(640, 3840) as f64;
     let init_h = settings.window_height.clamp(480, 2160) as f64;
@@ -77,12 +79,17 @@ fn main() {
         let init_tbh = ((TOPBAR_H as f64) * (clamp_ui_zoom_pct(settings.ui_zoom_pct) as f64 / 100.0_f64))
             .round()
             .clamp(29.0_f64, 58.0_f64);
+        let init_tl_y = if init_tbh < 34.0_f64 {
+            (init_tbh - 18.0_f64).max(9.0_f64)
+        } else {
+            (init_tbh - 16.0_f64).max(12.0_f64)
+        };
         win_builder = win_builder
             .with_decorations(true)
             .with_titlebar_transparent(true)
             .with_title_hidden(true)
             .with_fullsize_content_view(true)
-            .with_traffic_light_inset(LogicalPosition::new(12.0_f64, (init_tbh - 16.0_f64).max(12.0_f64)));
+            .with_traffic_light_inset(LogicalPosition::new(12.0_f64, init_tl_y));
     }
     if let (Some(wx), Some(wy)) = (settings.window_x, settings.window_y)
         && wx >= -2000 && wx <= 8000 && wy >= -100 && wy <= 4000
@@ -356,6 +363,8 @@ fn main() {
     let mut startup_urls_opened = false;
 
     event_loop.run(move |event, elwt, control_flow| {
+        #[cfg(target_os = "macos")]
+        let _ = &_macos_menu;
         *control_flow = ControlFlow::Wait;
         if !mini_opened && let Some(ref u) = pending_mini {
             mini_opened = true;

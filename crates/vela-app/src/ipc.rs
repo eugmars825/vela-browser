@@ -202,15 +202,16 @@ impl VelaState {
                                 let win_h = (window.inner_size().height as f64 / scale).round() as i32;
                                 let ui_scale = self.ui_zoom_scale();
                                 let sb_w = self.effective_sidebar_w(win_w);
+                                let topbar_x = if cfg!(target_os = "macos") && self.sidebar_collapsed { 0 } else { sb_w };
                                 let topbar_h = self.effective_topbar_h();
                                 let (raw_x, raw_w) = match (
                                     msg.pointer("/url_rect/left").and_then(|v| v.as_f64()),
                                     msg.pointer("/url_rect/width").and_then(|v| v.as_f64()),
                                 ) {
-                                    (Some(l), Some(w)) if w > 40.0 => (sb_w + (l * ui_scale).round() as i32, (w * ui_scale).round() as i32),
-                                    _ => (sb_w + (114.0 * ui_scale).round() as i32, (win_w - sb_w - 220).clamp(240, 560)),
+                                    (Some(l), Some(w)) if w > 40.0 => (topbar_x + (l * ui_scale).round() as i32, (w * ui_scale).round() as i32),
+                                    _ => (topbar_x + (114.0 * ui_scale).round() as i32, (win_w - topbar_x - 220).clamp(240, 560)),
                                 };
-                                let avail_w = (win_w - sb_w - 16).max(200);
+                                let avail_w = (win_w - topbar_x - 16).max(200);
                                 let pop_w_log = raw_w.clamp(200, avail_w.min((640.0 * ui_scale).round() as i32));
                                 let max_x_log = (win_w - pop_w_log - 8).max(8);
                                 let pop_x_log = raw_x.clamp(8, max_x_log);
@@ -467,6 +468,12 @@ impl VelaState {
                 json!({ "ok": true, "hibernated_count": count })
             }
             "open_command_bar" => { self.toggle_command_bar(window, true, Some(event_loop)); json!({ "ok": true }) }
+            "cmd_ready" => {
+                if self.cmd_visible && !self.omni_popup_open {
+                    self.push_cmd_open_payload();
+                }
+                json!({ "ok": true })
+            }
             "close_command_bar" => { self.toggle_command_bar(window, false, None); json!({ "ok": true }) }
             "cmd_query" => {
                 let q = msg.get("query").and_then(|v| v.as_str()).unwrap_or("");
@@ -1856,9 +1863,14 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "trim_ram" => {
-                self.trim_and_sleep_all_inactive(window);
-                self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Trimmed RAM and hibernated idle tabs" }));
-                json!({ "ok": true, "ram": self.ram })
+                let count = self.trim_and_sleep_all_inactive(window);
+                let message = if count > 0 {
+                    format!("Trimmed RAM · hibernated {count} idle tab(s)")
+                } else {
+                    "RAM trimmed · 0 idle tabs to hibernate".to_string()
+                };
+                self.push_js(&self.sidebar_wv, "toast", json!({ "message": message }));
+                json!({ "ok": true, "hibernated_count": count, "ram": self.ram })
             }
             "unload_firefox" => {
                 let ff_ids: Vec<String> = self.tabs.iter().filter(|t| t.engine == CoreEngine::Firefox && t.sleep_state != TabSleepState::Hibernated).map(|t| t.id.clone()).collect();
@@ -1897,6 +1909,17 @@ impl VelaState {
                 }
                 self.push_overlay_js( "view", json!({ "view": view, "snapshot": self.snapshot_json(window) }));
                 self.broadcast_state(window);
+                json!({ "ok": true, "view": view })
+            }
+            "sync_overlay_view" => {
+                let view = msg.get("view").and_then(|v| v.as_str()).unwrap_or("home");
+                if !view.is_empty() && view.len() <= 24 {
+                    self.overlay_view = Some(view.to_string());
+                    if view == "home" {
+                        self.push_home_data();
+                    }
+                    self.broadcast_state(window);
+                }
                 json!({ "ok": true, "view": view })
             }
             "close_overlay" => {

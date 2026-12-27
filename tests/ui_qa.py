@@ -1350,23 +1350,44 @@ def main():
             assert any(m.get("action") == "window_drag" for m in page.evaluate("window.__posted")), f"macOS sidebar strip ({sb_w}px) mousedown did not post window_drag"
 
         mac_mini_sb_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "sidebar_mini": True})
-        page.set_viewport_size({"width": 76, "height": 820})
+        page.set_viewport_size({"width": 48, "height": 820})
         page.goto(f"{base}/sidebar.html")
-        page.wait_for_selector("#btn-collapse")
+        page.wait_for_selector("#btn-collapse", state="attached")
         page.wait_for_timeout(30)
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_mini_sb_json} }})")
         page.wait_for_timeout(25)
         mac_msb = page.evaluate("""() => {
-          const sp = document.getElementById('mac-traffic-spacer').getBoundingClientRect();
-          const strip = document.querySelector('.sb-poster-strip').getBoundingClientRect();
+          const sp = getComputedStyle(document.getElementById('mac-traffic-spacer')).display;
+          const strip = getComputedStyle(document.querySelector('.sb-poster-strip')).display;
           return {
-            spacerH: Math.round(sp.height),
-            stripTop: Math.round(strip.top),
+            spacerDisplay: sp,
+            stripDisplay: strip,
             overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
           };
         }""")
-        assert mac_msb["spacerH"] == 38 and mac_msb["stripTop"] >= 38, f"Expected 38px mini traffic spacer above strip, got {mac_msb}"
-        assert not mac_msb["overflow"], f"Horizontal overflow on macOS mini sidebar (76px): {mac_msb}"
+        assert mac_msb["spacerDisplay"] == "none" and mac_msb["stripDisplay"] == "none", f"Expected hidden spacer/strip in unified macOS mini rail, got {mac_msb}"
+        assert not mac_msb["overflow"], f"Horizontal overflow on macOS mini sidebar (48px): {mac_msb}"
+
+        page.set_viewport_size({"width": 1024, "height": 38})
+        page.goto(f"{base}/topbar.html")
+        page.wait_for_selector("#tb-sidebar-toggle", state="attached")
+        page.wait_for_timeout(25)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_mini_sb_json} }})")
+        page.wait_for_timeout(25)
+        mac_tb_mini = page.evaluate("""() => {
+          const tb = document.querySelector('.topbar-root');
+          const tog = document.getElementById('tb-sidebar-toggle');
+          return {
+            collapsed: document.documentElement.getAttribute('data-sb-collapsed'),
+            togDisplay: getComputedStyle(tog).display,
+            padLeft: parseFloat(getComputedStyle(tb).paddingLeft),
+          };
+        }""")
+        assert mac_tb_mini["collapsed"] == "true" and mac_tb_mini["togDisplay"] != "none" and mac_tb_mini["padLeft"] >= 74, f"macOS unified mini topbar failed: {mac_tb_mini}"
+        page.evaluate("window.__posted = []")
+        page.click("#tb-sidebar-toggle")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "toggle_sidebar" for m in page.evaluate("window.__posted")), "macOS #tb-sidebar-toggle did not post toggle_sidebar"
 
         for page_name, ev_name, close_sel, target_name, bar_h in (
             ("peek.html", "peek_info", "#pk-close", "peek", 44),
@@ -1397,7 +1418,7 @@ def main():
             }""")
             page.wait_for_timeout(15)
             assert any(m.get("action") == "window_drag" and m.get("target") == target_name for m in page.evaluate("window.__posted")), f"macOS {page_name} mousedown did not post window_drag target={target_name}"
-        checks.append("macos chrome: native traffic-light insets (topbar/256px/200px/76px mini/peek/mini), hidden Win controls & drag OK")
+        checks.append("macos chrome: native traffic-light insets (topbar/256px/200px/48px unified mini/peek/mini), hidden Win controls & drag OK")
 
         # Interface zoom QA (Settings, Themes, Topbar pill, Command Bar, keyboard shortcuts & macOS 75% compensation)
         page.set_viewport_size({"width": 1024, "height": 820})
@@ -1470,9 +1491,36 @@ def main():
         page.wait_for_timeout(15)
         assert any(m.get("action") == "set_ui_zoom" and m.get("reset") is True for m in page.evaluate("window.__posted")), "#tb-ui-zoom-pill did not reset zoom"
 
+        page.set_viewport_size({"width": 900, "height": 38})
+        page.wait_for_timeout(20)
+        pill_w = page.evaluate("() => document.getElementById('tb-ui-zoom-pill').offsetWidth")
+        assert pill_w >= 44, f"Expected #tb-ui-zoom-pill width >= 44px at 900px, got {pill_w}px"
+
+        mac_ov_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "mod_key": "⌘", "supports_native_glass": False})
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        page.wait_for_timeout(25)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ov_json} }})")
+        for view_name, check_bad in [("settings", ["Ctrl+Alt", "Windows 11 DWM"]), ("themes", ["Ctrl+Alt", "Win11 DWM"]), ("extensions", ["WebView2 Chrome Core", "C:\\path"])]:
+            page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: '{view_name}' }} }})")
+            page.wait_for_timeout(20)
+            txt = page.inner_text("#ov")
+            if view_name in ("settings", "themes"):
+                assert "Cmd+Option+- / + / 0" in txt, f"Expected Cmd+Option hint on macOS {view_name}"
+            for bad in check_bad:
+                assert bad not in txt, f"Found Windows copy leak '{bad}' on macOS {view_name}"
+        page.evaluate("window.__posted = []")
+        page.click("[data-ov-tab='history']")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "sync_overlay_view" and m.get("view") == "history" for m in page.evaluate("window.__posted")), "Sub-nav click did not post sync_overlay_view"
+
         page.set_viewport_size({"width": 560, "height": 350})
         page.goto(f"{base}/commandbar.html")
         page.wait_for_selector("#cmd-input")
+        page.wait_for_timeout(25)
+        assert page.locator(".cmd-item").count() >= 4, f"Expected pre-populated Command Bar items on cold open, got {page.locator('.cmd-item').count()}"
+        assert any(m.get("action") == "cmd_ready" for m in page.evaluate("window.__posted")), "Command Bar did not post cmd_ready on startup"
         page.fill("#cmd-input", "> zoom interface")
         page.wait_for_timeout(20)
         assert page.locator(".cmd-item").count() == 3, f"Expected 3 zoom interface actions, got {page.locator('.cmd-item').count()}"

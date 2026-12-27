@@ -1,5 +1,5 @@
 import { icon } from "./icons.js";
-import { applyTheme, on, post } from "./ipc.js";
+import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const input = document.getElementById("cmd-input");
 const resultsEl = document.getElementById("cmd-results");
@@ -51,9 +51,14 @@ const QUICK_ACTIONS = [
 let results = [];
 let selectedIdx = 0;
 let inOmniMode = false;
+let modKey = "Ctrl";
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function formatCmdTitle(title) {
+  return modKey === "⌘" ? String(title || "").replaceAll("Ctrl+", "⌘+") : String(title || "");
 }
 
 function renderResults() {
@@ -65,7 +70,7 @@ function renderResults() {
     <button class="cmd-item ${i === selectedIdx ? "selected" : ""}" type="button" data-idx="${i}" role="option" aria-selected="${i === selectedIdx}">
       <span class="text-muted">${icon(r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"))}</span>
       <div class="cmd-item-body">
-        <div class="cmd-item-title">${esc(r.title)}</div>
+        <div class="cmd-item-title">${esc(formatCmdTitle(r.title))}</div>
         <div class="cmd-item-sub">${esc(r.subtitle)}</div>
       </div>
       <span class="cmd-badge">${esc(r.kind)}</span>
@@ -124,9 +129,11 @@ input.addEventListener("keydown", (e) => {
 
 on("open", (data) => {
   inOmniMode = false;
+  if (data.os_name) applyOs(data.os_name);
+  if (data.mod_key) modKey = data.mod_key;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
-  results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 3)];
+  results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 4)];
   selectedIdx = 0;
   input.value = "";
   renderResults();
@@ -135,6 +142,8 @@ on("open", (data) => {
 
 on("omni_mode", (data) => {
   inOmniMode = true;
+  if (data.os_name) applyOs(data.os_name);
+  if (data.mod_key) modKey = data.mod_key;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");
   results = data.results || [];
@@ -161,3 +170,7 @@ on("results", (data) => {
   selectedIdx = 0;
   renderResults();
 });
+
+results = QUICK_ACTIONS.slice(0, 6);
+renderResults();
+post("cmd_ready");
