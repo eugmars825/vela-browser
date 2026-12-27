@@ -811,16 +811,44 @@ fn main() {
                 state.broadcast_state(&window);
             }
             Event::UserEvent(UserEvent::DownloadCompleted { url, path, success }) => {
+                let mut toast_msg = if success {
+                    "Download complete".to_string()
+                } else {
+                    "Download failed (partial file kept as .download)".to_string()
+                };
+                let mut final_path = path.clone();
+                if success && let Some(ref raw_p) = path && raw_p.ends_with(".download") {
+                    let src = std::path::PathBuf::from(raw_p);
+                    let mut dst = std::path::PathBuf::from(&raw_p[..raw_p.len() - ".download".len()]);
+                    if dst.exists() {
+                        let stem = dst.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "download".to_string());
+                        let ext = dst.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+                        let parent = dst.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                        for n in 1..=99 {
+                            let cand = parent.join(format!("{stem} ({n}){ext}"));
+                            if !cand.exists() {
+                                dst = cand;
+                                break;
+                            }
+                        }
+                    }
+                    if std::fs::rename(&src, &dst).is_ok() {
+                        if let Some(name) = dst.file_name().and_then(|n| n.to_str()) {
+                            toast_msg = format!("Downloaded {name}");
+                        }
+                        final_path = Some(dst.to_string_lossy().to_string());
+                    }
+                }
                 if let Some(d) = state.downloads.iter_mut().find(|x| x.url == url && x.status == "downloading") {
                     d.status = if success { "completed".to_string() } else { "failed".to_string() };
-                    if let Some(p) = path {
+                    if let Some(p) = final_path {
                         d.path = p;
                     }
                 }
                 state.push_js(
                     &state.sidebar_wv,
                     "toast",
-                    json!({ "message": if success { "Download complete" } else { "Download failed" } }),
+                    json!({ "message": toast_msg }),
                 );
                 state.broadcast_state(&window);
             }

@@ -52,11 +52,51 @@ cat > "$APP_DIR/Info.plist" << EOF
   <key>CFBundleExecutable</key><string>vela-browser</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticTermination</key><false/>
+  <key>NSSupportsSuddenTermination</key><false/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+  </dict>
+  <key>NSCameraUsageDescription</key><string>Websites you visit can ask to use your camera.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Websites you visit can ask to use your microphone.</string>
+  <key>NSLocationUsageDescription</key><string>Websites you visit can ask for your location.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Websites you visit can ask for your location.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Vela saves files you download here.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Websites you visit can ask to connect to devices on your local network.</string>
+  <key>NSUserActivityTypes</key>
+  <array>
+    <string>NSUserActivityTypeBrowsingWeb</string>
+  </array>
 ${ICON_ENTRY}
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>HTML document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Default</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.html</string>
+        <string>public.xhtml</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>PDF document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>CFBundleURLName</key><string>Web URL</string>
       <key>CFBundleURLSchemes</key>
       <array>

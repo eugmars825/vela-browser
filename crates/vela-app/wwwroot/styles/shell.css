@@ -2051,3 +2051,22 @@ html[data-os="macos"] #mini-close { display: none; }
   .sb-dock { padding: 5px 5px; gap: 0; }
   .sb-dock .space-btn, .sb-dock .icon-btn { width: 20px; height: 22px; }
 }
+
+/* Welcome Interactive Tutorial */
+.tour-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.tour-hdr { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tour-title { font-size: 15px; font-weight: 800; color: var(--text-primary); }
+.tour-dots { display: inline-flex; align-items: center; gap: 6px; }
+.tour-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); padding: 0; }
+.tour-dot.active { width: 20px; border-radius: var(--radius-pill); background: var(--action-primary); }
+.tour-confirm { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius-md); background: var(--status-warning-bg); border: 1px solid var(--status-warning); font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.tour-body { min-height: 52px; }
+.tour-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.tour-kbd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.tour-kbd-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-base); border: 1px solid var(--border-subtle); font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.kbd-cap { display: inline-block; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-elevated); border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: var(--text-primary); }
+
+/* Settings Search & Copy Feedback */
+.set-search-bar { padding: 10px 12px; }
+.section-label-plain { font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+.tb-url-copy.copied { color: var(--https-ok); }

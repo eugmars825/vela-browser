@@ -247,6 +247,12 @@ impl VelaState {
                 }
                 json!({ "ok": true })
             }
+            "omni_preview" => {
+                if self.omni_popup_open {
+                    self.push_js(&self.topbar_wv, "omni_preview", msg.clone());
+                }
+                json!({ "ok": true })
+            }
             "omnibox_close" => {
                 self.hide_cmd_panel();
                 json!({ "ok": true })
@@ -1921,6 +1927,20 @@ impl VelaState {
                     self.broadcast_state(window);
                 }
                 json!({ "ok": true, "view": view })
+            }
+            "pick_file" => {
+                let folder = msg.get("folder").and_then(|v| v.as_bool()).unwrap_or(false);
+                let title = msg.get("title").and_then(|v| v.as_str()).unwrap_or(if folder { "Choose folder" } else { "Choose file" });
+                let target_id = msg.get("target_id").and_then(|v| v.as_str()).unwrap_or("");
+                if target_id.is_empty() {
+                    return json!({ "ok": false });
+                }
+                if let Some(picked) = platform::pick_path_native(folder, title) {
+                    self.push_overlay_js("picked_file", json!({ "target_id": target_id, "path": picked }));
+                    json!({ "ok": true, "path": picked })
+                } else {
+                    json!({ "ok": false, "cancelled": true })
+                }
             }
             "close_overlay" => {
                 if self.overlay_view.as_deref() == Some("welcome") {

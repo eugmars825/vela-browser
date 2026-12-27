@@ -262,10 +262,13 @@ pub fn init_macos_menu(
         "View",
         true,
         &[
-            &MenuItem::with_id("toggle_sidebar", "Toggle Sidebar", true, accel(cmd, Code::KeyS)),
+            &MenuItem::with_id("toggle_sidebar", "Toggle Sidebar", true, accel(cmd, Code::KeyB)),
             &MenuItem::with_id("reload", "Reload Page", true, accel(cmd, Code::KeyR)),
             &MenuItem::with_id("reader_mode", "Reader Mode", true, accel(cmd_shift, Code::KeyR)),
             &MenuItem::with_id("focus_mode", "Focus Curtain", true, accel(cmd_shift, Code::KeyF)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("tab_next", "Next Tab", true, None),
+            &MenuItem::with_id("tab_prev", "Previous Tab", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("zoom_in", "Zoom Page In", true, accel(cmd, Code::Equal)),
             &MenuItem::with_id("zoom_out", "Zoom Page Out", true, accel(cmd, Code::Minus)),
@@ -309,6 +312,7 @@ pub fn init_macos_menu(
         true,
         &[
             &MenuItem::with_id("all_tabs", "All Tabs Across Spaces", true, accel(cmd_shift, Code::Backslash)),
+            &MenuItem::with_id("duplicate_tab", "Duplicate Current Tab", true, None),
             &MenuItem::with_id("toggle_split", "Split View", true, None),
             &MenuItem::with_id("toggle_notes", "Encrypted Notes", true, accel(cmd_shift, Code::KeyN)),
             &MenuItem::with_id("open_peek", "Peek Preview", true, None),
@@ -348,8 +352,11 @@ pub fn init_macos_menu(
         "Help",
         true,
         &[
-            &MenuItem::with_id("check_updates", "Check for Updates...", true, None),
+            &MenuItem::with_id("open_welcome", "Welcome Tutorial", true, None),
             &MenuItem::with_id("open_home", "Vela Home", true, None),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("check_updates", "Check for Updates...", true, None),
+            &MenuItem::with_id("report_problem", "Report a Problem on GitHub...", true, None),
         ],
     )
     .expect("help menu");
@@ -375,4 +382,22 @@ pub fn init_macos_menu(
         let _ = proxy.send_event(crate::cli::UserEvent::Shortcut(ev.id().0.clone()));
     })));
     menu
+}
+
+pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {
+    let escaped = title.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = if folder {
+        format!("POSIX path of (choose folder with prompt \"{escaped}\")")
+    } else {
+        format!("POSIX path of (choose file with prompt \"{escaped}\")")
+    };
+    let out = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
 }

@@ -211,3 +211,28 @@ pub fn webview_capture_png(
 ) {
     on_done(Err("Native WebKitGTK PNG capture is unavailable on Linux; Firefox Core supports cross-platform BiDi PNG capture.".to_string()));
 }
+
+pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {
+    let mut z_args = vec!["--file-selection".to_string(), format!("--title={title}")];
+    if folder {
+        z_args.push("--directory".to_string());
+    }
+    if let Ok(out) = std::process::Command::new("zenity").args(&z_args).output()
+        && out.status.success()
+    {
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !s.is_empty() {
+            return Some(s);
+        }
+    }
+    let kd_flag = if folder { "--getexistingdirectory" } else { "--getopenfilename" };
+    let out = std::process::Command::new("kdialog")
+        .args([kd_flag, ".", "--title", title])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}

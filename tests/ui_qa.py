@@ -1540,6 +1540,43 @@ def main():
         assert mac_pad["scale"] == "0.75" and mac_pad["padL"] >= 96, f"Expected macOS 75% traffic-light compensation (>=96px CSS), got {mac_pad}"
         checks.append(f"interface zoom: Settings/Themes steppers + 75%/150% disable + Topbar pill + CmdBar (3) + Ctrl+Alt shortcuts + macOS 75% inset ({mac_pad['padL']:.1f}px) OK")
 
+        # Interactive Welcome Tutorial + Settings search + native Browse pickers QA
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        page.wait_for_timeout(25)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ov_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+        page.wait_for_selector("#w-tour-card")
+        assert "Step 1 of 4" in page.inner_text("#w-tour-card"), "Expected Welcome tour Step 1 of 4"
+        page.click("#w-tour-skip")
+        page.wait_for_selector("#w-tour-keep")
+        assert "End the quick tour?" in page.inner_text("#w-tour-card")
+        page.click("#w-tour-keep")
+        assert page.locator("#w-tour-keep").count() == 0
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-tour-zoom-in")
+        assert "Step 2 of 4" in page.inner_text("#w-tour-card")
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-tour-import")
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-tour-finish")
+        assert "Step 4 of 4" in page.inner_text("#w-tour-card")
+
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-search")
+        page.fill("#set-search", "zoom")
+        page.wait_for_timeout(20)
+        vis_rows = page.evaluate("() => [...document.querySelectorAll('.ov-body .data-row')].filter(r => !r.classList.contains('hidden')).map(r => r.innerText)")
+        assert any("Interface Zoom" in t for t in vis_rows) and len(vis_rows) <= 3, f"Settings search 'zoom' did not filter cleanly: {len(vis_rows)}"
+        page.fill("#set-search", "")
+        page.wait_for_timeout(15)
+        page.evaluate("window.__posted = []")
+        page.click("[data-pick-target='vb-path']")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "pick_file" and m.get("target_id") == "vb-path" for m in page.evaluate("window.__posted")), "Browse button did not post pick_file"
+        checks.append("welcome tutorial + zigzag ux: 4-step tour + misclick guard + Settings search + Browse picker OK")
+
         browser.close()
 
     httpd.shutdown()

@@ -204,7 +204,7 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === "\\" && e.shiftKey) {
     e.preventDefault();
     post("open_overlay", { view: "tabs" });
-  } else if (k === "s" && !e.shiftKey && !typing) {
+  } else if ((k === "s" || k === "b") && !e.shiftKey && !typing) {
     e.preventDefault();
     post("toggle_sidebar");
   } else if (k === "e" && e.shiftKey) {

@@ -7,6 +7,8 @@ let mounted = false;
 let lastUrl = "";
 let lastTitle = "";
 let lastLoc = "";
+let typedQuery = "";
+let copyTimer = null;
 let loadTimer = null;
 let omniTimer = 0;
 let blurCloseTimer = 0;
@@ -130,6 +132,7 @@ function mount() {
       omniSelected = false;
       clearTimeout(omniTimer);
       const q = urlEl.value.trim();
+      typedQuery = q;
       updateSiteIcon(true);
       const r = document.getElementById("tb-url-form")?.getBoundingClientRect();
       const url_rect = r ? { left: Math.round(r.left), width: Math.round(r.width) } : undefined;
@@ -145,7 +148,8 @@ function mount() {
         clearTimeout(blurCloseTimer);
         omniSelected = false;
         post("omnibox_close");
-        urlEl.value = lastUrl;
+        urlEl.value = typedQuery || lastUrl;
+        typedQuery = "";
         urlEl.blur();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -186,7 +190,22 @@ function mount() {
     });
     document.getElementById("tb-site-btn").onclick = () => post("open_overlay", { view: "site" });
     document.getElementById("tb-bm-btn").onclick = () => post("toggle_bookmark");
-    document.getElementById("tb-copy").onclick = () => post("copy_active_url");
+    document.getElementById("tb-copy").onclick = () => {
+      post("copy_active_url");
+      const btn = document.getElementById("tb-copy");
+      if (btn) {
+        btn.classList.add("copied");
+        btn.innerHTML = icon("check");
+        btn.title = "Copied!";
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+          btn.classList.remove("copied");
+          btn.innerHTML = icon("copy");
+          const isMacNow = String(state?.os_name || "").toLowerCase().includes("mac") || state?.mod_key === "⌘";
+          btn.title = `Copy URL (${isMacNow ? "⌘" : "Ctrl"}+Shift+C)`;
+        }, 1400);
+      }
+    };
     document.getElementById("tb-back").onclick = () => post("nav_back");
     document.getElementById("tb-fwd").onclick = () => post("nav_forward");
     document.getElementById("tb-reload").onclick = () => { setLoading(true); post("nav_reload"); };
@@ -307,7 +326,7 @@ function update() {
   const mod = isMac ? "⌘" : "Ctrl";
   const alt = isMac ? "Option" : "Alt";
   const titleMap = {
-    "tb-sidebar-toggle": `${state.sidebar_mini ? "Expand" : "Collapse"} sidebar (${mod}+S)`,
+    "tb-sidebar-toggle": `${state.sidebar_mini ? "Expand" : "Collapse"} sidebar (${mod}+B)`,
     "tb-back": `Back (${alt}+Left)`,
     "tb-fwd": `Forward (${alt}+Right)`,
     "tb-reload": `Reload (${mod}+R)`,
@@ -453,6 +472,12 @@ mount();
 on("state", (s) => { state = s; update(); });
 on("focus_url", focusUrl);
 on("open_find", openFind);
+on("omni_preview", (d) => {
+  const urlEl = document.getElementById("tb-url");
+  if (urlEl && document.activeElement === urlEl && d && typeof d.text === "string") {
+    urlEl.value = d.text || typedQuery;
+  }
+});
 on("find_count", (d) => {
   const el = document.getElementById("tb-find-count");
   if (!el) return;

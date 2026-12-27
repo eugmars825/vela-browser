@@ -1340,3 +1340,25 @@ pub fn webview_capture_png(
         }
     }
 }
+
+pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {
+    let esc = title.replace('\'', "''");
+    let script = if folder {
+        format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{esc}'; if ($d.ShowDialog() -eq 'OK') {{ Write-Output $d.SelectedPath }}"
+        )
+    } else {
+        format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{esc}'; if ($d.ShowDialog() -eq 'OK') {{ Write-Output $d.FileName }}"
+        )
+    };
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}

@@ -156,6 +156,8 @@ on("omni_nav", (data) => {
   if (typeof data.delta === "number") {
     selectedIdx = (selectedIdx + data.delta + results.length) % results.length;
     renderResults();
+    const cur = results[selectedIdx];
+    if (cur) post("omni_preview", { text: cur.url || cur.title || "" });
   } else if (data.accept) {
     submitIndex(selectedIdx);
   }

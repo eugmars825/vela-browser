@@ -544,8 +544,21 @@ impl VelaState {
             "open_history" => ("open_overlay", json!({ "view": "history" })),
             "open_downloads" => ("open_overlay", json!({ "view": "downloads" })),
             "open_home" => ("open_overlay", json!({ "view": "home" })),
+            "open_welcome" => ("open_overlay", json!({ "view": "welcome" })),
             "open_migrate" => ("open_overlay", json!({ "view": "migrate" })),
             "check_updates" => ("check_for_updates", json!({})),
+            "duplicate_tab" => {
+                if let Some(tid) = self.active_tab_id.clone()
+                    && let Some(url) = self.tabs.iter().find(|t| t.id == tid).map(|t| t.url.clone())
+                {
+                    let _ = self.create_tab(&url, None, TabGroupKind::Today, window, #[cfg(target_os = "linux")] gtk_fixed);
+                }
+                return;
+            }
+            "report_problem" => {
+                let _ = self.create_tab("https://github.com/eugmars825/vela-browser/issues/new", None, TabGroupKind::Today, window, #[cfg(target_os = "linux")] gtk_fixed);
+                return;
+            }
             "tab_next" | "tab_prev" => {
                 let sp_tabs: Vec<String> = self
                     .tabs
@@ -1583,12 +1596,13 @@ impl VelaState {
                                     .filter(|s| !s.is_empty())
                             })
                             .unwrap_or_else(|| format!("download-{}", Utc::now().timestamp()));
-                        let dest = dl_base.join(&fname);
-                        *dl_path = dest.clone();
+                        let final_dest = dl_base.join(&fname);
+                        let part_dest = dl_base.join(format!("{fname}.download"));
+                        *dl_path = part_dest.clone();
                         let _ = proxy_dl_s.send_event(UserEvent::DownloadStarted {
                             url: dl_url,
                             filename: fname,
-                            path: dest.to_string_lossy().to_string(),
+                            path: final_dest.to_string_lossy().to_string(),
                         });
                         true
                     })
