@@ -36,7 +36,7 @@ use uuid::Uuid;
 use vela_core::adblock::normalize_host;
 use vela_core::models::*;
 use vela_core::{
-    ProcessMemoryInspector, TrackerBlocker, VelaDatabase, detect_chromium_binary,
+    ProcessMemoryInspector, TrackerBlocker, VelaDatabase,
     detect_firefox_binary,
 };
 use wry::{Rect, WebContext, WebViewBuilder};
@@ -237,7 +237,7 @@ fn main() {
         .or_else(|| spaces.first().map(|s| s.id.clone()))
         .unwrap_or_else(|| "space-personal".to_string());
     let ff_bin = detect_firefox_binary();
-    let chrome_ok = cfg!(target_os = "windows") || detect_chromium_binary().is_some();
+    let chrome_ok = true;
 
     let telemetry = SharedTelemetry::default();
     if let Some(port) = cli.automation_port {
@@ -335,6 +335,7 @@ fn main() {
         clip_mode: "raw".to_string(),
         is_fullscreen: false,
         html_fullscreen: false,
+        always_on_top: false,
         fullscreen_flag,
         custom_shortcuts,
         perm_cache,

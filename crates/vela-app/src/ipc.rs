@@ -532,6 +532,45 @@ impl VelaState {
                 }
                 json!({ "ok": true, "url": u })
             }
+            "copy_active_url_markdown" => {
+                let active_tab = self
+                    .active_tab_id
+                    .as_ref()
+                    .and_then(|id| self.tabs.iter().find(|t| &t.id == id));
+                let u = msg
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| active_tab.map(|t| t.url.clone()))
+                    .unwrap_or_default();
+                let title = msg
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.to_string())
+                    .or_else(|| active_tab.map(|t| t.title.clone()))
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| u.clone());
+                if !u.is_empty() {
+                    let md = format!("[{}]({})", title.replace(']', "\\]"), u);
+                    copy_to_clipboard(&md);
+                    self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Copied Markdown link" }));
+                    return json!({ "ok": true, "markdown": md });
+                }
+                json!({ "ok": false })
+            }
+            "toggle_always_on_top" => {
+                self.always_on_top = !self.always_on_top;
+                window.set_always_on_top(self.always_on_top);
+                let msg_txt = if self.always_on_top {
+                    "Window pinned on top"
+                } else {
+                    "Window unpinned"
+                };
+                self.push_js(&self.sidebar_wv, "toast", json!({ "message": msg_txt }));
+                self.broadcast_state(window);
+                json!({ "ok": true, "always_on_top": self.always_on_top })
+            }
             "new_tab" => {
                 self.hide_cmd_panel();
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("about:blank");
@@ -1908,12 +1947,21 @@ impl VelaState {
             "open_overlay" => {
                 self.hide_cmd_panel();
                 let view = msg.get("view").and_then(|v| v.as_str()).unwrap_or("home");
+                let step = msg.get("step").and_then(|v| v.as_u64());
+                let filter = msg.get("filter").and_then(|v| v.as_str());
                 self.overlay_view = Some(view.to_string());
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 if view == "home" {
                     self.push_home_data();
                 }
-                self.push_overlay_js( "view", json!({ "view": view, "snapshot": self.snapshot_json(window) }));
+                let mut payload = json!({ "view": view, "snapshot": self.snapshot_json(window) });
+                if let Some(st) = step {
+                    payload["step"] = json!(st);
+                }
+                if let Some(flt) = filter {
+                    payload["filter"] = json!(flt);
+                }
+                self.push_overlay_js("view", payload);
                 self.broadcast_state(window);
                 json!({ "ok": true, "view": view })
             }

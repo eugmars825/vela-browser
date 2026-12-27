@@ -254,6 +254,7 @@ pub fn init_macos_menu(
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("open_find", "Find on Page...", true, accel(cmd, Code::KeyF)),
             &MenuItem::with_id("copy_url", "Copy Active URL", true, accel(cmd_shift, Code::KeyC)),
+            &MenuItem::with_id("copy_url_markdown", "Copy Link as Markdown", true, accel(cmd_alt, Code::KeyC)),
         ],
     )
     .expect("edit menu");
@@ -266,6 +267,7 @@ pub fn init_macos_menu(
             &MenuItem::with_id("reload", "Reload Page", true, accel(cmd, Code::KeyR)),
             &MenuItem::with_id("reader_mode", "Reader Mode", true, accel(cmd_shift, Code::KeyR)),
             &MenuItem::with_id("focus_mode", "Focus Curtain", true, accel(cmd_shift, Code::KeyF)),
+            &MenuItem::with_id("mute_tab", "Mute / Unmute Tab", true, accel(cmd_alt, Code::KeyM)),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("tab_next", "Next Tab", true, None),
             &MenuItem::with_id("tab_prev", "Previous Tab", true, None),
@@ -292,6 +294,8 @@ pub fn init_macos_menu(
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("reopen_closed", "Reopen Closed Tab", true, accel(cmd_shift, Code::KeyT)),
             &MenuItem::with_id("open_history", "Show All History", true, accel(cmd, Code::KeyY)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("open_clear_data", "Clear Browsing Data...", true, None),
         ],
     )
     .expect("history menu");
@@ -342,6 +346,7 @@ pub fn init_macos_menu(
         &[
             &PredefinedMenuItem::minimize(None),
             &PredefinedMenuItem::zoom(None),
+            &MenuItem::with_id("toggle_always_on_top", "Keep on Top", true, None),
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::bring_all_to_front(None),
         ],
@@ -353,6 +358,7 @@ pub fn init_macos_menu(
         true,
         &[
             &MenuItem::with_id("open_welcome", "Welcome Tutorial", true, None),
+            &MenuItem::with_id("open_shortcuts", "Keyboard Shortcuts", true, None),
             &MenuItem::with_id("open_home", "Vela Home", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("check_updates", "Check for Updates...", true, None),

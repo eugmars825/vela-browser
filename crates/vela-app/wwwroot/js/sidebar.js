@@ -117,6 +117,7 @@ function openTabMenu(e, tab) {
     <button class="ctx-item" data-act="pin" type="button">${icon("pin")}<span>${isPinned ? "Unpin to Today" : "Pin to Space"}</span></button>
     ${otherSpaces.slice(0, 3).map((sp) => `<button class="ctx-item" data-act="move:${esc(sp.id)}" type="button">${icon(sp.icon)}<span>Move to ${esc(sp.name)}</span></button>`).join("")}
     <button class="ctx-item" data-act="copy" type="button">${icon("copy")}<span>Copy URL</span></button>
+    <button class="ctx-item" data-act="copy_md" type="button">${icon("copy")}<span>Copy Link as Markdown</span></button>
     <button class="ctx-item" data-act="dup" type="button">${icon("plus")}<span>Duplicate Tab</span></button>
     ${tab.sleep_state !== "hibernated" ? `<button class="ctx-item" data-act="sleep" type="button">${icon("sleep")}<span>Sleep (0 MB)</span></button>` : ""}
     <div class="ctx-sep"></div>
@@ -144,6 +145,7 @@ function openTabMenu(e, tab) {
       else if (a === "pin") post("move_tab", { tab_id: tab.id, group: isPinned ? "today" : "pinned" });
       else if (a.startsWith("move:")) post("move_tab", { tab_id: tab.id, space_id: a.slice(5) });
       else if (a === "copy") post("copy_active_url", { url: tab.url });
+      else if (a === "copy_md") post("copy_active_url_markdown", { url: tab.url, title: tab.title });
       else if (a === "dup") post("duplicate_tab", { tab_id: tab.id });
       else if (a === "sleep") post("sleep_tab", { tab_id: tab.id });
       else if (a === "close_others") post("close_other_tabs", { tab_id: tab.id });
@@ -289,7 +291,7 @@ function render() {
       <div class="mac-traffic-spacer" id="mac-traffic-spacer" aria-hidden="true"></div>
       <div class="sb-poster-strip">
         <button class="brand-mark" id="btn-brand-home" type="button" title="Home" aria-label="Open Home page">${icon("vela")}</button>
-        <button class="icon-btn active" id="btn-collapse" type="button" title="Expand sidebar (${mod}+S)" aria-label="Expand sidebar" aria-pressed="true">${icon("collapse")}</button>
+        <button class="icon-btn active" id="btn-collapse" type="button" title="Expand sidebar (${mod}+B)" aria-label="Expand sidebar" aria-pressed="true">${icon("collapse")}</button>
       </div>
       <div class="mini-actions">
         <button class="icon-btn" id="btn-omnibox" type="button" title="Search (${mod}+L)" aria-label="Open command bar">${icon("search")}</button>

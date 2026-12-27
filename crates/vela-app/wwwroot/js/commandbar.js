@@ -45,6 +45,8 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Import Old Browser Data", subtitle: "> import", action: "open_overlay", view: "migrate" },
   { kind: "action", title: "Switch Active Tab Core", subtitle: "> switch core", action: "switch_engine" },
   { kind: "action", title: "Hibernate Idle Tabs & Trim RAM", subtitle: "> trim", action: "trim_ram" },
+  { kind: "action", title: "Copy Link as Markdown (Ctrl+Alt+C)", subtitle: "> copy markdown", action: "copy_active_url_markdown" },
+  { kind: "action", title: "Keep Window on Top", subtitle: "> keep on top", action: "toggle_always_on_top" },
   { kind: "action", title: "Check for Updates", subtitle: "> updates", action: "check_for_updates" },
 ];
 
@@ -58,7 +60,9 @@ function esc(s) {
 }
 
 function formatCmdTitle(title) {
-  return modKey === "⌘" ? String(title || "").replaceAll("Ctrl+", "⌘+") : String(title || "");
+  return modKey === "⌘"
+    ? String(title || "").replaceAll("Ctrl+", "⌘+").replaceAll("Alt+", "⌥+")
+    : String(title || "");
 }
 
 function renderResults() {

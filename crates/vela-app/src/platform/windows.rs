@@ -772,6 +772,8 @@ pub fn webview_attach_accelerators(
             }
         } else if is_ctrl && is_alt {
             match vk {
+                0x43 => Some("copy_url_markdown"),
+                0x4D => Some("mute_tab"),
                 0xBB | 0x6B => Some("ui_zoom_in"),
                 0xBD | 0x6D => Some("ui_zoom_out"),
                 0x30 | 0x60 => Some("ui_zoom_reset"),

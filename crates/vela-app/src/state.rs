@@ -89,6 +89,7 @@ pub(crate) struct VelaState {
     pub(crate) clip_mode: String,
     pub(crate) is_fullscreen: bool,
     pub(crate) html_fullscreen: bool,
+    pub(crate) always_on_top: bool,
     pub(crate) fullscreen_flag: Arc<AtomicBool>,
     pub(crate) custom_shortcuts: Arc<Mutex<HashMap<String, String>>>,
     pub(crate) perm_cache: Arc<Mutex<HashMap<(String, String), String>>>,
@@ -531,6 +532,17 @@ impl VelaState {
             "print_page" => ("print_page", json!({})),
             "toggle_private_space" => ("toggle_private_space", json!({})),
             "copy_url" => ("copy_active_url", json!({})),
+            "copy_url_markdown" => ("copy_active_url_markdown", json!({})),
+            "toggle_always_on_top" => ("toggle_always_on_top", json!({})),
+            "mute_tab" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    ("toggle_mute_tab", json!({ "tab_id": tid }))
+                } else {
+                    return;
+                }
+            }
+            "open_shortcuts" => ("open_overlay", json!({ "view": "welcome", "step": 3 })),
+            "open_clear_data" => ("open_overlay", json!({ "view": "settings", "filter": "clear" })),
             "all_tabs" => ("open_overlay", json!({ "view": "tabs" })),
             "nav_back" => ("nav_back", json!({})),
             "nav_forward" => ("nav_forward", json!({})),
@@ -2233,15 +2245,23 @@ impl VelaState {
             url.to_string()
         };
         let bar_h = self.effective_float_bar_h(is_peek);
-        let (w, h, title, bar_url) = if is_peek {
-            (920.0, 660.0, "Vela Peek", "vela://localhost/peek.html")
-        } else {
-            (520.0, 680.0, "Vela Mini", "vela://localhost/mini.html")
-        };
         let ppos = parent.outer_position().unwrap_or_default();
         let pscale = parent.scale_factor();
         let psize = parent.inner_size().to_logical::<f64>(pscale);
-        let fx = (ppos.x as f64 / pscale) + (psize.width - w) / 2.0;
+        let (w, h, title, bar_url) = if is_peek {
+            let pw = (psize.width * 0.72).clamp(480.0, 920.0);
+            let ph = (psize.height * 0.80).clamp(420.0, 660.0);
+            (pw, ph, "Vela Peek", "vela://localhost/peek.html")
+        } else {
+            (520.0, 680.0, "Vela Mini", "vela://localhost/mini.html")
+        };
+        let sb_clear = if is_peek && !self.sidebar_collapsed && psize.width >= 760.0 {
+            self.sidebar_width as f64 + 16.0
+        } else {
+            0.0
+        };
+        let content_w = (psize.width - sb_clear).max(w);
+        let fx = (ppos.x as f64 / pscale) + sb_clear + (content_w - w) / 2.0;
         let fy = (ppos.y as f64 / pscale) + (psize.height - h) / 2.0;
 
         let mut fw_builder = WindowBuilder::new()

@@ -214,6 +214,10 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
   font-size: 13px;
   font-weight: 700;
   color: var(--poster-bone);
+  background: rgba(24, 15, 10, 0.48);
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 236, 224, 0.14);
   text-shadow: 1px 1px 0 var(--poster-burn);
 }
 .poster-cta-row {
@@ -882,7 +886,7 @@ svg.icon { width: 15px; height: 15px; flex-shrink: 0; display: block; }
 .ctx-item.danger { color: var(--status-error); }
 .ctx-sep { height: 1px; background: var(--border-subtle); margin: 3px 6px; }
 
-.toast-bar { position: fixed; bottom: 52px; left: 10px; right: 10px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--surface-elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-elevated); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; z-index: 90; animation: blurFadeIn var(--dur-mid) var(--ease-out-expo) both; }
+.toast-bar { position: fixed; bottom: 134px; left: 10px; right: 10px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--surface-elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-elevated); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; z-index: 90; animation: blurFadeIn var(--dur-mid) var(--ease-out-expo) both; }
 .toast-bar.hidden { display: none; }
 .toast-undo { font-size: 11px; font-weight: 800; color: var(--action-primary); padding: 2px 7px; }
 
@@ -1528,7 +1532,7 @@ html[data-theme^="glass-"] .home-greeting {
 html[data-theme^="glass-"] .ov-title { font-size: 30px; font-weight: 700; margin: 20px 0 6px; }
 html[data-theme^="glass-"] .poster-wordmark { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; text-shadow: none; }
 html[data-theme^="glass-"] .poster-slogan { font-size: clamp(32px, 5vw, 52px); font-weight: 700; text-shadow: none; }
-html[data-theme^="glass-"] .poster-sub { text-shadow: none; font-weight: 500; color: var(--text-secondary); }
+html[data-theme^="glass-"] .poster-sub { text-shadow: none; font-weight: 500; color: var(--text-secondary); background: transparent; border-color: transparent; padding: 0; }
 html[data-theme^="glass-"] .stat-val { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
 html[data-theme^="glass-"] .ram-total { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 html[data-theme^="glass-"] .notes-hdr-title { font-size: 15px; font-weight: 700; letter-spacing: 0; }
@@ -2008,6 +2012,11 @@ html[data-os="macos"] .sidebar-root:not(.mini) .sb-poster-strip {
   height: 38px;
   min-height: 38px;
   padding: 0 8px 0 calc(78px / var(--ui-zoom-scale, 1));
+  justify-content: flex-end;
+}
+html[data-os="macos"] .sidebar-root:not(.mini) .brand-mark { display: none; }
+html[data-os="macos"] .sidebar-root.mini {
+  border-top: 1px solid var(--border-subtle);
 }
 html[data-os="macos"] .sidebar-root.mini .mac-traffic-spacer,
 html[data-os="macos"] .sidebar-root.mini .sb-poster-strip {
@@ -2060,9 +2069,12 @@ html[data-os="macos"] #mini-close { display: none; }
 .tour-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); padding: 0; }
 .tour-dot.active { width: 20px; border-radius: var(--radius-pill); background: var(--action-primary); }
 .tour-confirm { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius-md); background: var(--status-warning-bg); border: 1px solid var(--status-warning); font-size: 12px; font-weight: 600; color: var(--text-primary); }
-.tour-body { min-height: 52px; }
+.tour-body { min-height: 92px; }
 .tour-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
-.tour-kbd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.tour-kbd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 680px) {
+  .tour-kbd-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+}
 .tour-kbd-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-base); border: 1px solid var(--border-subtle); font-size: 12px; font-weight: 600; color: var(--text-primary); }
 .kbd-cap { display: inline-block; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-elevated); border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: var(--text-primary); }
 

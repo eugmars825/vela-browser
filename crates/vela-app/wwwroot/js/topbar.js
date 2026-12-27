@@ -50,7 +50,7 @@ function mount() {
   root.innerHTML = `
     ${inTopbar ? `
       <div class="tb-nav-group">
-        <button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+S)" aria-label="Expand sidebar">${icon("collapse")}</button>
+        <button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+B)" aria-label="Expand sidebar">${icon("collapse")}</button>
         <button class="icon-btn" id="tb-back" type="button" title="Back (${alt}+Left)" aria-label="Back">${icon("back")}</button>
         <button class="icon-btn" id="tb-fwd" type="button" title="Forward (${alt}+Right)" aria-label="Forward">${icon("forward")}</button>
         <button class="icon-btn" id="tb-reload" type="button" title="Reload (${mod}+R)" aria-label="Reload">${icon("reload")}</button>
@@ -63,7 +63,7 @@ function mount() {
         <button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>
         <button class="tb-url-copy" id="tb-copy" type="button" title="Copy URL (${mod}+Shift+C)" aria-label="Copy current URL">${icon("copy")}</button>
       </form>
-    ` : `<button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+S)" aria-label="Expand sidebar">${icon("collapse")}</button><div class="tb-drag-spacer"></div>`}
+    ` : `<button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+B)" aria-label="Expand sidebar">${icon("collapse")}</button><div class="tb-drag-spacer"></div>`}
     <div class="tb-actions">
       ${!inTopbar ? `<button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>` : ""}
       <button class="tb-chip tb-zoom-pill hidden" id="tb-ui-zoom-pill" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">UI 100%</button>

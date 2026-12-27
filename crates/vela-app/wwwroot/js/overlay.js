@@ -438,7 +438,7 @@ function renderHome() {
           <form class="home-search-form" id="home-search-form" role="search">
             ${icon("search")}
             <input id="home-search" class="home-search-input" type="text" value="${esc(homeSearchDraft)}" placeholder="Search the web or enter a URL..." autocomplete="off" spellcheck="false" aria-label="Home search or URL" />
-            <button class="btn-secondary home-search-split" id="home-split-search" type="button" title="Search two engines side-by-side (Alt+Enter)" aria-label="Split search">${icon("compare")}<span>Split</span></button>
+            <button class="btn-secondary home-search-split" id="home-split-search" type="button" title="Search two engines side-by-side (${isMacHost() ? "Option" : "Alt"}+Enter)" aria-label="Split search">${icon("compare")}<span>Split</span></button>
             <button class="slant-btn-primary home-search-go" id="home-search-go" type="submit">Go</button>
           </form>
           <div class="omni-dropdown hidden" id="home-omni-drop" role="listbox" aria-label="Suggestions"></div>
@@ -491,7 +491,7 @@ function renderHome() {
 function renderWelcomeTour() {
   const isMac = isMacHost();
   const modKey = isMac ? "⌘" : "Ctrl";
-  const optKey = isMac ? "Option" : "Alt";
+  const optKey = isMac ? "⌥" : "Alt";
   const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
   const curTheme = state?.settings?.theme || "dust-slant";
   const stepTitles = [
@@ -524,8 +524,11 @@ function renderWelcomeTour() {
         </div>
       </div>`;
   } else if (welcomeStep === 2) {
+    const migrateCopy = isMac
+      ? "Move your bookmarks, history, tabs, and saved logins from Safari, Chrome, Firefox, Arc, or Brave in seconds. Every import can be undone in one click. Vela runs on native WebKit on macOS and can also launch Firefox Core (0 MB while idle) if installed."
+      : "Move your bookmarks, history, tabs, and saved logins from Chrome, Edge, Firefox, Brave, Arc, or Safari in seconds. Every import can be undone in one click. You can also keep both Chrome Core and Firefox Core in one window (Firefox uses 0 MB until you open a tab with it).";
     stepBody = `
-      <p class="muted-copy mb-10">Move your bookmarks, history, tabs, and saved logins from Chrome, Safari, Firefox, Edge, Brave, or Arc in seconds. Every import can be undone in one click. You can also keep both Chrome Core and Firefox Core in one window — Firefox uses 0 MB until you open a tab with it.</p>
+      <p class="muted-copy mb-10">${migrateCopy}</p>
       <div class="row-gap">
         <button class="btn-primary" id="w-tour-import" type="button">${icon("migrate")}<span>Import from Another Browser</span></button>
         <button class="btn-secondary" id="w-tour-settings" type="button">${icon("settings")}<span>Open Settings</span></button>
@@ -538,7 +541,7 @@ function renderWelcomeTour() {
         <div class="tour-kbd-item"><span>Quick actions</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">K</kbd></span></div>
         <div class="tour-kbd-item"><span>Mini sidebar</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">B</kbd></span></div>
         <div class="tour-kbd-item"><span>Bookmark page</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">D</kbd></span></div>
-        <div class="tour-kbd-item"><span>UI zoom</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">${optKey}</kbd> <kbd class="kbd-cap">+/-</kbd></span></div>
+        <div class="tour-kbd-item"><span>UI zoom</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">${optKey}</kbd> <kbd class="kbd-cap">+/-/0</kbd></span></div>
       </div>`;
   }
 
@@ -563,7 +566,7 @@ function renderWelcomeTour() {
           <div class="tour-dots" role="tablist" aria-label="Tutorial steps">
             ${[0, 1, 2, 3].map((i) => `<button class="tour-dot ${i === welcomeStep ? "active" : ""}" type="button" data-tour-dot="${i}" role="tab" aria-selected="${i === welcomeStep}" aria-label="Go to step ${i + 1}"></button>`).join("")}
           </div>
-          <button class="btn-secondary btn-sm" id="w-tour-skip" type="button">Skip Tour</button>
+          ${welcomeStep < 3 ? `<button class="btn-secondary btn-sm" id="w-tour-skip" type="button">Skip Tour</button>` : ""}
         </div>
       </div>
       ${confirmBar}
@@ -683,7 +686,7 @@ function renderThemes() {
   ];
   const statusActive = nativeGlass && curMat !== "solid" && cur.startsWith("glass-");
   const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
-  const zoomHint = isMacHost() ? "Cmd+Option+- / + / 0" : "Ctrl+Alt+- / + / 0";
+  const zoomHint = isMacHost() ? "⌘+⌥+- / + / 0" : "Ctrl+Alt+- / + / 0";
   const tok = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const defCanvas = tok("--swatch-gd-canvas") || tok("--surface-base");
   const defPanel = tok("--swatch-gd-panel") || tok("--surface-card");
@@ -1013,7 +1016,7 @@ function renderRam() {
         <div class="slant-pair mt-14">
           <button class="slant-btn-secondary" id="ram-trim-all" type="button">${icon("ramTrim")}<span>Hibernate Idle & Trim Now</span></button>
           <button class="btn-secondary" id="ram-sleep-stale" type="button">${icon("sleep")}<span>Sleep Idle (&gt;10m)</span></button>
-          <button class="btn-secondary" id="ram-unload-ff" type="button">${icon("firefox")}<span>Unload Firefox Core (0 MB)</span></button>
+          ${(state?.firefox_available || ffActive) ? `<button class="btn-secondary" id="ram-unload-ff" type="button">${icon("firefox")}<span>Unload Firefox Core (0 MB)</span></button>` : ""}
         </div>
       </div>
       <div class="card">
@@ -1122,8 +1125,16 @@ function renderHistory() {
 
 function renderSettings() {
   const s = state?.settings || {};
+  const isMac = isMacHost();
+  const modKey = isMac ? "⌘" : "Ctrl";
+  const optKey = isMac ? "⌥" : "Alt";
   const uiZoom = Number(s.ui_zoom_pct || 100);
-  const zoomHint = isMacHost() ? "Cmd+Option+- / + / 0" : "Ctrl+Alt+- / + / 0";
+  const zoomHint = isMac ? "⌘+⌥+- / + / 0" : "Ctrl+Alt+- / + / 0";
+  const primaryEngineLine = isMac
+    ? "Primary Engine: Native WebKit (Ready)."
+    : isWinHost()
+      ? `Chrome Core: ${state?.chrome_available ? "Ready" : "Not detected"}.`
+      : "Primary Engine: WebKitGTK (Ready).";
   const nativeGlass = Boolean(state?.supports_native_glass);
   const routes = state?.domain_routes || [];
   const spaces = state?.spaces || [];
@@ -1131,7 +1142,7 @@ function renderSettings() {
   return `
     <div class="animate-in">
       <h1 class="ov-title">Settings</h1>
-      <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. Firefox Core: ${state?.firefox_available ? "Detected" : "Not installed"}. Chrome Core: ${state?.chrome_available ? "Ready" : "Not detected"}.</div>
+      <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. ${primaryEngineLine} Firefox Core: ${state?.firefox_available ? "Detected" : "Not installed"}.</div>
       <div class="card set-search-bar">
         <input id="set-search" class="field-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings (e.g. zoom, theme, sleep, cookies, import)..." aria-label="Search settings" />
       </div>
@@ -1213,7 +1224,7 @@ function renderSettings() {
           })}
         </div>
         <div class="data-row">
-          <div><strong>Default Browser &amp; External Links</strong><div class="muted-copy">Register Vela so links clicked in Slack, Discord, VS Code, or email open inside your existing window.</div></div>
+          <div><strong>Default Browser &amp; External Links</strong><div class="muted-copy">Register Vela so links clicked in ${isMac ? "Mail, Messages, Slack, or VS Code" : "Slack, Discord, VS Code, or email"} open inside your existing window.</div></div>
           <button class="btn-${state?.default_browser_registered ? "secondary" : "primary"}" id="set-default-browser" type="button">${state?.default_browser_registered ? "Registered (Open Default Apps)" : "Register & Set Default"}</button>
         </div>
         <div class="data-row">
@@ -1238,7 +1249,7 @@ function renderSettings() {
         <div class="data-row row-top">
           <div class="flex-field-wide">
             <strong>Focus Curtain Blocked Domains</strong>
-            <div class="muted-copy mb-6">Comma-separated hosts blocked while Focus Curtain (Ctrl+Shift+F) is active.</div>
+            <div class="muted-copy mb-6">Comma-separated hosts blocked while Focus Curtain (${modKey}+Shift+F) is active.</div>
             <div class="row-gap">
               <input id="set-focus-domains" class="field-input flex-field" type="text" value="${esc((s.focus_blocked_domains || []).join(", "))}" placeholder="x.com, reddit.com, youtube.com" aria-label="Focus mode blocked domains" />
               <button class="btn-secondary" id="set-focus-domains-save" type="button">Save</button>
@@ -1261,7 +1272,7 @@ function renderSettings() {
           </div>
         </div>
         <div class="data-row">
-          <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.0")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
+          <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.1")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
           <div class="row-gap">
             ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
             <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
@@ -1392,21 +1403,21 @@ function renderSettings() {
 
       <div class="card">
         <strong class="card-title">${icon("settings")} Keyboard Shortcuts</strong>
-        <p class="muted-copy mb-8">Customize combos (e.g. Ctrl+Shift+B, Alt+S, F9). Leave blank to use default.</p>
+        <p class="muted-copy mb-8">Customize combos (e.g. ${modKey}+Shift+B, ${optKey}+S, F9). Leave blank to use default.</p>
         <div class="grid-2">
           ${[
-            ["toggle_sidebar", "Mini Sidebar", "Ctrl+B"],
-            ["focus_url", "Focus URL Bar", "Ctrl+L"],
-            ["new_tab", "New Tab", "Ctrl+T"],
-            ["new_window", "New Window", "Ctrl+N"],
-            ["command_bar", "Command Bar", "Ctrl+K"],
-            ["toggle_notes", "Toggle Notes", "Ctrl+Shift+N"],
-            ["switch_engine", "Switch Core", "Ctrl+Shift+E"],
-            ["toggle_fullscreen", "Fullscreen", "F11"],
-            ["focus_mode", "Focus Curtain", "Ctrl+Shift+F"],
-            ["print_page", "Print / PDF", "Ctrl+P"],
-            ["reader_mode", "Reader Mode", "Ctrl+Shift+R"],
-            ["capture_page", "Page Capture", "Ctrl+Shift+S"],
+            ["toggle_sidebar", "Mini Sidebar", `${modKey}+B`],
+            ["focus_url", "Focus URL Bar", `${modKey}+L`],
+            ["new_tab", "New Tab", `${modKey}+T`],
+            ["new_window", "New Window", `${modKey}+N`],
+            ["command_bar", "Command Bar", `${modKey}+K`],
+            ["toggle_notes", "Toggle Notes", `${modKey}+Shift+N`],
+            ["switch_engine", "Switch Core", `${modKey}+Shift+E`],
+            ["toggle_fullscreen", "Fullscreen", isMac ? "⌃⌘F" : "F11"],
+            ["focus_mode", "Focus Curtain", `${modKey}+Shift+F`],
+            ["print_page", "Print / PDF", `${modKey}+P`],
+            ["reader_mode", "Reader Mode", `${modKey}+Shift+R`],
+            ["capture_page", "Page Capture", `${modKey}+Shift+S`],
           ].map(([act, lbl, def]) => `
             <div>
               <label class="field-label" for="sc-${act}">${lbl} (default ${def})</label>
@@ -2080,10 +2091,16 @@ function render() {
   lastRenderedView = currentView;
 }
 
-function switchView(v, syncHost = true) {
+function switchView(v, syncHost = true, step = undefined, filter = undefined) {
   currentView = v;
   feedbackMsg = "";
-  if (v === "welcome") { welcomeStep = 0; welcomeSkipConfirm = false; }
+  if (v === "welcome") {
+    welcomeStep = Number.isInteger(step) ? Math.max(0, Math.min(3, step)) : 0;
+    welcomeSkipConfirm = false;
+  }
+  if (v === "settings") {
+    settingsFilter = typeof filter === "string" ? filter : "";
+  }
   if (syncHost) post("sync_overlay_view", { view: v });
   if (v === "home") { post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
   if (v === "migrate") post("migration_detect");
@@ -2099,7 +2116,7 @@ function switchView(v, syncHost = true) {
 on("view", (d) => {
   initializedView = true;
   if (d.snapshot) state = d.snapshot;
-  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"), false);
+  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"), false, d.step, d.filter);
 });
 on("state", (snap) => {
   state = snap;

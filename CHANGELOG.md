@@ -2,6 +2,14 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.3.1] - 2026-12-27
+
+### Native macOS Refinements & UX Audit Fixes
+- **Removed `VELA` Logo Wordmark on macOS Sidebar:** Hidden `#btn-brand-home` on macOS expanded sidebar while keeping the draggable 38px header strip and right-aligned utility controls (`All Tabs`, `Private`, `Mini Sidebar`) clear of traffic lights. Added a subtle top hairline on the macOS mini rail below the traffic lights.
+- **Native macOS Menu Additions:** Added `Copy Link as Markdown` (`⌥⌘C` / `Ctrl+Alt+C`, also in tab context menu and Command Bar), `Mute / Unmute Tab` (`⌥⌘M` / `Ctrl+Alt+M`), `Keep on Top` (`Window` menu + Command Bar), `Clear Browsing Data...` (`History` menu), and `Keyboard Shortcuts` (`Help` menu, opens Welcome tutorial directly at Step 4).
+- **Platform-Honest Engine Labels & Shortcut Polish:** Treated the built-in `wry` web engine as ready on all platforms (`chrome_ok = true`), displayed `Native WebKit (Ready)` on macOS and `WebKitGTK (Ready)` on Linux inside Settings, hid `Unload Firefox Core (0 MB)` when Firefox is not installed or running, fixed `Expand sidebar` tooltip mismatch (`mod+S` to `mod+B`), replaced remaining hardcoded `Ctrl+`/`Alt+` strings in `overlay.js` and `commandbar.js` with `⌘`/`⌥` on macOS, and tailored macOS default-browser and migration copy.
+- **Welcome Tutorial, Contrast & Viewport Fixes:** Preserved the **Dust Slant** palette while adding a subtle dark scrim under `.poster-sub` for crisp WCAG contrast over hero silhouettes, brightened Dust Slant `--engine-chrome` (`#ff9e70`) and `--engine-firefox` (`#ff98ca`) pills, locked `.tour-body` height (`92px`) across Steps 1 to 4, balanced the Step 4 shortcut grid into 3 columns, hid `Skip Tour` on Step 4, clamped and sidebar-cleared Peek window bounds on laptop viewports, and lifted `.toast-bar` above the sidebar RAM card (`bottom: 134px`).
+
 ## [0.3.0] - 2026-12-26
 
 ### Sheer Achromatic Glass & Native Windows 11 DWM

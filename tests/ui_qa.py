@@ -101,7 +101,7 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.3.0",
+    "app_version": "0.3.1",
     "supports_native_glass": True,
     "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
@@ -1329,17 +1329,22 @@ def main():
             page.wait_for_timeout(25)
             mac_sb = page.evaluate("""() => {
               const strip = document.querySelector('.sb-poster-strip').getBoundingClientRect();
-              const brand = document.getElementById('btn-brand-home').getBoundingClientRect();
+              const brand = document.getElementById('btn-brand-home');
+              const brandStyle = getComputedStyle(brand);
+              const nav = document.querySelector('.nav-controls').getBoundingClientRect();
               return {
                 os: document.documentElement.dataset.os,
                 stripH: Math.round(strip.height),
-                brandLeft: brand.left,
+                brandDisplay: brandStyle.display,
+                brandW: brand.getBoundingClientRect().width,
+                navLeft: nav.left,
                 overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
               };
             }""")
             assert mac_sb["os"] == "macos", f"Expected data-os=macos on sidebar ({sb_w}px), got {mac_sb}"
             assert mac_sb["stripH"] == 38, f"Expected 38px header strip on macOS sidebar ({sb_w}px), got {mac_sb}"
-            assert mac_sb["brandLeft"] >= 72, f"Expected brand clear of traffic lights (>=72px) at {sb_w}px, got {mac_sb}"
+            assert mac_sb["brandDisplay"] == "none" and mac_sb["brandW"] == 0, f"Expected Vela logo hidden on macOS sidebar ({sb_w}px), got {mac_sb}"
+            assert mac_sb["navLeft"] >= 72, f"Expected sidebar controls clear of traffic lights (>=72px) at {sb_w}px, got {mac_sb}"
             assert not mac_sb["overflow"], f"Horizontal overflow on macOS sidebar at {sb_w}px: {mac_sb}"
             page.evaluate("""() => {
               window.__posted = [];
@@ -1507,7 +1512,7 @@ def main():
             page.wait_for_timeout(20)
             txt = page.inner_text("#ov")
             if view_name in ("settings", "themes"):
-                assert "Cmd+Option+- / + / 0" in txt, f"Expected Cmd+Option hint on macOS {view_name}"
+                assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
                 assert bad not in txt, f"Found Windows copy leak '{bad}' on macOS {view_name}"
         page.evaluate("window.__posted = []")
@@ -1532,7 +1537,7 @@ def main():
         mac_75_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "settings": {**MOCK_STATE["settings"], "ui_zoom_pct": 75}})
         page.set_viewport_size({"width": 256, "height": 820})
         page.goto(f"{base}/sidebar.html")
-        page.wait_for_selector("#btn-brand-home")
+        page.wait_for_selector("#btn-collapse")
         page.wait_for_timeout(30)
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_75_json} }})")
         page.wait_for_timeout(25)
@@ -1562,6 +1567,7 @@ def main():
         page.click("#w-tour-next")
         page.wait_for_selector("#w-tour-finish")
         assert "Step 4 of 4" in page.inner_text("#w-tour-card")
+        assert page.locator("#w-tour-skip").count() == 0, "Expected Skip Tour hidden on Step 4"
 
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-search")
