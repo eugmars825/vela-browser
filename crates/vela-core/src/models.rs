@@ -415,6 +415,27 @@ fn default_zoom_pct() -> u32 {
     100
 }
 
+pub const UI_ZOOM_STEPS: &[u32] = &[75, 80, 90, 100, 110, 120, 130, 140, 150];
+
+pub fn default_ui_zoom_pct() -> u32 {
+    100
+}
+
+pub fn clamp_ui_zoom_pct(pct: u32) -> u32 {
+    pct.clamp(75, 150)
+}
+
+pub fn step_ui_zoom(cur: u32, delta: i32) -> u32 {
+    let clamped = clamp_ui_zoom_pct(cur);
+    if delta > 0 {
+        UI_ZOOM_STEPS.iter().copied().find(|&s| s > clamped).unwrap_or(150)
+    } else if delta < 0 {
+        UI_ZOOM_STEPS.iter().rev().copied().find(|&s| s < clamped).unwrap_or(75)
+    } else {
+        clamped
+    }
+}
+
 fn default_window_material() -> String {
     "mica".to_string()
 }
@@ -433,6 +454,8 @@ pub struct RamSettings {
     pub theme: String, // dust-slant | glass-dark | glass-light | night-sky | warm-paper | custom
     #[serde(default = "default_window_material")]
     pub window_material: String, // mica | mica-alt | acrylic | solid
+    #[serde(default = "default_ui_zoom_pct")]
+    pub ui_zoom_pct: u32, // 75..=150, default 100
     pub default_engine: CoreEngine,
     pub auto_archive_hours: u64, // 0 = off, default 12
     #[serde(default = "default_url_bar_location")]
@@ -487,6 +510,7 @@ impl Default for RamSettings {
             dock_mode: DockMode::Embed,
             theme: "dust-slant".to_string(),
             window_material: default_window_material(),
+            ui_zoom_pct: default_ui_zoom_pct(),
             default_engine: CoreEngine::Chrome,
             auto_archive_hours: 12,
             url_bar_location: default_url_bar_location(),

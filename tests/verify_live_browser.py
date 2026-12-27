@@ -762,6 +762,17 @@ def main():
             assert len(vis_after_nav) == 0, f"Expected Vela Command Bar HWND hidden after navigate, still visible: {vis_after_nav}"
             results.append("17j. Topbar omnibox Win32 HWND opens & hides cleanly on omnibox_close and navigate OK")
 
+        z_up = http_post(f"{base_api}/command", {"action": "set_ui_zoom", "delta": 1})
+        assert z_up.get("ok") and z_up.get("ui_zoom_pct") == 110, z_up
+        assert http_get(f"{base_api}/state")["snapshot"]["settings"]["ui_zoom_pct"] == 110
+        z_set = http_post(f"{base_api}/command", {"action": "set_ui_zoom", "zoom_pct": 80})
+        assert z_set.get("ok") and z_set.get("ui_zoom_pct") == 80, z_set
+        assert http_get(f"{base_api}/state")["snapshot"]["settings"]["ui_zoom_pct"] == 80
+        z_rst = http_post(f"{base_api}/command", {"action": "set_ui_zoom", "reset": True})
+        assert z_rst.get("ok") and z_rst.get("ui_zoom_pct") == 100, z_rst
+        assert http_get(f"{base_api}/state")["snapshot"]["settings"]["ui_zoom_pct"] == 100
+        results.append("17k. Interface zoom IPC (100 -> 110 -> 80 -> 100) persists cleanly OK")
+
         try:
             http_post(f"{base_api}/command", {"action": "quit"}, timeout=3.0)
         except Exception:

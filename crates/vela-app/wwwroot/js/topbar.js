@@ -60,6 +60,7 @@ function mount() {
     ` : `<div class="tb-drag-spacer"></div>`}
     <div class="tb-actions">
       ${!inTopbar ? `<button class="tb-chip tb-zoom-pill hidden" id="tb-zoom-pill" type="button" title="Reset page zoom to 100%" aria-label="Reset page zoom">100%</button>` : ""}
+      <button class="tb-chip tb-zoom-pill hidden" id="tb-ui-zoom-pill" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">UI 100%</button>
       <button class="tb-chip store-cta hidden" id="tb-install-ext" type="button" title="Install extension directly into Vela">${icon("extensions")}<span>Install</span></button>
       <div class="tb-ext-pins" id="tb-ext-pins" aria-label="Pinned extensions"></div>
       <button class="tb-chip icon-only" id="tb-downloads" type="button" title="Downloads" aria-label="Open Downloads">${icon("download")}<span class="tb-dl-badge hidden" id="tb-dl-badge">0</span></button>
@@ -208,6 +209,10 @@ function mount() {
       if (host) post("update_site_prefs", { host, zoom_pct: 100 });
     };
   }
+  const uiZoomBtn = document.getElementById("tb-ui-zoom-pill");
+  if (uiZoomBtn) {
+    uiZoomBtn.onclick = () => post("set_ui_zoom", { reset: true });
+  }
   document.getElementById("tb-peek").onclick = () => {
     const tab = state?.tabs?.find((t) => t.id === state.active_tab_id);
     const eng = tab?.engine || state?.settings?.default_engine || "chrome";
@@ -352,6 +357,12 @@ function update() {
   if (zoomPill) {
     zoomPill.textContent = `${zoomPct}%`;
     zoomPill.classList.toggle("hidden", Boolean(ov) || zoomPct === 100);
+  }
+  const uiZoomPct = Number(state.settings?.ui_zoom_pct || 100);
+  const uiZoomPill = document.getElementById("tb-ui-zoom-pill");
+  if (uiZoomPill) {
+    uiZoomPill.textContent = `UI ${uiZoomPct}%`;
+    uiZoomPill.classList.toggle("hidden", uiZoomPct === 100);
   }
 
   const splitActive = Boolean(state.split?.active);

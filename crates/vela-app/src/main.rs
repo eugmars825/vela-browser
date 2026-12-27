@@ -74,12 +74,15 @@ fn main() {
     #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::WindowBuilderExtMacOS;
+        let init_tbh = ((TOPBAR_H as f64) * (clamp_ui_zoom_pct(settings.ui_zoom_pct) as f64 / 100.0_f64))
+            .round()
+            .clamp(29.0_f64, 58.0_f64);
         win_builder = win_builder
             .with_decorations(true)
             .with_titlebar_transparent(true)
             .with_title_hidden(true)
             .with_fullsize_content_view(true)
-            .with_traffic_light_inset(LogicalPosition::new(12.0, 22.0));
+            .with_traffic_light_inset(LogicalPosition::new(12.0_f64, (init_tbh - 16.0_f64).max(12.0_f64)));
     }
     if let (Some(wx), Some(wy)) = (settings.window_x, settings.window_y)
         && wx >= -2000 && wx <= 8000 && wy >= -100 && wy <= 4000
@@ -343,7 +346,7 @@ fn main() {
     };
 
     state.apply_theme_to_window(&window);
-    state.layout_viewports(&window, #[cfg(target_os = "linux")] &gtk_fixed);
+    state.apply_ui_zoom(&window, #[cfg(target_os = "linux")] &gtk_fixed);
     state.refresh_ram();
     state.broadcast_state(&window);
 
@@ -402,7 +405,7 @@ fn main() {
                     let sz = pk.window.inner_size().to_logical::<f64>(scale);
                     let w = sz.width.max(200.0);
                     let h = sz.height.max(160.0);
-                    let bar_h = 44.0;
+                    let bar_h = state.effective_float_bar_h(true);
                     let _ = pk.bar_wv.set_bounds(Rect {
                         position: LogicalPosition::new(0.0, 0.0).into(),
                         size: LogicalSize::new(w, bar_h).into(),
@@ -418,7 +421,7 @@ fn main() {
                     let sz = mn.window.inner_size().to_logical::<f64>(scale);
                     let w = sz.width.max(200.0);
                     let h = sz.height.max(160.0);
-                    let bar_h = 46.0;
+                    let bar_h = state.effective_float_bar_h(false);
                     let _ = mn.bar_wv.set_bounds(Rect {
                         position: LogicalPosition::new(0.0, 0.0).into(),
                         size: LogicalSize::new(w, bar_h).into(),

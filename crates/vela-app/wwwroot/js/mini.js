@@ -23,7 +23,7 @@ function render() {
     });
   }
   applyOs(miniData.os_name);
-  applyTheme({ theme: miniData.theme, window_material: miniData.window_material }, miniData.custom_theme, miniData.supports_native_glass);
+  applyTheme({ theme: miniData.theme, window_material: miniData.window_material, ui_zoom_pct: miniData.ui_zoom_pct || 100 }, miniData.custom_theme, miniData.supports_native_glass);
   bar.innerHTML = `
     <span class="pill-tag ${esc(miniData.engine)}">${esc(miniData.engine)}</span>
     <input class="float-url" id="mini-url" type="text" value="${esc(miniData.url)}" aria-label="Mini window URL" />

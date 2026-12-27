@@ -1,5 +1,5 @@
 use crate::assets::{
-    MINI_SIDEBAR_W, NOTES_W, PRIVATE_SPACE_ID, TOPBAR_H, build_styled_webview, copy_to_clipboard,
+    MINI_SIDEBAR_W, NOTES_W, PRIVATE_SPACE_ID, build_styled_webview, copy_to_clipboard,
     make_protocol_handler, theme_is_dark, window_raw_handle_isize,
 };
 use crate::automation::start_mcp_server;
@@ -36,6 +36,11 @@ impl VelaState {
     ) -> Value {
         match action {
             "init" | "get_state" => {
+                if action == "init" && clamp_ui_zoom_pct(self.settings.ui_zoom_pct) != 100 {
+                    let scale = self.ui_zoom_scale();
+                    let _ = self.sidebar_wv.zoom(scale);
+                    let _ = self.topbar_wv.zoom(scale);
+                }
                 self.refresh_ram();
                 if action == "init"
                     && let Some(view) = self.overlay_view.clone()
@@ -193,24 +198,27 @@ impl VelaState {
                                 let inner_pos = window
                                     .inner_position()
                                     .unwrap_or_else(|_| window.outer_position().unwrap_or_default());
-                                let sb_w = if self.sidebar_collapsed { MINI_SIDEBAR_W } else { self.sidebar_width.clamp(200, 360) };
                                 let win_w = (window.inner_size().width as f64 / scale).round() as i32;
                                 let win_h = (window.inner_size().height as f64 / scale).round() as i32;
+                                let ui_scale = self.ui_zoom_scale();
+                                let sb_w = self.effective_sidebar_w(win_w);
+                                let topbar_h = self.effective_topbar_h();
                                 let (raw_x, raw_w) = match (
                                     msg.pointer("/url_rect/left").and_then(|v| v.as_f64()),
                                     msg.pointer("/url_rect/width").and_then(|v| v.as_f64()),
                                 ) {
-                                    (Some(l), Some(w)) if w > 40.0 => (sb_w + l.round() as i32, w.round() as i32),
-                                    _ => (sb_w + 114, (win_w - sb_w - 220).clamp(240, 560)),
+                                    (Some(l), Some(w)) if w > 40.0 => (sb_w + (l * ui_scale).round() as i32, (w * ui_scale).round() as i32),
+                                    _ => (sb_w + (114.0 * ui_scale).round() as i32, (win_w - sb_w - 220).clamp(240, 560)),
                                 };
                                 let avail_w = (win_w - sb_w - 16).max(200);
-                                let pop_w_log = raw_w.clamp(200, avail_w.min(640));
+                                let pop_w_log = raw_w.clamp(200, avail_w.min((640.0 * ui_scale).round() as i32));
                                 let max_x_log = (win_w - pop_w_log - 8).max(8);
                                 let pop_x_log = raw_x.clamp(8, max_x_log);
-                                let max_h_log = (win_h - TOPBAR_H - 20).clamp(120, 380);
-                                let pop_h_log = ((results.len() as i32 * 56) + 14).clamp(70, max_h_log);
+                                let max_h_log = (win_h - topbar_h - 20).clamp(120, (380.0 * ui_scale).round() as i32);
+                                let row_h_log = (56.0 * ui_scale).round() as i32;
+                                let pop_h_log = ((results.len() as i32 * row_h_log) + 14).clamp(70, max_h_log);
                                 let pop_x = inner_pos.x + (pop_x_log as f64 * scale).round() as i32;
-                                let pop_y = inner_pos.y + ((TOPBAR_H + 4) as f64 * scale).round() as i32;
+                                let pop_y = inner_pos.y + ((topbar_h + 4) as f64 * scale).round() as i32;
                                 let pop_w_px = (pop_w_log as f64 * scale).round() as i32;
                                 let pop_h_px = (pop_h_log as f64 * scale).round() as i32;
                                 platform::show_window_no_activate(window_raw_handle_isize(cmd_win), pop_x, pop_y, pop_w_px, pop_h_px);
@@ -222,6 +230,7 @@ impl VelaState {
                                     "results": results,
                                     "theme": self.settings.theme,
                                     "window_material": self.settings.window_material,
+                                    "ui_zoom_pct": self.settings.ui_zoom_pct,
                                     "supports_native_glass": platform::supports_native_glass(),
                                     "custom_theme": self.active_custom_theme()
                                 }));
@@ -1353,6 +1362,7 @@ impl VelaState {
                     let chrome_rgba = self.chrome_bg_rgba();
                     let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
                     let proxy_n = self.proxy.clone();
+                    let topbar_h = self.effective_topbar_h();
                     let nb = WebViewBuilder::new_with_web_context(&mut self.web_context)
                         .with_custom_protocol("vela".into(), make_protocol_handler(self.appearance.clone()))
                         .with_url("vela://localhost/notes.html")
@@ -1368,12 +1378,13 @@ impl VelaState {
                         #[cfg(target_os = "linux")]
                         gtk_fixed,
                         Rect {
-                            position: LogicalPosition::new(900, TOPBAR_H).into(),
+                            position: LogicalPosition::new(900, topbar_h).into(),
                             size: LogicalSize::new(NOTES_W, 600).into(),
                         },
                         Some(chrome_rgba),
                     ) {
                         apply_chrome_webview_appearance(&wv, chrome_rgba, is_dark);
+                        let _ = wv.zoom(self.ui_zoom_scale());
                         self.notes_wv = Some(wv);
                     }
                 }
@@ -1903,6 +1914,62 @@ impl VelaState {
                 self.broadcast_state(window);
                 json!({ "ok": true })
             }
+            "set_ui_zoom" => {
+                let next = if msg.get("reset").and_then(|v| v.as_bool()) == Some(true) {
+                    100
+                } else if let Some(pct) = msg.get("zoom_pct").and_then(|v| v.as_u64()) {
+                    clamp_ui_zoom_pct(pct as u32)
+                } else if let Some(delta) = msg.get("delta").and_then(|v| v.as_i64()) {
+                    step_ui_zoom(self.settings.ui_zoom_pct, delta as i32)
+                } else {
+                    clamp_ui_zoom_pct(self.settings.ui_zoom_pct)
+                };
+                self.settings.ui_zoom_pct = next;
+                let _ = self.db.save_settings(&self.settings);
+                self.apply_ui_zoom(window, #[cfg(target_os = "linux")] gtk_fixed);
+                self.broadcast_state(window);
+                self.push_js(&self.sidebar_wv, "toast", json!({ "message": format!("Interface zoom: {next}%") }));
+                json!({ "ok": true, "ui_zoom_pct": next })
+            }
+            "smart_zoom" => {
+                let delta = msg.get("delta").and_then(|v| v.as_i64()).unwrap_or(0);
+                if self.overlay_view.is_some() || self.active_tab_id.is_none() {
+                    let payload = if delta > 0 {
+                        json!({ "delta": 1 })
+                    } else if delta < 0 {
+                        json!({ "delta": -1 })
+                    } else {
+                        json!({ "reset": true })
+                    };
+                    self.handle_action("set_ui_zoom", &payload, window, event_loop, #[cfg(target_os = "linux")] gtk_fixed)
+                } else if let Some(tid) = self.active_tab_id.clone()
+                    && let Some(t) = self.tabs.iter().find(|x| x.id == tid)
+                {
+                    let host = normalize_host(&t.url);
+                    if host.is_empty() {
+                        json!({ "ok": false })
+                    } else {
+                        let prefs = self.site_prefs_for_host(&host);
+                        let next_z = if delta > 0 {
+                            (prefs.zoom_pct + 10).min(200)
+                        } else if delta < 0 {
+                            prefs.zoom_pct.saturating_sub(10).max(50)
+                        } else {
+                            100
+                        };
+                        self.handle_action(
+                            "update_site_prefs",
+                            &json!({ "host": host, "zoom_pct": next_z }),
+                            window,
+                            event_loop,
+                            #[cfg(target_os = "linux")]
+                            gtk_fixed,
+                        )
+                    }
+                } else {
+                    json!({ "ok": false })
+                }
+            }
             "update_settings" => {
                 if let Some(p) = msg.get("preset").and_then(|v| v.as_str()) {
                     self.settings.apply_preset(match p {
@@ -1916,6 +1983,10 @@ impl VelaState {
                 if let Some(v) = msg.get("max_total_ram_mb").and_then(|v| v.as_u64()) { self.settings.max_total_ram_mb = v.clamp(256, 8192); }
                 if let Some(v) = msg.get("auto_archive_hours").and_then(|v| v.as_u64()) { self.settings.auto_archive_hours = v; }
                 if let Some(v) = msg.get("default_engine").and_then(|v| v.as_str()) { self.settings.default_engine = CoreEngine::from_str_lossy(v); }
+                if let Some(v) = msg.get("ui_zoom_pct").and_then(|v| v.as_u64()) {
+                    self.settings.ui_zoom_pct = clamp_ui_zoom_pct(v as u32);
+                    self.apply_ui_zoom(window, #[cfg(target_os = "linux")] gtk_fixed);
+                }
                 if let Some(v) = msg.get("url_bar_location").and_then(|v| v.as_str()) {
                     self.settings.url_bar_location = if v == "sidebar" { "sidebar".to_string() } else { "topbar".to_string() };
                 }

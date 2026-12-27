@@ -38,6 +38,9 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Toggle Encrypted Notes", subtitle: "> notes", action: "toggle_notes" },
   { kind: "action", title: "Open Mini Window", subtitle: "> mini", action: "open_mini_window" },
   { kind: "action", title: "Open Themes & Custom Builder", subtitle: "> themes", action: "open_overlay", view: "themes" },
+  { kind: "action", title: "Zoom Interface In", subtitle: "> zoom interface in", action: "set_ui_zoom", payload: { delta: 1 } },
+  { kind: "action", title: "Zoom Interface Out", subtitle: "> zoom interface out", action: "set_ui_zoom", payload: { delta: -1 } },
+  { kind: "action", title: "Reset Interface Zoom (100%)", subtitle: "> zoom interface reset", action: "set_ui_zoom", payload: { reset: true } },
   { kind: "action", title: "Open Extensions Manager", subtitle: "> extensions", action: "open_overlay", view: "extensions" },
   { kind: "action", title: "Import Old Browser Data", subtitle: "> import", action: "open_overlay", view: "migrate" },
   { kind: "action", title: "Switch Active Tab Core", subtitle: "> switch core", action: "switch_engine" },
@@ -84,7 +87,7 @@ function submitIndex(i) {
   const item = results[i];
   if (item && item.kind === "action") {
     post("close_command_bar");
-    post(item.action, item.view ? { view: item.view } : {});
+    post(item.action, item.payload || (item.view ? { view: item.view } : {}));
     return;
   }
   if (item) {
@@ -121,7 +124,7 @@ input.addEventListener("keydown", (e) => {
 
 on("open", (data) => {
   inOmniMode = false;
-  applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica" }, data.custom_theme, data.supports_native_glass);
+  applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
   results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 3)];
   selectedIdx = 0;
@@ -132,7 +135,7 @@ on("open", (data) => {
 
 on("omni_mode", (data) => {
   inOmniMode = true;
-  applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica" }, data.custom_theme, data.supports_native_glass);
+  applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");
   results = data.results || [];
   selectedIdx = 0;

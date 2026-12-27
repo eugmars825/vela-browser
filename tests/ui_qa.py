@@ -41,6 +41,7 @@ MOCK_STATE = {
         "dock_mode": "embed",
         "theme": "dust-slant",
         "window_material": "mica",
+        "ui_zoom_pct": 100,
         "default_engine": "chrome",
         "auto_archive_hours": 12,
         "url_bar_location": "topbar",
@@ -1397,6 +1398,99 @@ def main():
             page.wait_for_timeout(15)
             assert any(m.get("action") == "window_drag" and m.get("target") == target_name for m in page.evaluate("window.__posted")), f"macOS {page_name} mousedown did not post window_drag target={target_name}"
         checks.append("macos chrome: native traffic-light insets (topbar/256px/200px/76px mini/peek/mini), hidden Win controls & drag OK")
+
+        # Interface zoom QA (Settings, Themes, Topbar pill, Command Bar, keyboard shortcuts & macOS 75% compensation)
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        zoom_state_100 = json.dumps({**MOCK_STATE, "settings": {**MOCK_STATE["settings"], "ui_zoom_pct": 100}})
+        zoom_state_75 = json.dumps({**MOCK_STATE, "settings": {**MOCK_STATE["settings"], "ui_zoom_pct": 75}})
+        zoom_state_150 = json.dumps({**MOCK_STATE, "settings": {**MOCK_STATE["settings"], "ui_zoom_pct": 150}})
+        zoom_state_120 = json.dumps({**MOCK_STATE, "settings": {**MOCK_STATE["settings"], "ui_zoom_pct": 120}})
+        page.wait_for_timeout(30)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {zoom_state_100} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-ui-zoom-in")
+        for sel, key, val in [
+            ("#set-ui-zoom-in", "delta", 1),
+            ("#set-ui-zoom-out", "delta", -1),
+            ("#set-ui-zoom-reset", "reset", True),
+        ]:
+            page.evaluate("window.__posted = []")
+            page.click(sel)
+            page.wait_for_timeout(15)
+            assert any(m.get("action") == "set_ui_zoom" and m.get(key) == val for m in page.evaluate("window.__posted")), f"Settings {sel} failed"
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {zoom_state_75} }})")
+        assert page.is_disabled("#set-ui-zoom-out"), "Expected #set-ui-zoom-out disabled at 75%"
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {zoom_state_150} }})")
+        assert page.is_disabled("#set-ui-zoom-in"), "Expected #set-ui-zoom-in disabled at 150%"
+
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {zoom_state_100} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'themes' } })")
+        page.wait_for_selector("#th-ui-zoom-in")
+        for sel, key, val in [
+            ("#th-ui-zoom-in", "delta", 1),
+            ("#th-ui-zoom-out", "delta", -1),
+            ("#th-ui-zoom-reset", "reset", True),
+        ]:
+            page.evaluate("window.__posted = []")
+            page.click(sel)
+            page.wait_for_timeout(15)
+            assert any(m.get("action") == "set_ui_zoom" and m.get(key) == val for m in page.evaluate("window.__posted")), f"Themes {sel} failed"
+
+        page.evaluate("window.__posted = []")
+        page.keyboard.press("Control+Alt+Equal")
+        page.keyboard.press("Control+Alt+Minus")
+        page.keyboard.press("Control+Alt+0")
+        page.wait_for_timeout(20)
+        z_msgs = [m for m in page.evaluate("window.__posted") if m.get("action") == "set_ui_zoom"]
+        assert any(m.get("delta") == 1 for m in z_msgs) and any(m.get("delta") == -1 for m in z_msgs) and any(m.get("reset") is True for m in z_msgs), f"Keyboard zoom failed: {z_msgs}"
+
+        page.evaluate("""() => {
+            window.__posted = [];
+            for (const [key, code] of [["\\u2260", "Equal"], ["\\u2013", "Minus"], ["\\u00ba", "Digit0"]]) {
+                window.dispatchEvent(new KeyboardEvent("keydown", { metaKey: true, altKey: true, key, code, bubbles: true, cancelable: true }));
+            }
+        }""")
+        page.wait_for_timeout(20)
+        mac_z_msgs = [m for m in page.evaluate("window.__posted") if m.get("action") == "set_ui_zoom"]
+        assert any(m.get("delta") == 1 for m in mac_z_msgs) and any(m.get("delta") == -1 for m in mac_z_msgs) and any(m.get("reset") is True for m in mac_z_msgs), f"macOS Option dead-key zoom failed: {mac_z_msgs}"
+
+        page.set_viewport_size({"width": 1024, "height": 38})
+        page.goto(f"{base}/topbar.html")
+        page.wait_for_selector("#tb-ui-zoom-pill", state="attached")
+        page.wait_for_timeout(30)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {zoom_state_100} }})")
+        assert page.evaluate("() => document.getElementById('tb-ui-zoom-pill').classList.contains('hidden')"), "Expected #tb-ui-zoom-pill hidden at 100%"
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {zoom_state_120} }})")
+        assert not page.evaluate("() => document.getElementById('tb-ui-zoom-pill').classList.contains('hidden')"), "Expected #tb-ui-zoom-pill visible at 120%"
+        assert page.inner_text("#tb-ui-zoom-pill").strip() == "UI 120%"
+        page.evaluate("window.__posted = []")
+        page.click("#tb-ui-zoom-pill")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "set_ui_zoom" and m.get("reset") is True for m in page.evaluate("window.__posted")), "#tb-ui-zoom-pill did not reset zoom"
+
+        page.set_viewport_size({"width": 560, "height": 350})
+        page.goto(f"{base}/commandbar.html")
+        page.wait_for_selector("#cmd-input")
+        page.fill("#cmd-input", "> zoom interface")
+        page.wait_for_timeout(20)
+        assert page.locator(".cmd-item").count() == 3, f"Expected 3 zoom interface actions, got {page.locator('.cmd-item').count()}"
+        page.evaluate("window.__posted = []")
+        page.locator(".cmd-item").first.click()
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "set_ui_zoom" and m.get("delta") == 1 for m in page.evaluate("window.__posted")), "Command bar Zoom Interface In failed"
+
+        mac_75_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "settings": {**MOCK_STATE["settings"], "ui_zoom_pct": 75}})
+        page.set_viewport_size({"width": 256, "height": 820})
+        page.goto(f"{base}/sidebar.html")
+        page.wait_for_selector("#btn-brand-home")
+        page.wait_for_timeout(30)
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_75_json} }})")
+        page.wait_for_timeout(25)
+        mac_pad = page.evaluate("() => ({ scale: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom-scale').trim(), padL: parseFloat(getComputedStyle(document.querySelector('.sb-poster-strip')).paddingLeft) })")
+        assert mac_pad["scale"] == "0.75" and mac_pad["padL"] >= 96, f"Expected macOS 75% traffic-light compensation (>=96px CSS), got {mac_pad}"
+        checks.append(f"interface zoom: Settings/Themes steppers + 75%/150% disable + Topbar pill + CmdBar (3) + Ctrl+Alt shortcuts + macOS 75% inset ({mac_pad['padL']:.1f}px) OK")
 
         browser.close()
 

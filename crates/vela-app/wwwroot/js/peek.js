@@ -23,7 +23,7 @@ function render() {
     });
   }
   applyOs(peekData.os_name);
-  applyTheme({ theme: peekData.theme, window_material: peekData.window_material }, peekData.custom_theme, peekData.supports_native_glass);
+  applyTheme({ theme: peekData.theme, window_material: peekData.window_material, ui_zoom_pct: peekData.ui_zoom_pct || 100 }, peekData.custom_theme, peekData.supports_native_glass);
   bar.innerHTML = `
     <span class="pill-tag ${esc(peekData.engine)}">${esc(peekData.engine)}</span>
     <span class="float-url" title="${esc(peekData.url)}">${esc(peekData.url)}</span>

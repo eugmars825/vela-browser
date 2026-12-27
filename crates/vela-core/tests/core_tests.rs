@@ -1452,3 +1452,41 @@ fn history_title_updates_and_omnibox_dedupes_error_and_raw_url_titles() {
     let explicit_err = db.search_command_bar("problem", &tabs).unwrap();
     assert_eq!(explicit_err.iter().filter(|r| r.kind == "tab").count(), 1);
 }
+
+#[test]
+fn ui_zoom_steps_clamp_and_settings_roundtrip() {
+    assert_eq!(clamp_ui_zoom_pct(50), 75);
+    assert_eq!(clamp_ui_zoom_pct(300), 150);
+    assert_eq!(clamp_ui_zoom_pct(115), 115);
+
+    let mut cur = 75;
+    let mut up = vec![cur];
+    for _ in 0..10 {
+        cur = step_ui_zoom(cur, 1);
+        up.push(cur);
+    }
+    assert_eq!(&up[..9], &[75, 80, 90, 100, 110, 120, 130, 140, 150]);
+    assert_eq!(up[9], 150);
+    assert_eq!(up[10], 150);
+
+    let mut down_cur = 150;
+    for expected in [140, 130, 120, 110, 100, 90, 80, 75, 75] {
+        down_cur = step_ui_zoom(down_cur, -1);
+        assert_eq!(down_cur, expected);
+    }
+    assert_eq!(step_ui_zoom(100, 0), 100);
+
+    // Backwards compatibility: old settings JSON without ui_zoom_pct defaults to 100.
+    let mut legacy = serde_json::to_value(RamSettings::default()).unwrap();
+    legacy.as_object_mut().unwrap().remove("ui_zoom_pct");
+    let decoded: RamSettings = serde_json::from_value(legacy).unwrap();
+    assert_eq!(decoded.ui_zoom_pct, 100);
+
+    let dir = TempDir::new("ui-zoom-settings");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    let mut s = RamSettings::default();
+    s.ui_zoom_pct = 120;
+    db.save_settings(&s).unwrap();
+    let loaded = db.load_settings().unwrap();
+    assert_eq!(loaded.ui_zoom_pct, 120);
+}

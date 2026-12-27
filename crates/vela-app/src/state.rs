@@ -119,6 +119,116 @@ pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u
 }
 
 impl VelaState {
+    pub(crate) fn ui_zoom_scale(&self) -> f64 {
+        (clamp_ui_zoom_pct(self.settings.ui_zoom_pct) as f64) / 100.0_f64
+    }
+
+    pub(crate) fn effective_topbar_h(&self) -> i32 {
+        ((TOPBAR_H as f64) * self.ui_zoom_scale())
+            .round()
+            .clamp(29.0_f64, 58.0_f64) as i32
+    }
+
+    pub(crate) fn effective_sidebar_w(&self, win_w: i32) -> i32 {
+        let scale = self.ui_zoom_scale();
+        if self.sidebar_collapsed {
+            #[cfg(target_os = "macos")]
+            {
+                ((MINI_SIDEBAR_W as f64) * scale)
+                    .round()
+                    .clamp(76.0_f64, 114.0_f64) as i32
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                ((MINI_SIDEBAR_W as f64) * scale)
+                    .round()
+                    .clamp(52.0_f64, 96.0_f64) as i32
+            }
+        } else {
+            ((self.sidebar_width.clamp(200, 360) as f64) * scale)
+                .round()
+                .clamp(170.0_f64, ((win_w as f64) * 0.45_f64).max(200.0_f64)) as i32
+        }
+    }
+
+    pub(crate) fn effective_notes_w(&self, right_w: i32) -> i32 {
+        (((NOTES_W as f64) * self.ui_zoom_scale())
+            .round()
+            .clamp(240.0_f64, 480.0_f64) as i32)
+            .min(right_w / 2)
+    }
+
+    pub(crate) fn effective_float_bar_h(&self, is_peek: bool) -> f64 {
+        let base = if is_peek { 44.0_f64 } else { 46.0_f64 };
+        (base * self.ui_zoom_scale())
+            .round()
+            .clamp(36.0_f64, 68.0_f64)
+    }
+
+    pub(crate) fn apply_ui_zoom(
+        &mut self,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        let scale = self.ui_zoom_scale();
+        let _ = self.sidebar_wv.zoom(scale);
+        let _ = self.topbar_wv.zoom(scale);
+        if let Some(ref ov) = self.overlay_wv {
+            let _ = ov.zoom(scale);
+        }
+        if let Some(ref nw) = self.notes_wv {
+            let _ = nw.zoom(scale);
+        }
+        if let Some((_, ref cmd_wv)) = self.cmd_panel {
+            let _ = cmd_wv.zoom(scale);
+        }
+        let pk_bar_h = self.effective_float_bar_h(true);
+        if let Some(ref pk) = self.peek_win {
+            let _ = pk.bar_wv.zoom(scale);
+            let ws = pk.window.scale_factor();
+            let sz = pk.window.inner_size().to_logical::<f64>(ws);
+            let w = sz.width.max(200.0_f64);
+            let h = sz.height.max(160.0_f64);
+            let _ = pk.bar_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, 0.0).into(),
+                size: LogicalSize::new(w, pk_bar_h).into(),
+            });
+            let _ = pk.content_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, pk_bar_h).into(),
+                size: LogicalSize::new(w, (h - pk_bar_h).max(100.0_f64)).into(),
+            });
+        }
+        let mn_bar_h = self.effective_float_bar_h(false);
+        if let Some(ref mn) = self.mini_win {
+            let _ = mn.bar_wv.zoom(scale);
+            let ws = mn.window.scale_factor();
+            let sz = mn.window.inner_size().to_logical::<f64>(ws);
+            let w = sz.width.max(200.0_f64);
+            let h = sz.height.max(160.0_f64);
+            let _ = mn.bar_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, 0.0).into(),
+                size: LogicalSize::new(w, mn_bar_h).into(),
+            });
+            let _ = mn.content_wv.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, mn_bar_h).into(),
+                size: LogicalSize::new(w, (h - mn_bar_h).max(100.0_f64)).into(),
+            });
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use tao::platform::macos::WindowExtMacOS;
+            let tbh = self.effective_topbar_h() as f64;
+            window.set_traffic_light_inset(LogicalPosition::new(12.0_f64, (tbh - 16.0_f64).max(12.0_f64)));
+            if let Some(ref pk) = self.peek_win {
+                pk.window.set_traffic_light_inset(LogicalPosition::new(12.0_f64, (pk_bar_h - 16.0_f64).max(12.0_f64)));
+            }
+            if let Some(ref mn) = self.mini_win {
+                mn.window.set_traffic_light_inset(LogicalPosition::new(12.0_f64, (mn_bar_h - 16.0_f64).max(12.0_f64)));
+            }
+        }
+        self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+    }
+
     pub(crate) fn mark_onboarding_completed(&mut self) {
         if !self.onboarding_completed {
             self.onboarding_completed = true;
@@ -215,11 +325,8 @@ impl VelaState {
             }
             return;
         }
-        let sb_w = if self.sidebar_collapsed {
-            MINI_SIDEBAR_W
-        } else {
-            self.sidebar_width.clamp(200, 360)
-        };
+        let sb_w = self.effective_sidebar_w(win_w);
+        let topbar_h = self.effective_topbar_h();
         let chrome_rgba = self.chrome_bg_rgba();
         let is_dark = theme_is_dark(&self.settings.theme, &self.custom_themes);
         let proxy_ov = self.proxy.clone();
@@ -236,12 +343,13 @@ impl VelaState {
             #[cfg(target_os = "linux")]
             gtk_fixed,
             Rect {
-                position: LogicalPosition::new(sb_w, TOPBAR_H).into(),
-                size: LogicalSize::new((win_w - sb_w).max(200), (win_h - TOPBAR_H).max(100)).into(),
+                position: LogicalPosition::new(sb_w, topbar_h).into(),
+                size: LogicalSize::new((win_w - sb_w).max(200), (win_h - topbar_h).max(100)).into(),
             },
             Some(chrome_rgba),
         ) {
             apply_chrome_webview_appearance(&wv, chrome_rgba, is_dark);
+            let _ = wv.zoom(self.ui_zoom_scale());
             let p_sc = self.proxy.clone();
             platform::webview_attach_accelerators(
                 &wv,
@@ -444,7 +552,26 @@ impl VelaState {
                 }
                 return;
             }
+            "ui_zoom_in" => ("set_ui_zoom", json!({ "delta": 1 })),
+            "ui_zoom_out" => ("set_ui_zoom", json!({ "delta": -1 })),
+            "ui_zoom_reset" => ("set_ui_zoom", json!({ "reset": true })),
             "zoom_in" | "zoom_out" | "zoom_reset" => {
+                if self.overlay_view.is_some() || self.active_tab_id.is_none() {
+                    let payload = match cmd {
+                        "zoom_in" => json!({ "delta": 1 }),
+                        "zoom_out" => json!({ "delta": -1 }),
+                        _ => json!({ "reset": true }),
+                    };
+                    let _ = self.handle_action(
+                        "set_ui_zoom",
+                        &payload,
+                        window,
+                        elwt,
+                        #[cfg(target_os = "linux")]
+                        gtk_fixed,
+                    );
+                    return;
+                }
                 if let Some(tid) = self.active_tab_id.clone()
                     && let Some(t) = self.tabs.iter().find(|x| x.id == tid)
                 {
@@ -739,6 +866,7 @@ impl VelaState {
                     "os_name": platform::os_display_name(),
                     "theme": self.settings.theme,
                     "window_material": self.settings.window_material,
+                    "ui_zoom_pct": self.settings.ui_zoom_pct,
                     "supports_native_glass": native_glass,
                     "custom_theme": self.active_custom_theme()
                 }),
@@ -761,6 +889,7 @@ impl VelaState {
                     "os_name": platform::os_display_name(),
                     "theme": self.settings.theme,
                     "window_material": self.settings.window_material,
+                    "ui_zoom_pct": self.settings.ui_zoom_pct,
                     "supports_native_glass": native_glass,
                     "custom_theme": self.active_custom_theme()
                 }),
@@ -830,22 +959,19 @@ impl VelaState {
                 height: (win_h as f64 * scale) as i32,
             };
         }
-        let sb_w = if self.sidebar_collapsed {
-            MINI_SIDEBAR_W
-        } else {
-            self.sidebar_width.clamp(200, 360)
-        };
+        let sb_w = self.effective_sidebar_w(win_w);
+        let topbar_h = self.effective_topbar_h();
         let right_x = sb_w;
         let right_w = (win_w - sb_w).max(200);
         let notes_slot = if self.notes_open && self.notes_wv.is_some() {
-            NOTES_W.min(right_w / 2)
+            self.effective_notes_w(right_w)
         } else {
             0
         };
         let content_x = right_x + INSET;
-        let content_y = TOPBAR_H;
+        let content_y = topbar_h;
         let content_w = (right_w - INSET * 2 - if notes_slot > 0 { notes_slot + INSET } else { 0 }).max(180);
-        let content_h = (win_h - TOPBAR_H - INSET).max(100);
+        let content_h = (win_h - topbar_h - INSET).max(100);
         platform::ViewportRect {
             x: (content_x as f64 * scale) as i32,
             y: (content_y as f64 * scale) as i32,
@@ -935,15 +1061,12 @@ impl VelaState {
             }
             return;
         }
-        let sb_w = if self.sidebar_collapsed {
-            MINI_SIDEBAR_W
-        } else {
-            self.sidebar_width.clamp(200, 360)
-        };
+        let sb_w = self.effective_sidebar_w(win_w);
+        let topbar_h = self.effective_topbar_h();
         let right_x = sb_w;
         let right_w = (win_w - sb_w).max(200);
 
-        // Sidebar is always pinned; the toggle button switches between full and 64px mini rail.
+        // Sidebar is always pinned; the toggle button switches between full and mini rail.
         let _ = self.sidebar_wv.set_visible(true);
         let _ = self.sidebar_wv.set_bounds(Rect {
             position: LogicalPosition::new(0, 0).into(),
@@ -953,7 +1076,7 @@ impl VelaState {
         let _ = self.topbar_wv.set_visible(true);
         let _ = self.topbar_wv.set_bounds(Rect {
             position: LogicalPosition::new(right_x, 0).into(),
-            size: LogicalSize::new(right_w, TOPBAR_H).into(),
+            size: LogicalSize::new(right_w, topbar_h).into(),
         });
 
         let overlay_open = self.overlay_view.is_some();
@@ -962,8 +1085,8 @@ impl VelaState {
             if let Some(ref ov) = self.overlay_wv {
                 let _ = ov.set_visible(true);
                 let _ = ov.set_bounds(Rect {
-                    position: LogicalPosition::new(right_x, TOPBAR_H).into(),
-                    size: LogicalSize::new(right_w, (win_h - TOPBAR_H).max(100)).into(),
+                    position: LogicalPosition::new(right_x, topbar_h).into(),
+                    size: LogicalSize::new(right_w, (win_h - topbar_h).max(100)).into(),
                 });
             }
             for wv in self.chrome_tabs.values() {
@@ -981,7 +1104,7 @@ impl VelaState {
         }
 
         let notes_slot = if self.notes_open && self.notes_wv.is_some() {
-            NOTES_W.min(right_w / 2)
+            self.effective_notes_w(right_w)
         } else {
             0
         };
@@ -989,16 +1112,16 @@ impl VelaState {
             let _ = nw.set_visible(self.notes_open);
             if self.notes_open {
                 let _ = nw.set_bounds(Rect {
-                    position: LogicalPosition::new(win_w - notes_slot - INSET, TOPBAR_H).into(),
-                    size: LogicalSize::new(notes_slot, (win_h - TOPBAR_H - INSET).max(100)).into(),
+                    position: LogicalPosition::new(win_w - notes_slot - INSET, topbar_h).into(),
+                    size: LogicalSize::new(notes_slot, (win_h - topbar_h - INSET).max(100)).into(),
                 });
             }
         }
 
         let content_x = right_x + INSET;
-        let content_y = TOPBAR_H;
+        let content_y = topbar_h;
         let content_w = (right_w - INSET * 2 - if notes_slot > 0 { notes_slot + INSET } else { 0 }).max(180);
-        let content_h = (win_h - TOPBAR_H - INSET).max(100);
+        let content_h = (win_h - topbar_h - INSET).max(100);
 
         let (primary_id, secondary_id) = if self.split.active {
             (
@@ -1279,6 +1402,51 @@ impl VelaState {
 })();
 "#,
         );
+        #[cfg(not(target_os = "windows"))]
+        s.push_str(
+            r#"
+(function(){
+  if (window.__velaShortcutBridgeInstalled) return;
+  window.__velaShortcutBridgeInstalled = true;
+  window.addEventListener("keydown", (e) => {
+    if (!window.ipc || typeof window.ipc.postMessage !== "function") return;
+    const k = (e.key || "").toLowerCase();
+    const code = e.code || "";
+    let cmd = null;
+    if ((e.ctrlKey || e.metaKey) && e.altKey) {
+      if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") cmd = "ui_zoom_in";
+      else if (k === "-" || k === "_" || code === "Minus" || code === "NumpadSubtract") cmd = "ui_zoom_out";
+      else if (k === "0" || code === "Digit0" || code === "Numpad0") cmd = "ui_zoom_reset";
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") cmd = "zoom_in";
+      else if (k === "-" || code === "Minus" || code === "NumpadSubtract") cmd = "zoom_out";
+      else if (!e.shiftKey && (k === "0" || code === "Digit0" || code === "Numpad0")) cmd = "zoom_reset";
+      else if (!e.shiftKey && k === "l") cmd = "focus_url";
+      else if (!e.shiftKey && k === "t") cmd = "new_tab";
+      else if (e.shiftKey && k === "t") cmd = "reopen_closed";
+      else if (!e.shiftKey && k === "w") cmd = "close_tab";
+      else if (!e.shiftKey && k === "k") cmd = "command_bar";
+      else if (!e.shiftKey && k === "f") cmd = "open_find";
+      else if (e.shiftKey && k === "f") cmd = "focus_mode";
+      else if (!e.shiftKey && k === "d") cmd = "toggle_bookmark";
+      else if (!e.shiftKey && k === "b") cmd = "toggle_sidebar";
+      else if (!e.shiftKey && k === "r") cmd = "reload";
+      else if (e.shiftKey && k === "r") cmd = "reader_mode";
+      else if (e.shiftKey && k === "e") cmd = "switch_engine";
+      else if (e.shiftKey && k === "n") cmd = "toggle_notes";
+      else if (e.shiftKey && k === "p") cmd = "toggle_private_space";
+      else if (e.shiftKey && e.key === "\\") cmd = "all_tabs";
+      else if (!e.shiftKey && /^[1-9]$/.test(k)) cmd = "tab_" + k;
+    }
+    if (cmd) {
+      e.preventDefault();
+      e.stopPropagation();
+      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "shortcut", cmd })); } catch {}
+    }
+  }, true);
+})();
+"#,
+        );
         s
     }
 
@@ -1497,6 +1665,14 @@ impl VelaState {
                                 }
                                 "dismiss_popups" => {
                                     let _ = proxy_ipc.send_event(UserEvent::DismissPopups);
+                                }
+                                "shortcut" => {
+                                    if let Some(cmd) = v.get("cmd").and_then(|x| x.as_str())
+                                        && !cmd.is_empty()
+                                        && cmd.len() <= 32
+                                    {
+                                        let _ = proxy_ipc.send_event(UserEvent::Shortcut(cmd.to_string()));
+                                    }
                                 }
                                 _ => {}
                             }
@@ -1891,6 +2067,7 @@ impl VelaState {
             if let Some(vbox) = cmd_window.default_vbox()
                 && let Ok(cmd_wv) = b.build_gtk(vbox)
             {
+                let _ = cmd_wv.zoom(self.ui_zoom_scale());
                 self.cmd_panel = Some((cmd_window, cmd_wv));
                 return true;
             }
@@ -1898,6 +2075,7 @@ impl VelaState {
         }
         #[cfg(not(target_os = "linux"))]
         if let Ok(cmd_wv) = b.build(&cmd_window) {
+            let _ = cmd_wv.zoom(self.ui_zoom_scale());
             self.cmd_panel = Some((cmd_window, cmd_wv));
             return true;
         }
@@ -1970,6 +2148,7 @@ impl VelaState {
                     "default_engine": active_eng,
                     "theme": self.settings.theme,
                     "window_material": self.settings.window_material,
+                    "ui_zoom_pct": self.settings.ui_zoom_pct,
                     "supports_native_glass": platform::supports_native_glass(),
                     "custom_theme": self.active_custom_theme()
                 }),
@@ -1992,10 +2171,11 @@ impl VelaState {
         } else {
             url.to_string()
         };
-        let (w, h, bar_h, title, bar_url) = if is_peek {
-            (920.0, 660.0, 44.0, "Vela Peek", "vela://localhost/peek.html")
+        let bar_h = self.effective_float_bar_h(is_peek);
+        let (w, h, title, bar_url) = if is_peek {
+            (920.0, 660.0, "Vela Peek", "vela://localhost/peek.html")
         } else {
-            (520.0, 680.0, 46.0, "Vela Mini", "vela://localhost/mini.html")
+            (520.0, 680.0, "Vela Mini", "vela://localhost/mini.html")
         };
         let ppos = parent.outer_position().unwrap_or_default();
         let pscale = parent.scale_factor();
@@ -2111,6 +2291,7 @@ impl VelaState {
             content_builder.build_gtk(&fw_fixed).map_err(|e| e.to_string())?
         };
 
+        let _ = bar_wv.zoom(self.ui_zoom_scale());
         let obj = FloatWindow {
             window: fw,
             bar_wv,

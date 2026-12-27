@@ -391,7 +391,7 @@ function renderHomeRecentHtml() {
 function renderHomeBookmarksHtml() {
   const bms = bookmarkItems.slice(0, 5);
   if (!bms.length) {
-    return `<div class="card mb-0"><div class="muted-copy mb-10">No bookmarks saved yet. Press Ctrl+D on any page or import from your previous browser.</div><button class="btn-secondary" id="home-bm-import" type="button">${icon("migrate")}<span>Import Bookmarks</span></button></div>`;
+    return `<div class="card mb-0"><div class="muted-copy mb-10">No bookmarks saved yet. Press ${esc(state?.mod_key || "Ctrl")}+D on any page or import from your previous browser.</div><button class="btn-secondary" id="home-bm-import" type="button">${icon("migrate")}<span>Import Bookmarks</span></button></div>`;
   }
   return bms.map((b) => `
     <button class="data-row clickable" type="button" data-open-url="${esc(b.url)}">
@@ -577,6 +577,8 @@ function renderThemes() {
     { id: "warm-paper", name: "Warm Paper", desc: "Off-white daylight paper with slate sidebar.", sw: ["sw-wp-canvas", "sw-wp-panel", "sw-wp-primary", "sw-wp-accent"] },
   ];
   const statusActive = nativeGlass && curMat !== "solid" && cur.startsWith("glass-");
+  const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
+  const mod = esc(state?.mod_key || "Ctrl");
   const tok = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const defCanvas = tok("--swatch-gd-canvas") || tok("--surface-base");
   const defPanel = tok("--swatch-gd-panel") || tok("--surface-card");
@@ -606,6 +608,20 @@ function renderThemes() {
               </div>
               <span class="text-sub-sm">${m.desc}</span>
             </button>`).join("")}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <strong>Interface Zoom</strong>
+            <div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${mod === "Cmd" ? "Cmd+Option" : "Ctrl+Alt"}+- / + / 0). Page zoom stays separate.</div>
+          </div>
+          <div class="ui-zoom-stepper" role="group" aria-label="Interface zoom controls">
+            <button class="btn-secondary btn-sm" id="th-ui-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
+            <button class="btn-secondary btn-sm tabular" id="th-ui-zoom-reset" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">${uiZoom}%</button>
+            <button class="btn-secondary btn-sm" id="th-ui-zoom-in" type="button" aria-label="Zoom in interface" ${uiZoom >= 150 ? "disabled" : ""}>+</button>
+          </div>
         </div>
       </div>
 
@@ -994,6 +1010,8 @@ function renderHistory() {
 
 function renderSettings() {
   const s = state?.settings || {};
+  const uiZoom = Number(s.ui_zoom_pct || 100);
+  const mod = esc(state?.mod_key || "Ctrl");
   const routes = state?.domain_routes || [];
   const spaces = state?.spaces || [];
   const mcpPort = s.mcp_port || 3847;
@@ -1023,6 +1041,14 @@ function renderSettings() {
             ariaLabel: "Window surface material",
             className: "field-w-md",
           })}
+        </div>
+        <div class="data-row">
+          <div><strong>Interface Zoom</strong><div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${mod === "Cmd" ? "Cmd+Option" : "Ctrl+Alt"}+- / + / 0). Page zoom stays separate.</div></div>
+          <div class="ui-zoom-stepper" role="group" aria-label="Interface zoom controls">
+            <button class="btn-secondary btn-sm" id="set-ui-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
+            <button class="btn-secondary btn-sm tabular" id="set-ui-zoom-reset" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">${uiZoom}%</button>
+            <button class="btn-secondary btn-sm" id="set-ui-zoom-in" type="button" aria-label="Zoom in interface" ${uiZoom >= 150 ? "disabled" : ""}>+</button>
+          </div>
         </div>
         <div class="data-row">
           <div><strong>Address Bar Placement</strong><div class="muted-copy">Single clean address surface with zero duplication.</div></div>
@@ -1559,6 +1585,12 @@ function render() {
     ov.querySelectorAll("[data-pick-material]").forEach((b) => {
       b.onclick = () => post("set_window_material", { material: b.dataset.pickMaterial });
     });
+    const thZo = document.getElementById("th-ui-zoom-out");
+    const thZr = document.getElementById("th-ui-zoom-reset");
+    const thZi = document.getElementById("th-ui-zoom-in");
+    if (thZo) thZo.onclick = () => post("set_ui_zoom", { delta: -1 });
+    if (thZr) thZr.onclick = () => post("set_ui_zoom", { reset: true });
+    if (thZi) thZi.onclick = () => post("set_ui_zoom", { delta: 1 });
     ov.querySelectorAll("[data-pick-theme]").forEach((b) => {
       b.onclick = () => post("set_theme", { theme: b.dataset.pickTheme });
     });
@@ -1719,6 +1751,12 @@ function render() {
     document.getElementById("set-switch-active-core").onclick = () => post("switch_engine", { carry_cookies: true });
     const matSel = document.getElementById("set-window-material");
     if (matSel) matSel.addEventListener("change", (e) => post("set_window_material", { material: e.detail?.value ?? matSel.value }));
+    const sZo = document.getElementById("set-ui-zoom-out");
+    const sZr = document.getElementById("set-ui-zoom-reset");
+    const sZi = document.getElementById("set-ui-zoom-in");
+    if (sZo) sZo.onclick = () => post("set_ui_zoom", { delta: -1 });
+    if (sZr) sZr.onclick = () => post("set_ui_zoom", { reset: true });
+    if (sZi) sZi.onclick = () => post("set_ui_zoom", { delta: 1 });
     document.getElementById("set-url-loc").addEventListener("change", (e) => post("update_settings", { url_bar_location: e.detail?.value ?? e.target.value }));
     const openVault = document.getElementById("set-open-vault");
     if (openVault) openVault.onclick = () => switchView("vault");

@@ -43,6 +43,14 @@ export function applyOs(osName) {
   document.documentElement.setAttribute("data-os", val);
 }
 
+export function applyUiZoom(settings) {
+  const raw = Number(settings?.ui_zoom_pct || 100);
+  const pct = Number.isFinite(raw) ? Math.max(75, Math.min(150, Math.round(raw))) : 100;
+  const root = document.documentElement;
+  root.setAttribute("data-ui-zoom", String(pct));
+  root.style.setProperty("--ui-zoom-scale", String(pct / 100));
+}
+
 export function applyTheme(settings, customTheme, supportsNativeGlass) {
   const raw = (settings && settings.theme) || "dust-slant";
   const mapped = raw === "dark" ? "glass-dark" : raw === "light" ? "glass-light" : raw;
@@ -93,6 +101,7 @@ export function applyTheme(settings, customTheme, supportsNativeGlass) {
     root.setAttribute("data-theme", mapped);
   }
 
+  applyUiZoom(settings);
   armMotionReady();
 }
 
@@ -110,6 +119,7 @@ window.__velaReceive = function (envelope) {
 
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
+  const code = e.code || "";
   const tag = (document.activeElement && document.activeElement.tagName) || "";
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
@@ -136,7 +146,29 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (!(e.ctrlKey || e.metaKey)) return;
-  if (k === "l" && !e.shiftKey) {
+  if (e.altKey) {
+    if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") {
+      e.preventDefault();
+      post("set_ui_zoom", { delta: 1 });
+    } else if (k === "-" || k === "_" || code === "Minus" || code === "NumpadSubtract") {
+      e.preventDefault();
+      post("set_ui_zoom", { delta: -1 });
+    } else if (k === "0" || code === "Digit0" || code === "Numpad0") {
+      e.preventDefault();
+      post("set_ui_zoom", { reset: true });
+    }
+    return;
+  }
+  if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") {
+    e.preventDefault();
+    post("smart_zoom", { delta: 1 });
+  } else if (k === "-" || code === "Minus" || code === "NumpadSubtract") {
+    e.preventDefault();
+    post("smart_zoom", { delta: -1 });
+  } else if ((k === "0" || code === "Digit0" || code === "Numpad0") && !e.shiftKey) {
+    e.preventDefault();
+    post("smart_zoom", { delta: 0 });
+  } else if (k === "l" && !e.shiftKey) {
     e.preventDefault();
     post("focus_url_bar");
   } else if (k === "t" && !e.shiftKey) {

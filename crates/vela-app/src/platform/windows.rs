@@ -770,6 +770,13 @@ pub fn webview_attach_accelerators(
                 0x4E => Some("open_mini"),   // Alt+N
                 _ => None,
             }
+        } else if is_ctrl && is_alt {
+            match vk {
+                0xBB | 0x6B => Some("ui_zoom_in"),
+                0xBD | 0x6D => Some("ui_zoom_out"),
+                0x30 | 0x60 => Some("ui_zoom_reset"),
+                _ => None,
+            }
         } else if is_ctrl && !is_alt {
             match (is_shift, vk) {
                 (false, 0x4C) => Some("focus_url"),            // Ctrl+L

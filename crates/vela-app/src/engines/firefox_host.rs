@@ -464,6 +464,7 @@ impl FirefoxCoreHost {
     }, true);
     window.addEventListener("keydown", (e) => {
       const k = (e.key || "").toLowerCase();
+      const code = e.code || "";
       let cmd = null;
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && window.__velaManualFullscreen) {
         cmd = "exit_fullscreen";
@@ -475,6 +476,10 @@ impl FirefoxCoreHost {
         else if (e.key === "ArrowRight") cmd = "nav_forward";
         else if (k === "d") cmd = "focus_url";
         else if (k === "n") cmd = "open_mini";
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey) {
+        if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") cmd = "ui_zoom_in";
+        else if (k === "-" || k === "_" || code === "Minus" || code === "NumpadSubtract") cmd = "ui_zoom_out";
+        else if (k === "0" || code === "Digit0" || code === "Numpad0") cmd = "ui_zoom_reset";
       } else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         if (!e.shiftKey && k === "l") cmd = "focus_url";
         else if (!e.shiftKey && k === "n") cmd = "new_window";
@@ -497,9 +502,9 @@ impl FirefoxCoreHost {
         else if (e.shiftKey && k === "c") cmd = "copy_url";
         else if (e.shiftKey && e.key === "\\") cmd = "all_tabs";
         else if (!e.shiftKey && /^[1-9]$/.test(k)) cmd = "tab_" + k;
-        else if (k === "=" || k === "+") cmd = "zoom_in";
-        else if (k === "-") cmd = "zoom_out";
-        else if (!e.shiftKey && k === "0") cmd = "zoom_reset";
+        else if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") cmd = "zoom_in";
+        else if (k === "-" || code === "Minus" || code === "NumpadSubtract") cmd = "zoom_out";
+        else if (!e.shiftKey && (k === "0" || code === "Digit0" || code === "Numpad0")) cmd = "zoom_reset";
       }
       if (cmd) {
         e.preventDefault();

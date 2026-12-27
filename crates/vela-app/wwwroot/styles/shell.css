@@ -1990,13 +1990,17 @@ html[data-theme^="glass-"] .profile-card:active:not(:disabled) { transform: scal
   }
 }
 
+/* Interface Zoom Stepper */
+.ui-zoom-stepper { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ui-zoom-stepper .btn-sm { min-width: 34px; justify-content: center; }
+
 /* macOS Native Traffic Lights & Transparent Full-Size Titlebar */
 .mac-traffic-spacer { display: none; }
 html[data-os="macos"] .tb-win-ctrl { display: none !important; }
 html[data-os="macos"] .sidebar-root:not(.mini) .sb-poster-strip {
   height: 38px;
   min-height: 38px;
-  padding: 0 8px 0 74px;
+  padding: 0 8px 0 calc(74px / var(--ui-zoom-scale, 1));
 }
 html[data-os="macos"] .sidebar-root.mini .mac-traffic-spacer {
   display: block;
@@ -2005,7 +2009,7 @@ html[data-os="macos"] .sidebar-root.mini .mac-traffic-spacer {
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-subtle);
 }
-html[data-os="macos"] .float-bar { padding-left: 76px; }
+html[data-os="macos"] .float-bar { padding-left: calc(76px / var(--ui-zoom-scale, 1)); }
 html[data-os="macos"] #pk-close,
 html[data-os="macos"] #mini-close { display: none; }
 @media (max-width: 228px) {
