@@ -175,7 +175,7 @@ pub fn sync_network_adblock_rules(
         return;
     }
 
-    let gen = WK_RULES_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    let rules_gen = WK_RULES_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
     let total_chunks = chunks.len();
     let results: Arc<Mutex<Vec<(usize, usize, usize)>>> = Arc::new(Mutex::new(Vec::new()));
     let cb = Arc::new(on_ready);
@@ -188,7 +188,7 @@ pub fn sync_network_adblock_rules(
     }
 
     for (idx, (json_str, rule_count)) in chunks.into_iter().enumerate() {
-        let ident = NSString::from_str(&format!("vela-adblock-v2-g{gen}-c{idx}"));
+        let ident = NSString::from_str(&format!("vela-adblock-v2-g{rules_gen}-c{idx}"));
         let rules_ns = NSString::from_str(&json_str);
         let results_cb = Arc::clone(&results);
         let cb_done = Arc::clone(&cb);
@@ -218,7 +218,7 @@ pub fn sync_network_adblock_rules(
                 }
             };
             if let Some(done_list) = finished {
-                if WK_RULES_GENERATION.load(Ordering::Relaxed) != gen {
+                if WK_RULES_GENERATION.load(Ordering::Relaxed) != rules_gen {
                     for (_, addr, _) in done_list {
                         if addr != 0 {
                             unsafe {
@@ -285,7 +285,7 @@ pub fn apply_wk_content_rules_to_webview(webview: &wry::WebView, enabled: bool) 
     }
 }
 
-type NavFailCallback = Box<dyn Fn(String, String) + 'static>;
+type NavFailCallback = Box<dyn Fn(String, String) + Send + 'static>;
 static NAV_FAIL_MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<usize, NavFailCallback>>> =
     std::sync::OnceLock::new();
 static NAV_FAIL_HOOKED: std::sync::Once = std::sync::Once::new();
@@ -354,7 +354,7 @@ a{{display:inline-block;margin-top:16px;padding:9px 16px;border-radius:8px;backg
     }
 }
 
-extern "C" fn wk_did_fail_provisional(
+extern "C-unwind" fn wk_did_fail_provisional(
     _this: *mut objc2::runtime::AnyObject,
     _cmd: objc2::runtime::Sel,
     webview: *mut objc2::runtime::AnyObject,
@@ -366,7 +366,7 @@ extern "C" fn wk_did_fail_provisional(
     }
 }
 
-extern "C" fn wk_did_fail_nav(
+extern "C-unwind" fn wk_did_fail_nav(
     _this: *mut objc2::runtime::AnyObject,
     _cmd: objc2::runtime::Sel,
     webview: *mut objc2::runtime::AnyObject,
@@ -382,7 +382,7 @@ extern "C" fn wk_did_fail_nav(
 /// on wry's delegate class so failed loads show a real error page instead of spoofing the old page.
 pub fn webview_attach_navigation_error_handler(
     webview: &wry::WebView,
-    on_fail: impl Fn(String, String) + 'static,
+    on_fail: impl Fn(String, String) + Send + 'static,
 ) {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
@@ -405,29 +405,29 @@ pub fn webview_attach_navigation_error_handler(
         let raw_cls = cls as *mut objc2::ffi::objc_class;
         let types = c"v@:@@@".as_ptr();
         let sel1 = objc2::sel!(webView:didFailProvisionalNavigation:withError:);
-        let imp1: objc2::ffi::IMP = Some(std::mem::transmute::<
-            extern "C" fn(
+        let imp1: objc2::ffi::IMP = std::mem::transmute::<
+            extern "C-unwind" fn(
                 *mut AnyObject,
                 objc2::runtime::Sel,
                 *mut AnyObject,
                 *mut AnyObject,
                 *mut objc2_foundation::NSError,
             ),
-            unsafe extern "C" fn(),
-        >(wk_did_fail_provisional));
+            unsafe extern "C-unwind" fn(),
+        >(wk_did_fail_provisional);
         let _ = objc2::ffi::class_addMethod(raw_cls, sel1, imp1, types);
 
         let sel2 = objc2::sel!(webView:didFailNavigation:withError:);
-        let imp2: objc2::ffi::IMP = Some(std::mem::transmute::<
-            extern "C" fn(
+        let imp2: objc2::ffi::IMP = std::mem::transmute::<
+            extern "C-unwind" fn(
                 *mut AnyObject,
                 objc2::runtime::Sel,
                 *mut AnyObject,
                 *mut AnyObject,
                 *mut objc2_foundation::NSError,
             ),
-            unsafe extern "C" fn(),
-        >(wk_did_fail_nav));
+            unsafe extern "C-unwind" fn(),
+        >(wk_did_fail_nav);
         let _ = objc2::ffi::class_addMethod(raw_cls, sel2, imp2, types);
     });
 }
