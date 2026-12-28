@@ -32,6 +32,7 @@ let packError = "";
 let welcomeStep = 0;
 let welcomeSkipConfirm = false;
 let settingsFilter = "";
+let activeSettingsCat = "set-sec-general";
 let shortcutConflictMsg = "";
 let homeOmniItems = [];
 let homeOmniIdx = -1;
@@ -96,25 +97,32 @@ function greetingLabel() {
   return "Good evening";
 }
 
-function renderNav() {
-  const tabs = [
-    ["home", "Home"],
-    ["tabs", "Tabs"],
-    ["downloads", "Downloads"],
-    ["themes", "Themes"],
-    ["extensions", "Extensions"],
-    ["ram", "RAM"],
-    ["history", "History"],
-    ["settings", "Settings"],
-  ];
+function renderPageBar() {
+  if (currentView === "home") {
+    return `
+      <header class="ov-nav ov-home-bar" aria-label="Start page actions">
+        <button class="btn-secondary ov-close-icon" id="ov-close" type="button" title="Close" aria-label="Close">${icon("close")}</button>
+      </header>`;
+  }
+  const metaMap = {
+    tabs: ["All Tabs", "grid"],
+    downloads: ["Downloads", "download"],
+    themes: ["Themes", "themes"],
+    extensions: ["Extensions", "extensions"],
+    ram: ["Memory", "ramTrim"],
+    history: ["History & Archive", "archive"],
+    settings: ["Settings", "settings"],
+    migrate: ["Import Data", "migrate"],
+    vault: ["Password Vault", "lock"],
+    site: ["Site Controls", "shield"],
+    parity: ["Dual-Core Parity", "compare"],
+  };
+  const [label, ico] = metaMap[currentView] || ["Vela", "vela"];
   return `
-    <nav class="ov-nav" aria-label="Workspace navigation">
-      <div class="ov-tabs" role="tablist">
-        ${tabs.map(([id, label]) => `
-          <button class="ov-tab ${currentView === id ? "active" : ""}" type="button" data-ov-tab="${id}" role="tab" aria-selected="${currentView === id}">${label}</button>`).join("")}
-      </div>
+    <header class="ov-nav ov-standalone-bar" aria-label="Page header">
+      <div class="ov-page-crumb">${icon(ico)}<span>${label}</span></div>
       <button class="btn-secondary" id="ov-close" type="button">${icon("close")}<span>Close</span></button>
-    </nav>`;
+    </header>`;
 }
 
 function renderDownloads() {
@@ -431,7 +439,7 @@ function renderHome() {
             <span class="slant-chip space-badge">${esc(space?.name || "Personal")}</span>
             <span class="container-badge">${esc(spaceContainerLabel(space?.id))}</span>
           </div>
-          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng)}<span>${curEng === "firefox" ? "Firefox Core" : "Chrome Core"}</span></button>
+          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng)}<span>${curEng === "firefox" ? "Firefox Core" : (isMacHost() ? "WebKit" : "Chrome Core")}</span></button>
         </div>
         <h1 class="home-greeting">${greetingLabel()}</h1>
         <div class="omni-wrap">
@@ -1139,310 +1147,357 @@ function renderSettings() {
   const routes = state?.domain_routes || [];
   const spaces = state?.spaces || [];
   const mcpPort = s.mcp_port || 3847;
+  const railCats = [
+    ["set-sec-general", "General & Look", "settings"],
+    ["set-sec-tabs", "Tabs & Window", "grid"],
+    ["set-sec-search", "Search & Routing", "search"],
+    ["set-sec-privacy", "Privacy & Data", "shield"],
+    ["set-sec-vault", "Vault & Backup", "lock"],
+    ["set-sec-ai", "AI & Automation", "distill"],
+    ["set-sec-shortcuts", "Shortcuts", "swap"],
+    ["set-sec-about", "Updates & About", "reload"],
+  ];
   return `
-    <div class="animate-in">
-      <h1 class="ov-title">Settings</h1>
-      <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. ${primaryEngineLine} Firefox Core: ${state?.firefox_available ? "Detected" : "Not installed"}.</div>
-      <div class="card set-search-bar">
-        <input id="set-search" class="field-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings (e.g. zoom, theme, sleep, cookies, import)..." aria-label="Search settings" />
-      </div>
-      <div class="card">
-        <div class="section-label-plain">Appearance &amp; Size</div>
-        <div class="data-row">
-          <div><strong>Browser Core</strong><div class="muted-copy">Choose the engine used for new tabs. Hidden from the top bar for a cleaner workspace.</div></div>
-          <div class="row-gap">
-            <button class="slant-chip ${(s.default_engine || "chrome") === "chrome" ? "active" : ""}" id="set-core-chrome" type="button" aria-pressed="${(s.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>Chrome</span></button>
-            <button class="slant-chip ${(s.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="set-core-firefox" type="button" aria-pressed="${(s.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>Firefox</span></button>
-          </div>
+    <div class="animate-in settings-layout">
+      <aside class="settings-rail" aria-label="Settings sections">
+        <div class="settings-rail-title">${icon("settings")}<span>Settings</span></div>
+        ${railCats.map(([id, lbl, ico]) => `
+          <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
+        <div class="settings-rail-sep" aria-hidden="true"></div>
+        <button class="settings-cat-btn" type="button" data-settings-open="themes">${icon("themes")}<span>Themes</span></button>
+        <button class="settings-cat-btn" type="button" data-settings-open="extensions">${icon("extensions")}<span>Extensions</span></button>
+        <button class="settings-cat-btn" type="button" data-settings-open="ram">${icon("ramTrim")}<span>Memory</span></button>
+      </aside>
+      <div class="settings-main">
+        <h1 class="ov-title">Settings</h1>
+        <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. ${primaryEngineLine} Firefox Core: ${state?.firefox_available ? "Detected" : "Not installed"}.</div>
+        <div class="card set-search-bar">
+          <input id="set-search" class="field-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings (e.g. zoom, sleep, cookies, import, top)..." aria-label="Search settings" />
         </div>
-        <div class="data-row">
-          <div><strong>Window Material</strong><div class="muted-copy">${nativeGlass ? "Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes." : "Surface style for Sheer Glass themes (native backdrop translucency on Windows 11; matte fallback on macOS/Linux)."}</div></div>
-          ${glassSelectHtml({
-            id: "set-window-material",
-            value: s.window_material || "mica",
-            options: [
-              { value: "mica", label: "Mica" },
-              { value: "mica-alt", label: "Mica Alt" },
-              { value: "acrylic", label: "Acrylic" },
-              { value: "solid", label: "Solid" },
-            ],
-            ariaLabel: "Window surface material",
-            className: "field-w-md",
-          })}
-        </div>
-        <div class="data-row">
-          <div><strong>Interface Zoom</strong><div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${zoomHint}). Page zoom stays separate.</div></div>
-          <div class="ui-zoom-stepper" role="group" aria-label="Interface zoom controls">
-            <button class="btn-secondary btn-sm" id="set-ui-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
-            <button class="btn-secondary btn-sm tabular" id="set-ui-zoom-reset" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">${uiZoom}%</button>
-            <button class="btn-secondary btn-sm" id="set-ui-zoom-in" type="button" aria-label="Zoom in interface" ${uiZoom >= 150 ? "disabled" : ""}>+</button>
-          </div>
-        </div>
-        <div class="data-row">
-          <div><strong>Address Bar Placement</strong><div class="muted-copy">Single clean address surface with zero duplication.</div></div>
-          ${glassSelectHtml({
-            id: "set-url-loc",
-            value: s.url_bar_location === "sidebar" ? "sidebar" : "topbar",
-            options: [
-              { value: "topbar", label: "Top Bar" },
-              { value: "sidebar", label: "Sidebar" },
-            ],
-            ariaLabel: "Address bar placement",
-            className: "field-w-md",
-          })}
-        </div>
-        <div class="data-row">
-          <div><strong>Switch Active Tab Core</strong><div class="text-sub-sm">Moves the currently open tab between Chrome Core and Firefox Core with cookies carried over.</div></div>
-          <button class="btn-secondary" id="set-switch-active-core" type="button">Switch Active Tab</button>
-        </div>
-        <div class="data-row">
-          <div><strong>Auto-Archive Today Tabs</strong><div class="text-sub-sm">Moves stale unpinned tabs into History Pocket. Pinned tabs stay intact.</div></div>
-          ${glassSelectHtml({
-            id: "set-archive",
-            value: String(s.auto_archive_hours ?? 12),
-            options: [
-              { value: "0", label: "Off" },
-              { value: "12", label: "After 12h" },
-              { value: "24", label: "After 24h" },
-              { value: "168", label: "After 7 days" },
-            ],
-            ariaLabel: "Auto-archive Today tabs delay",
-            className: "field-w-md",
-          })}
-        </div>
-        <div class="data-row">
-          <div><strong>Firefox Docking Mode</strong><div class="text-sub-sm">Embed inside window or Synced Overlay fallback.</div></div>
-          ${glassSelectHtml({
-            id: "set-dock-mode",
-            value: s.dock_mode === "overlay" ? "overlay" : "embed",
-            options: [
-              { value: "embed", label: "Embed" },
-              { value: "overlay", label: "Synced Overlay" },
-            ],
-            ariaLabel: "Firefox docking mode",
-            className: "field-w-md",
-          })}
-        </div>
-        <div class="data-row">
-          <div><strong>Default Browser &amp; External Links</strong><div class="muted-copy">Register Vela so links clicked in ${isMac ? "Mail, Messages, Slack, or VS Code" : "Slack, Discord, VS Code, or email"} open inside your existing window.</div></div>
-          <button class="btn-${state?.default_browser_registered ? "secondary" : "primary"}" id="set-default-browser" type="button">${state?.default_browser_registered ? "Registered (Open Default Apps)" : "Register & Set Default"}</button>
-        </div>
-        <div class="data-row">
-          <div><strong>Ad &amp; Tracker Blocker</strong><div class="muted-copy">${state?.filter_rule_count || 0} active blocking rules, ${state?.ram?.blocked_requests || 0} blocked.</div></div>
-          <div class="row-gap">
-            <button class="btn-secondary" id="set-update-filters" type="button">Update Lists</button>
-            ${switchHtml("set-adblock", s.adblock_enabled, "Ad and tracker blocker")}
-          </div>
-        </div>
-        <div class="data-row">
-          <div><strong>Auto-Reject Cookie Banners</strong><div class="muted-copy">Clicks Reject or Necessary Only inside consent pop-ups (never Accept).</div></div>
-          ${switchHtml("set-cookie-reject", s.cookie_reject_enabled !== false, "Auto-reject cookie banners")}
-        </div>
-        <div class="data-row">
-          <div><strong>Protect Audio Tabs</strong><div class="muted-copy">Keeps tabs playing sound awake so your music or video never cuts out.</div></div>
-          ${switchHtml("set-audio", s.protect_audio_tabs, "Protect audio tabs")}
-        </div>
-        <div class="data-row">
-          <div><strong>Auto-Fix Broken Sites</strong><div class="muted-copy">Offers a 1-click switch to the other browser engine if a page hits 3 or more errors.</div></div>
-          ${switchHtml("set-auto-heal", s.auto_heal_enabled !== false, "Auto-fix broken sites")}
-        </div>
-        <div class="data-row row-top">
-          <div class="flex-field-wide">
-            <strong>Focus Curtain Blocked Domains</strong>
-            <div class="muted-copy mb-6">Comma-separated hosts blocked while Focus Curtain (${modKey}+Shift+F) is active.</div>
-            <div class="row-gap">
-              <input id="set-focus-domains" class="field-input flex-field" type="text" value="${esc((s.focus_blocked_domains || []).join(", "))}" placeholder="x.com, reddit.com, youtube.com" aria-label="Focus mode blocked domains" />
-              <button class="btn-secondary" id="set-focus-domains-save" type="button">Save</button>
-              <button class="btn-primary" id="set-focus-enter" type="button">${icon("focus")}<span>Enter Focus Mode</span></button>
-            </div>
-          </div>
-        </div>
-        <div class="data-row">
-          <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari. Key protection: ${esc(state?.vault_key_backend || "Windows DPAPI / OS Keyring")}.</div></div>
-          <div class="row-gap">
-            <button class="btn-secondary" id="set-open-vault" type="button">${icon("lock")}<span>Password Vault</span></button>
-            <button class="btn-secondary" id="set-open-import" type="button">${icon("migrate")}<span>Import Data</span></button>
-          </div>
-        </div>
-        <div class="data-row">
-          <div><strong>Startup &amp; Welcome Tutorial</strong><div class="muted-copy">Current startup view: ${state?.onboarding_completed ? "Home Page" : "Welcome Tutorial (first start)"}.</div></div>
-          <div class="row-gap">
-            <button class="btn-secondary" id="set-open-welcome" type="button">Open Welcome Tutorial</button>
-            <button class="btn-secondary" id="set-reset-welcome" type="button">Show Welcome Next Start</button>
-          </div>
-        </div>
-        <div class="data-row">
-          <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.1")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
-          <div class="row-gap">
-            ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
-            <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <strong class="card-title">${icon("route")} Core Traffic Control</strong>
-        <p class="muted-copy mb-10">Automatically open matching domains in Chrome Core or Firefox Core and optionally route them into a Space.</p>
-        <div class="row-gap mb-10">
-          <input id="tc-pattern" class="field-input flex-field" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
-          ${glassSelectHtml({
-            id: "tc-engine",
-            value: "firefox",
-            options: [
-              { value: "firefox", label: "Firefox Core" },
-              { value: "chrome", label: "Chrome Core" },
-            ],
-            ariaLabel: "Target browser core",
-            className: "field-w-sm",
-          })}
-          ${glassSelectHtml({
-            id: "tc-space",
-            value: "",
-            options: [
-              { value: "", label: "Current Space" },
-              ...spaces.map((sp) => ({ value: sp.id, label: sp.name })),
-            ],
-            ariaLabel: "Target Space",
-            className: "field-w-sm",
-          })}
-          <button class="btn-primary" id="tc-add" type="button">Add Rule</button>
-        </div>
-        ${routes.length === 0
-          ? `<div class="muted-copy">No routing rules yet. Add one above or from Site Controls.</div>`
-          : routes.map((r) => `
-              <div class="data-row">
-                <div><strong>${esc(r.pattern)}</strong> <span class="pill-tag ${esc(r.engine)}">${esc(r.engine)}</span></div>
-                <button class="btn-secondary btn-danger" type="button" data-tc-del="${esc(r.id)}">Remove</button>
-              </div>`).join("")}
-      </div>
-
-      <div class="card">
-        <strong class="card-title">Search Engines &amp; @Bangs</strong>
-        <p class="muted-copy mb-10">Pick your default search engine or add custom @bang shortcuts for the URL bar and Command Bar.</p>
-        ${(state?.search_engines || []).map((se) => `
+        <section class="card" id="set-sec-general">
+          <div class="section-label-plain">General &amp; Appearance</div>
           <div class="data-row">
-            <div><strong>${esc(se.name)}</strong> <span class="pill-tag">${esc(se.keyword)}</span></div>
+            <div><strong>Browser Core</strong><div class="muted-copy">Choose the engine used for new tabs. Hidden from the top bar for a cleaner workspace.</div></div>
             <div class="row-gap">
-              <button class="btn-${se.is_default ? "primary" : "secondary"}" type="button" data-se-default="${esc(se.id)}">${se.is_default ? "Default" : "Set Default"}</button>
-              ${(state?.search_engines || []).length > 1 ? `<button class="btn-secondary btn-danger" type="button" data-se-del="${esc(se.id)}">Remove</button>` : ""}
+              <button class="slant-chip ${(s.default_engine || "chrome") === "chrome" ? "active" : ""}" id="set-core-chrome" type="button" aria-pressed="${(s.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>Chrome</span></button>
+              <button class="slant-chip ${(s.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="set-core-firefox" type="button" aria-pressed="${(s.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>Firefox</span></button>
             </div>
-          </div>`).join("")}
-        <div class="grid-3 mt-10">
-          <div><label class="field-label" for="se-name">Name</label><input id="se-name" class="field-input" type="text" placeholder="Crates.io" /></div>
-          <div><label class="field-label" for="se-kw">Keyword</label><input id="se-kw" class="field-input" type="text" placeholder="@crates" /></div>
-          <div><label class="field-label" for="se-tpl">URL Template</label><input id="se-tpl" class="field-input" type="text" placeholder="https://crates.io/search?q={q}" /></div>
-        </div>
-        <div class="mt-8">
-          <button class="btn-primary" id="se-add" type="button">Add Search Engine</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <strong class="card-title">Clear Browsing Data</strong>
-        <p class="muted-copy mb-8">Only checked items are removed from this device. Bookmarks and passwords stay unless checked.</p>
-        <div class="chk-grid">
-          <label class="chk-row"><input type="checkbox" id="clr-history" checked /> Browsing History</label>
-          <label class="chk-row"><input type="checkbox" id="clr-archived" /> Archived Tabs</label>
-          <label class="chk-row"><input type="checkbox" id="clr-prefs" /> Site Controls &amp; Zaps</label>
-          <label class="chk-row"><input type="checkbox" id="clr-cookies" /> Stored Cookies</label>
-        </div>
-        <button class="btn-secondary btn-danger" id="clr-data-btn" type="button">Clear Selected Data</button>
-      </div>
-
-      <div class="card">
-        <strong class="card-title">${icon("exportBox")} Portable Encrypted Backup (.vela-vault)</strong>
-        <p class="muted-copy mb-10">Export or import Spaces, Bookmarks, Notes, Traffic Rules, Search Engines, Themes, and optional Vault passwords as one PBKDF2 + AES-256-GCM encrypted file with zero cloud account.</p>
-        <div class="grid-2">
-          <div><label class="field-label" for="vb-path">File Path (blank saves to Downloads)</label><div class="row-gap"><input id="vb-path" class="field-input flex-field" type="text" placeholder="${isWinHost() ? "C:\\path\\to\\backup.vela-vault" : isMacHost() ? "/Users/you/Downloads/backup.vela-vault" : "/home/you/backup.vela-vault"}" /><button class="btn-secondary" type="button" data-pick-target="vb-path" data-pick-folder="0" data-pick-title="Choose .vela-vault backup file">Browse...</button></div></div>
-          <div><label class="field-label" for="vb-pass">Passphrase (6+ chars)</label><input id="vb-pass" class="field-input" type="password" placeholder="Enter backup passphrase" /></div>
-        </div>
-        <label class="chk-inline"><input type="checkbox" id="vb-include-vault" /> Include encrypted Password Vault entries</label>
-        <div class="row-gap">
-          <button class="btn-primary" id="vb-export-btn" type="button">${icon("exportBox")}<span>Export .vela-vault</span></button>
-          <button class="btn-secondary" id="vb-import-btn" type="button">${icon("download")}<span>Import .vela-vault</span></button>
-        </div>
-        ${bundleFeedback ? `<div class="ok-box">${esc(bundleFeedback)}</div>` : ""}
-        ${bundleError ? `<div class="err-box">${esc(bundleError)}</div>` : ""}
-      </div>
-
-      <div class="card">
-        <div class="row-between mb-8">
-          <div>
-            <strong class="card-title mb-2">${icon("distill")} Page-to-Note Distiller (Local / BYOK)</strong>
-            <div class="muted-copy">Summarize open articles into structured takeaways and checklists inside Encrypted Notes. Zero telemetry; offline extractive mode works with no network or API key.</div>
           </div>
-          <div class="row-gap">
-            <span class="pill-tag">${s.distiller_enabled ? "External On" : "Offline Only"}</span>
-            ${switchHtml("set-distiller-enabled", s.distiller_enabled, "Enable external AI distiller")}
-          </div>
-        </div>
-        <div class="grid-3">
-          <div>
-            <label class="field-label" for="set-distiller-provider">Provider</label>
+          <div class="data-row">
+            <div><strong>Window Material</strong><div class="muted-copy">${nativeGlass ? "Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes." : "Surface style for Sheer Glass themes (native backdrop translucency on Windows 11; matte fallback on macOS/Linux)."}</div></div>
             ${glassSelectHtml({
-              id: "set-distiller-provider",
-              value: s.distiller_provider || "offline",
+              id: "set-window-material",
+              value: s.window_material || "mica",
               options: [
-                { value: "offline", label: "Offline (Zero Network)" },
-                { value: "ollama", label: "Local Ollama" },
-                { value: "openai_compat", label: "OpenAI-Compatible BYOK" },
+                { value: "mica", label: "Mica" },
+                { value: "mica-alt", label: "Mica Alt" },
+                { value: "acrylic", label: "Acrylic" },
+                { value: "solid", label: "Solid" },
               ],
-              ariaLabel: "Distiller provider",
-              className: "w-full",
+              ariaLabel: "Window surface material",
+              className: "field-w-md",
             })}
           </div>
-          <div><label class="field-label" for="set-distiller-endpoint">Endpoint URL</label><input id="set-distiller-endpoint" class="field-input" type="text" value="${esc(s.distiller_endpoint || "http://127.0.0.1:11434/api/chat")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
-          <div><label class="field-label" for="set-distiller-model">Model</label><input id="set-distiller-model" class="field-input" type="text" value="${esc(s.distiller_model || "llama3.2")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
-        </div>
-        <div class="row-gap mt-8">
-          <input id="set-distiller-key" class="field-input flex-field" type="password" placeholder="${state?.distiller_has_key ? "API key saved encrypted (type to replace)" : "Optional Bearer API key (stored encrypted)"}" aria-label="Optional distiller API key" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} />
-          <button class="btn-secondary" id="set-distiller-save" type="button">Save Config</button>
-          ${state?.distiller_has_key ? `<button class="btn-secondary btn-danger" id="set-distiller-clear-key" type="button">Clear Key</button>` : ""}
-        </div>
-      </div>
-
-      <div class="card">
-        <strong class="card-title">${icon("settings")} Keyboard Shortcuts</strong>
-        <p class="muted-copy mb-8">Customize combos (e.g. ${modKey}+Shift+B, ${optKey}+S, F9). Leave blank to use default.</p>
-        <div class="grid-2">
-          ${[
-            ["toggle_sidebar", "Mini Sidebar", `${modKey}+B`],
-            ["focus_url", "Focus URL Bar", `${modKey}+L`],
-            ["new_tab", "New Tab", `${modKey}+T`],
-            ["new_window", "New Window", `${modKey}+N`],
-            ["command_bar", "Command Bar", `${modKey}+K`],
-            ["toggle_notes", "Toggle Notes", `${modKey}+Shift+N`],
-            ["switch_engine", "Switch Core", `${modKey}+Shift+E`],
-            ["toggle_fullscreen", "Fullscreen", isMac ? "⌃⌘F" : "F11"],
-            ["focus_mode", "Focus Curtain", `${modKey}+Shift+F`],
-            ["print_page", "Print / PDF", `${modKey}+P`],
-            ["reader_mode", "Reader Mode", `${modKey}+Shift+R`],
-            ["capture_page", "Page Capture", `${modKey}+Shift+S`],
-          ].map(([act, lbl, def]) => `
-            <div>
-              <label class="field-label" for="sc-${act}">${lbl} (default ${def})</label>
-              <input id="sc-${act}" class="field-input" data-sc-action="${act}" type="text" value="${esc(s.shortcuts?.[act] || "")}" placeholder="${def}" />
-            </div>`).join("")}
-        </div>
-        ${shortcutConflictMsg ? `<div class="warn-box">${esc(shortcutConflictMsg)}</div>` : ""}
-        <div class="row-gap mt-10">
-          <button class="btn-secondary" id="sc-save-btn" type="button">Save Shortcuts</button>
-          <button class="btn-secondary" id="sc-reset-btn" type="button">Reset Defaults</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="row-between">
-          <div>
-            <strong class="card-title mb-2">${icon("plug")} Local MCP Server (Opt-In)</strong>
-            <div class="muted-copy">Off by default. Lets coding agents list, open, navigate, and switch tabs over loopback 127.0.0.1:${mcpPort}/mcp. Never exposes Vault or Notes.</div>
+          <div class="data-row">
+            <div><strong>Interface Zoom</strong><div class="muted-copy">Scale Vela's sidebar, topbar, and panels (${zoomHint}). Page zoom stays separate.</div></div>
+            <div class="ui-zoom-stepper" role="group" aria-label="Interface zoom controls">
+              <button class="btn-secondary btn-sm" id="set-ui-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
+              <button class="btn-secondary btn-sm tabular" id="set-ui-zoom-reset" type="button" title="Reset interface zoom to 100%" aria-label="Reset interface zoom">${uiZoom}%</button>
+              <button class="btn-secondary btn-sm" id="set-ui-zoom-in" type="button" aria-label="Zoom in interface" ${uiZoom >= 150 ? "disabled" : ""}>+</button>
+            </div>
           </div>
-          <div class="row-gap">
-            <button class="btn-secondary" id="set-mcp-copy" type="button">Copy Endpoint</button>
-            <span class="pill-tag" id="set-mcp-state">${state?.mcp_running ? "Running" : "Off"}</span>
-            <button class="toggle-switch" id="set-mcp-toggle" type="button" role="switch" aria-checked="${Boolean(state?.mcp_running)}" aria-label="Toggle local MCP server"><span class="sr-only">${state?.mcp_running ? "Running" : "Off"}</span></button>
+          <div class="data-row">
+            <div><strong>Address Bar Placement</strong><div class="muted-copy">Single clean address surface with zero duplication.</div></div>
+            ${glassSelectHtml({
+              id: "set-url-loc",
+              value: s.url_bar_location === "sidebar" ? "sidebar" : "topbar",
+              options: [
+                { value: "topbar", label: "Top Bar" },
+                { value: "sidebar", label: "Sidebar" },
+              ],
+              ariaLabel: "Address bar placement",
+              className: "field-w-md",
+            })}
+          </div>
+          <div class="data-row">
+            <div><strong>Keep Window on Top</strong><div class="muted-copy">Float Vela above other windows while you work (${isMac ? "Window menu" : "Ctrl+Alt+T"}).</div></div>
+            ${switchHtml("set-always-on-top", Boolean(state?.always_on_top), "Keep window on top")}
+          </div>
+          <div class="data-row">
+            <div><strong>Default Browser &amp; External Links</strong><div class="muted-copy">Register Vela so links clicked in ${isMac ? "Mail, Messages, Slack, or VS Code" : "Slack, Discord, VS Code, or email"} open inside your existing window.</div></div>
+            <button class="btn-${state?.default_browser_registered ? "secondary" : "primary"}" id="set-default-browser" type="button">${state?.default_browser_registered ? "Registered (Open Default Apps)" : "Register & Set Default"}</button>
+          </div>
+        </section>
+
+        <section class="card" id="set-sec-tabs">
+          <div class="section-label-plain">Tabs &amp; Browsing</div>
+          <div class="data-row">
+            <div><strong>Switch Active Tab Core</strong><div class="text-sub-sm">Moves the currently open tab between Chrome Core and Firefox Core with cookies carried over.</div></div>
+            <button class="btn-secondary" id="set-switch-active-core" type="button">Switch Active Tab</button>
+          </div>
+          <div class="data-row">
+            <div><strong>Auto-Archive Today Tabs</strong><div class="text-sub-sm">Moves stale unpinned tabs into History Pocket. Pinned tabs stay intact.</div></div>
+            ${glassSelectHtml({
+              id: "set-archive",
+              value: String(s.auto_archive_hours ?? 12),
+              options: [
+                { value: "0", label: "Off" },
+                { value: "12", label: "After 12h" },
+                { value: "24", label: "After 24h" },
+                { value: "168", label: "After 7 days" },
+              ],
+              ariaLabel: "Auto-archive Today tabs delay",
+              className: "field-w-md",
+            })}
+          </div>
+          <div class="data-row">
+            <div><strong>Firefox Docking Mode</strong><div class="text-sub-sm">Embed inside window or Synced Overlay fallback.</div></div>
+            ${glassSelectHtml({
+              id: "set-dock-mode",
+              value: s.dock_mode === "overlay" ? "overlay" : "embed",
+              options: [
+                { value: "embed", label: "Embed" },
+                { value: "overlay", label: "Synced Overlay" },
+              ],
+              ariaLabel: "Firefox docking mode",
+              className: "field-w-md",
+            })}
+          </div>
+          <div class="data-row">
+            <div><strong>Protect Audio Tabs</strong><div class="muted-copy">Keeps tabs playing sound awake so your music or video never cuts out.</div></div>
+            ${switchHtml("set-audio", s.protect_audio_tabs, "Protect audio tabs")}
+          </div>
+          <div class="data-row">
+            <div><strong>Auto-Fix Broken Sites</strong><div class="muted-copy">Offers a 1-click switch to the other browser engine if a page hits 3 or more errors.</div></div>
+            ${switchHtml("set-auto-heal", s.auto_heal_enabled !== false, "Auto-fix broken sites")}
+          </div>
+        </section>
+
+        <section class="card" id="set-sec-privacy">
+          <div class="section-label-plain">Privacy &amp; Security</div>
+          <div class="data-row">
+            <div><strong>Ad &amp; Tracker Blocker</strong><div class="muted-copy">${state?.filter_rule_count || 0} active blocking rules, ${state?.ram?.blocked_requests || 0} blocked.</div></div>
+            <div class="row-gap">
+              <button class="btn-secondary" id="set-update-filters" type="button">Update Lists</button>
+              ${switchHtml("set-adblock", s.adblock_enabled, "Ad and tracker blocker")}
+            </div>
+          </div>
+          <div class="data-row">
+            <div><strong>Auto-Reject Cookie Banners</strong><div class="muted-copy">Clicks Reject or Necessary Only inside consent pop-ups (never Accept).</div></div>
+            ${switchHtml("set-cookie-reject", s.cookie_reject_enabled !== false, "Auto-reject cookie banners")}
+          </div>
+          <div class="data-row row-top">
+            <div class="flex-field-wide">
+              <strong>Focus Curtain Blocked Domains</strong>
+              <div class="muted-copy mb-6">Comma-separated hosts blocked while Focus Curtain (${modKey}+Shift+F) is active.</div>
+              <div class="row-gap">
+                <input id="set-focus-domains" class="field-input flex-field" type="text" value="${esc((s.focus_blocked_domains || []).join(", "))}" placeholder="x.com, reddit.com, youtube.com" aria-label="Focus mode blocked domains" />
+                <button class="btn-secondary" id="set-focus-domains-save" type="button">Save</button>
+                <button class="btn-primary" id="set-focus-enter" type="button">${icon("focus")}<span>Enter Focus Mode</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="data-row row-top">
+            <div class="flex-field-wide">
+              <strong>Clear Browsing Data</strong>
+              <p class="muted-copy mb-8">Only checked items are removed from this device. Bookmarks and passwords stay unless checked.</p>
+              <div class="chk-grid">
+                <label class="chk-row"><input type="checkbox" id="clr-history" checked /> Browsing History</label>
+                <label class="chk-row"><input type="checkbox" id="clr-archived" /> Archived Tabs</label>
+                <label class="chk-row"><input type="checkbox" id="clr-prefs" /> Site Controls &amp; Zaps</label>
+                <label class="chk-row"><input type="checkbox" id="clr-cookies" /> Stored Cookies</label>
+              </div>
+              <button class="btn-secondary btn-danger" id="clr-data-btn" type="button">Clear Selected Data</button>
+            </div>
+          </div>
+        </section>
+
+        <div id="set-sec-search">
+          <div class="card">
+            <strong class="card-title">${icon("route")} Core Traffic Control</strong>
+            <p class="muted-copy mb-10">Automatically open matching domains in Chrome Core or Firefox Core and optionally route them into a Space.</p>
+            <div class="row-gap mb-10">
+              <input id="tc-pattern" class="field-input flex-field" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
+              ${glassSelectHtml({
+                id: "tc-engine",
+                value: "firefox",
+                options: [
+                  { value: "firefox", label: "Firefox Core" },
+                  { value: "chrome", label: "Chrome Core" },
+                ],
+                ariaLabel: "Target browser core",
+                className: "field-w-sm",
+              })}
+              ${glassSelectHtml({
+                id: "tc-space",
+                value: "",
+                options: [
+                  { value: "", label: "Current Space" },
+                  ...spaces.map((sp) => ({ value: sp.id, label: sp.name })),
+                ],
+                ariaLabel: "Target Space",
+                className: "field-w-sm",
+              })}
+              <button class="btn-primary" id="tc-add" type="button">Add Rule</button>
+            </div>
+            ${routes.length === 0
+              ? `<div class="muted-copy">No routing rules yet. Add one above or from Site Controls.</div>`
+              : routes.map((r) => `
+                  <div class="data-row">
+                    <div><strong>${esc(r.pattern)}</strong> <span class="pill-tag ${esc(r.engine)}">${esc(r.engine)}</span></div>
+                    <button class="btn-secondary btn-danger" type="button" data-tc-del="${esc(r.id)}">Remove</button>
+                  </div>`).join("")}
+          </div>
+
+          <div class="card">
+            <strong class="card-title">Search Engines &amp; @Bangs</strong>
+            <p class="muted-copy mb-10">Pick your default search engine or add custom @bang shortcuts for the URL bar and Command Bar.</p>
+            ${(state?.search_engines || []).map((se) => `
+              <div class="data-row">
+                <div><strong>${esc(se.name)}</strong> <span class="pill-tag">${esc(se.keyword)}</span></div>
+                <div class="row-gap">
+                  <button class="btn-${se.is_default ? "primary" : "secondary"}" type="button" data-se-default="${esc(se.id)}">${se.is_default ? "Default" : "Set Default"}</button>
+                  ${(state?.search_engines || []).length > 1 ? `<button class="btn-secondary btn-danger" type="button" data-se-del="${esc(se.id)}">Remove</button>` : ""}
+                </div>
+              </div>`).join("")}
+            <div class="grid-3 mt-10">
+              <div><label class="field-label" for="se-name">Name</label><input id="se-name" class="field-input" type="text" placeholder="Crates.io" /></div>
+              <div><label class="field-label" for="se-kw">Keyword</label><input id="se-kw" class="field-input" type="text" placeholder="@crates" /></div>
+              <div><label class="field-label" for="se-tpl">URL Template</label><input id="se-tpl" class="field-input" type="text" placeholder="https://crates.io/search?q={q}" /></div>
+            </div>
+            <div class="mt-8">
+              <button class="btn-primary" id="se-add" type="button">Add Search Engine</button>
+            </div>
           </div>
         </div>
+
+        <section class="card" id="set-sec-vault">
+          <div class="section-label-plain">Vault &amp; Backup</div>
+          <div class="data-row">
+            <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari. Key protection: ${esc(state?.vault_key_backend || "Windows DPAPI / OS Keyring")}.</div></div>
+            <div class="row-gap">
+              <button class="btn-secondary" id="set-open-vault" type="button">${icon("lock")}<span>Password Vault</span></button>
+              <button class="btn-secondary" id="set-open-import" type="button">${icon("migrate")}<span>Import Data</span></button>
+            </div>
+          </div>
+          <div class="data-row row-top">
+            <div class="flex-field-wide">
+              <strong>${icon("exportBox")} Portable Encrypted Backup (.vela-vault)</strong>
+              <p class="muted-copy mb-10">Export or import Spaces, Bookmarks, Notes, Traffic Rules, Search Engines, Themes, and optional Vault passwords as one PBKDF2 + AES-256-GCM encrypted file with zero cloud account.</p>
+              <div class="grid-2">
+                <div><label class="field-label" for="vb-path">File Path (blank saves to Downloads)</label><div class="row-gap"><input id="vb-path" class="field-input flex-field" type="text" placeholder="${isWinHost() ? "C:\\path\\to\\backup.vela-vault" : isMacHost() ? "/Users/you/Downloads/backup.vela-vault" : "/home/you/backup.vela-vault"}" /><button class="btn-secondary" type="button" data-pick-target="vb-path" data-pick-folder="0" data-pick-title="Choose .vela-vault backup file">Browse...</button></div></div>
+                <div><label class="field-label" for="vb-pass">Passphrase (6+ chars)</label><input id="vb-pass" class="field-input" type="password" placeholder="Enter backup passphrase" /></div>
+              </div>
+              <label class="chk-inline"><input type="checkbox" id="vb-include-vault" /> Include encrypted Password Vault entries</label>
+              <div class="row-gap">
+                <button class="btn-primary" id="vb-export-btn" type="button">${icon("exportBox")}<span>Export .vela-vault</span></button>
+                <button class="btn-secondary" id="vb-import-btn" type="button">${icon("download")}<span>Import .vela-vault</span></button>
+              </div>
+              ${bundleFeedback ? `<div class="ok-box">${esc(bundleFeedback)}</div>` : ""}
+              ${bundleError ? `<div class="err-box">${esc(bundleError)}</div>` : ""}
+            </div>
+          </div>
+        </section>
+
+        <div id="set-sec-ai">
+          <div class="card">
+            <div class="row-between mb-8">
+              <div>
+                <strong class="card-title mb-2">${icon("distill")} Page-to-Note Distiller (Local / BYOK)</strong>
+                <div class="muted-copy">Summarize open articles into structured takeaways and checklists inside Encrypted Notes. Zero telemetry; offline extractive mode works with no network or API key.</div>
+              </div>
+              <div class="row-gap">
+                <span class="pill-tag">${s.distiller_enabled ? "External On" : "Offline Only"}</span>
+                ${switchHtml("set-distiller-enabled", s.distiller_enabled, "Enable external AI distiller")}
+              </div>
+            </div>
+            <div class="grid-3">
+              <div>
+                <label class="field-label" for="set-distiller-provider">Provider</label>
+                ${glassSelectHtml({
+                  id: "set-distiller-provider",
+                  value: s.distiller_provider || "offline",
+                  options: [
+                    { value: "offline", label: "Offline (Zero Network)" },
+                    { value: "ollama", label: "Local Ollama" },
+                    { value: "openai_compat", label: "OpenAI-Compatible BYOK" },
+                  ],
+                  ariaLabel: "Distiller provider",
+                  className: "w-full",
+                })}
+              </div>
+              <div><label class="field-label" for="set-distiller-endpoint">Endpoint URL</label><input id="set-distiller-endpoint" class="field-input" type="text" value="${esc(s.distiller_endpoint || "http://127.0.0.1:11434/api/chat")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
+              <div><label class="field-label" for="set-distiller-model">Model</label><input id="set-distiller-model" class="field-input" type="text" value="${esc(s.distiller_model || "llama3.2")}" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} /></div>
+            </div>
+            <div class="row-gap mt-8">
+              <input id="set-distiller-key" class="field-input flex-field" type="password" placeholder="${state?.distiller_has_key ? "API key saved encrypted (type to replace)" : "Optional Bearer API key (stored encrypted)"}" aria-label="Optional distiller API key" ${(!s.distiller_enabled || (s.distiller_provider || "offline") === "offline") ? "disabled" : ""} />
+              <button class="btn-secondary" id="set-distiller-save" type="button">Save Config</button>
+              ${state?.distiller_has_key ? `<button class="btn-secondary btn-danger" id="set-distiller-clear-key" type="button">Clear Key</button>` : ""}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <strong class="card-title mb-2">${icon("plug")} Local MCP Server (Opt-In)</strong>
+                <div class="muted-copy">Off by default. Lets coding agents list, open, navigate, and switch tabs over loopback 127.0.0.1:${mcpPort}/mcp. Never exposes Vault or Notes.</div>
+              </div>
+              <div class="row-gap">
+                <button class="btn-secondary" id="set-mcp-copy" type="button">Copy Endpoint</button>
+                <span class="pill-tag" id="set-mcp-state">${state?.mcp_running ? "Running" : "Off"}</span>
+                <button class="toggle-switch" id="set-mcp-toggle" type="button" role="switch" aria-checked="${Boolean(state?.mcp_running)}" aria-label="Toggle local MCP server"><span class="sr-only">${state?.mcp_running ? "Running" : "Off"}</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section class="card" id="set-sec-shortcuts">
+          <strong class="card-title">${icon("settings")} Keyboard Shortcuts</strong>
+          <p class="muted-copy mb-8">Customize combos (e.g. ${modKey}+Shift+B, ${optKey}+S, F9). Leave blank to use default.</p>
+          <div class="grid-2">
+            ${[
+              ["toggle_sidebar", "Mini Sidebar", `${modKey}+B`],
+              ["focus_url", "Focus URL Bar", `${modKey}+L`],
+              ["new_tab", "New Tab", `${modKey}+T`],
+              ["new_window", "New Window", `${modKey}+N`],
+              ["command_bar", "Command Bar", `${modKey}+K`],
+              ["toggle_notes", "Toggle Notes", `${modKey}+Shift+N`],
+              ["switch_engine", "Switch Core", `${modKey}+Shift+E`],
+              ["toggle_fullscreen", "Fullscreen", isMac ? "⌃⌘F" : "F11"],
+              ["focus_mode", "Focus Curtain", `${modKey}+Shift+F`],
+              ["print_page", "Print / PDF", `${modKey}+P`],
+              ["reader_mode", "Reader Mode", `${modKey}+Shift+R`],
+              ["capture_page", "Page Capture", `${modKey}+Shift+S`],
+            ].map(([act, lbl, def]) => `
+              <div>
+                <label class="field-label" for="sc-${act}">${lbl} (default ${def})</label>
+                <input id="sc-${act}" class="field-input" data-sc-action="${act}" type="text" value="${esc(s.shortcuts?.[act] || "")}" placeholder="${def}" />
+              </div>`).join("")}
+          </div>
+          ${shortcutConflictMsg ? `<div class="warn-box">${esc(shortcutConflictMsg)}</div>` : ""}
+          <div class="row-gap mt-10">
+            <button class="btn-secondary" id="sc-save-btn" type="button">Save Shortcuts</button>
+            <button class="btn-secondary" id="sc-reset-btn" type="button">Reset Defaults</button>
+          </div>
+        </section>
+
+        <section class="card" id="set-sec-about">
+          <div class="section-label-plain">Updates &amp; About</div>
+          <div class="data-row">
+            <div><strong>Startup &amp; Welcome Tutorial</strong><div class="muted-copy">Current startup view: ${state?.onboarding_completed ? "Home Page" : "Welcome Tutorial (first start)"}.</div></div>
+            <div class="row-gap">
+              <button class="btn-secondary" id="set-open-welcome" type="button">Open Welcome Tutorial</button>
+              <button class="btn-secondary" id="set-reset-welcome" type="button">Show Welcome Next Start</button>
+            </div>
+          </div>
+          <div class="data-row">
+            <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.2")} | ${esc(updateStatus?.message || "Manual check against GitHub Releases (zero background telemetry).")}</div></div>
+            <div class="row-gap">
+              ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
+              <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>`;
 }
@@ -1496,7 +1551,7 @@ function render() {
   else if (currentView === "parity") body = renderParity();
   else { body = renderWelcome(); fullBleed = true; }
 
-  ov.innerHTML = `${currentView === "welcome" ? "" : renderNav()}<main class="ov-body ${fullBleed ? "full-bleed" : ""}">${body}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
+  ov.innerHTML = `${currentView === "welcome" ? "" : renderPageBar()}<main class="ov-body ${fullBleed ? "full-bleed" : ""} ${currentView === "settings" ? "settings-wide" : ""}">${body}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
   wireGlassSelects(ov);
   ov.querySelectorAll("[data-pick-target]").forEach((b) => {
     b.onclick = () => post("pick_file", {
@@ -1507,9 +1562,6 @@ function render() {
   });
 
   document.getElementById("ov-close").onclick = () => post("close_overlay");
-  ov.querySelectorAll("[data-ov-tab]").forEach((b) => {
-    b.onclick = () => switchView(b.dataset.ovTab);
-  });
 
   if (currentView === "home") {
     const hs = document.getElementById("home-search");
@@ -1937,6 +1989,23 @@ function render() {
       setSearch.oninput = (e) => { settingsFilter = e.target.value; applySettingsFilter(); };
       applySettingsFilter();
     }
+    ov.querySelectorAll("[data-set-cat]").forEach((btn) => {
+      btn.onclick = () => {
+        activeSettingsCat = btn.dataset.setCat;
+        ov.querySelectorAll("[data-set-cat]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (settingsFilter) {
+          settingsFilter = "";
+          if (setSearch) setSearch.value = "";
+          applySettingsFilter();
+        }
+        document.getElementById(activeSettingsCat)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+    });
+    ov.querySelectorAll("[data-settings-open]").forEach((btn) => {
+      btn.onclick = () => switchView(btn.dataset.settingsOpen);
+    });
+    const topBtn = document.getElementById("set-always-on-top");
+    if (topBtn) topBtn.onclick = () => post("toggle_always_on_top");
     document.getElementById("set-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
     document.getElementById("set-core-firefox").onclick = () => post("update_settings", { default_engine: "firefox" });
     document.getElementById("set-switch-active-core").onclick = () => post("switch_engine", { carry_cookies: true });
@@ -2091,7 +2160,7 @@ function render() {
   lastRenderedView = currentView;
 }
 
-function switchView(v, syncHost = true, step = undefined, filter = undefined) {
+function switchView(v, syncHost = true, step = undefined, filter = undefined, focusSearch = true) {
   currentView = v;
   feedbackMsg = "";
   if (v === "welcome") {
@@ -2108,7 +2177,7 @@ function switchView(v, syncHost = true, step = undefined, filter = undefined) {
   if (v === "extensions") { post("get_extensions"); post("get_user_scripts"); }
   if (v === "history") { post("get_archived"); post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
   render();
-  if (v === "home") {
+  if (v === "home" && focusSearch) {
     setTimeout(() => document.getElementById("home-search")?.focus(), 0);
   }
 }
@@ -2116,7 +2185,7 @@ function switchView(v, syncHost = true, step = undefined, filter = undefined) {
 on("view", (d) => {
   initializedView = true;
   if (d.snapshot) state = d.snapshot;
-  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"), false, d.step, d.filter);
+  switchView(d.view || (state?.onboarding_completed ? "home" : "welcome"), false, d.step, d.filter, d.focus_search !== false);
 });
 on("state", (snap) => {
   state = snap;

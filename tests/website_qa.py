@@ -314,14 +314,14 @@ def main():
             imgs,
             hasEmDash: document.body.innerText.includes('\\u2014'),
             hasEnDash: document.body.innerText.includes('\\u2013'),
-            hasV030: document.body.innerText.includes('v0.3.1'),
+            hasV030: document.body.innerText.includes('v0.3.2'),
           };
         }""")
         assert meta["lang"] == "en" and meta["title"] and meta["h1Count"] == 1 and meta["landmarks"], meta
         assert meta["theme"] == "dust-slant" and meta["material"] == "mica", meta
         assert meta["motionReady"] == "true", meta
         assert meta["nativeSelects"] == 0, f"Unexpected native <select>: {meta['nativeSelects']}"
-        assert meta["hasV030"], "Missing v0.3.1 copy"
+        assert meta["hasV030"], "Missing v0.3.2 copy"
         assert "user-scalable=no" not in meta["vp"] and "maximum-scale=1" not in meta["vp"], meta["vp"]
         assert not meta["hasEmDash"] and not meta["hasEnDash"], "Em or en dash detected in rendered body text!"
         scroll_pad = page.evaluate("() => ({pad: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop || '0'), hdr: document.querySelector('.site-header').getBoundingClientRect().height})")
@@ -333,7 +333,7 @@ def main():
                 continue
             assert im["w"] and im["h"] and im["alt"], f"Image missing dims/alt: {im}"
         assert page.evaluate("() => getComputedStyle(document.querySelector('.surface-bar')).display") == "none", "Expected .surface-bar hidden on default dust-slant"
-        checks.append(f"semantics & defaults: dust-slant/mica, surface-bar hidden on dust-slant, motionReady=true, v0.3.1, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
+        checks.append(f"semantics & defaults: dust-slant/mica, surface-bar hidden on dust-slant, motionReady=true, v0.3.2, 0 native select, 0 em/en dashes, scrollPaddingTop={scroll_pad['pad']}px >= hdr {scroll_pad['hdr']:.0f}px")
 
         # 2. Single-row header verification at 1280px and 960px
         h1280 = check_header_single_row(page, 1280)

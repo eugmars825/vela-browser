@@ -136,6 +136,26 @@ pub fn copy_text_native(text: &str) -> bool {
     false
 }
 
+pub fn read_text_native() -> Option<String> {
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-paste", &["--no-newline"]),
+        ("xclip", &["-o", "-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--output"]),
+    ];
+    for (bin, args) in candidates {
+        let Ok(out) = std::process::Command::new(bin).args(*args).output() else {
+            continue;
+        };
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).to_string();
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+    }
+    None
+}
+
 pub fn webview_audio_state(_webview: &wry::WebView) -> (bool, bool) {
     (false, false)
 }

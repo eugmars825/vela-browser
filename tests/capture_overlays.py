@@ -83,15 +83,14 @@ def main():
         """)
 
         pg.goto(f"{base}/overlay.html")
-        pg.wait_for_selector('[data-ov-tab="migrate"]')
-        pg.click('[data-ov-tab="migrate"]')
+        pg.evaluate("window.__velaReceive({ event: 'view', data: { view: 'migrate' } })")
         pg.wait_for_selector(".profile-card")
         pg.click(".profile-card")
         pg.wait_for_selector("#mig-run")
         pg.wait_for_timeout(200)
         pg.screenshot(path=str(OUT / "03_migration_wizard.png"))
 
-        pg.click('[data-ov-tab="ram"]')
+        pg.evaluate("window.__velaReceive({ event: 'view', data: { view: 'ram' } })")
         pg.wait_for_selector("#ram-trim-all")
         pg.wait_for_timeout(200)
         pg.screenshot(path=str(OUT / "04_ram_governor.png"))

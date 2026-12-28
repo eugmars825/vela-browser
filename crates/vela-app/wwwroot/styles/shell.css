@@ -956,6 +956,29 @@ span.float-url { display: block; line-height: 26px; }
 /* Overlay Views */
 .ov-shell { width: 100%; height: 100%; background: var(--surface-base); display: flex; flex-direction: column; overflow: hidden; position: relative; }
 .ov-nav { display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-bottom: 1px solid var(--border-subtle); background: var(--surface-base); gap: 12px; min-height: 44px; }
+.ov-home-bar { background: transparent; border-bottom-color: transparent; justify-content: flex-end; min-height: 36px; padding: 10px 24px 0; }
+.ov-close-icon { width: 32px; height: 32px; padding: 0; justify-content: center; }
+.ov-page-crumb { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: var(--text-primary); letter-spacing: 0.01em; }
+.ov-page-crumb svg.icon { color: var(--action-primary); }
+.ov-body.settings-wide { max-width: 1120px; }
+.settings-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 24px; align-items: start; padding-top: 14px; }
+.settings-rail { position: sticky; top: 14px; display: flex; flex-direction: column; gap: 3px; padding: 8px 0; }
+.settings-rail-title { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 900; font-style: italic; font-size: 26px; text-transform: uppercase; letter-spacing: 0.01em; color: var(--text-primary); padding: 0 10px 10px; }
+.settings-rail-title svg.icon { color: var(--action-primary); }
+.settings-cat-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius-pill); background: transparent; border: 1px solid transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; text-align: left; }
+.settings-cat-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+.settings-cat-btn.active { background: var(--action-primary); color: var(--action-primary-text); font-weight: 800; }
+.settings-cat-btn.active svg.icon { color: var(--action-primary-text); }
+.settings-rail-sep { height: 1px; background: var(--border-subtle); margin: 8px 10px; }
+.settings-main { min-width: 0; }
+.settings-main .ov-title { margin-top: 2px; }
+@media (max-width: 760px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 8px; }
+  .settings-rail { position: static; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 0 6px; gap: 6px; border-bottom: 1px solid var(--border-subtle); }
+  .settings-rail::-webkit-scrollbar { display: none; }
+  .settings-rail-title, .settings-rail-sep { display: none; }
+  .settings-cat-btn { width: auto; flex-shrink: 0; white-space: nowrap; min-height: var(--hig-hit-min); padding: 6px 12px; }
+}
 .ov-tabs { display: flex; gap: 4px; flex-wrap: nowrap; align-items: stretch; overflow-x: auto; scrollbar-width: none; }
 .ov-tabs::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .ov-tab { padding: 10px 11px; font-size: 12px; font-weight: 700; color: var(--text-secondary); background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; white-space: nowrap; }
@@ -1771,6 +1794,14 @@ html[data-theme^="glass-"] .tb-dl-badge {
   background: var(--action-glass-bg);
   color: var(--action-glass-fg);
   border: 1px solid var(--action-glass-border);
+}
+html[data-theme^="glass-"] .settings-cat-btn.active {
+  background: var(--action-glass-bg);
+  color: var(--action-glass-fg);
+  border-color: var(--action-glass-border);
+}
+html[data-theme^="glass-"] .settings-cat-btn.active svg.icon {
+  color: var(--action-glass-fg);
 }
 
 /* Text-level blue accent tokens (>= 4.5:1 across dark & light glass) */

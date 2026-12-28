@@ -633,6 +633,36 @@ pub fn copy_text_native(text: &str) -> bool {
     }
 }
 
+pub fn read_text_native() -> Option<String> {
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return None;
+        }
+        let mut out = None;
+        if let Ok(handle) = GetClipboardData(CF_UNICODETEXT) {
+            let hmem = windows::Win32::Foundation::HGLOBAL(handle.0);
+            let ptr = GlobalLock(hmem) as *const u16;
+            if !ptr.is_null() {
+                let mut len = 0usize;
+                while *ptr.add(len) != 0 && len < 65536 {
+                    len += 1;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                let s = String::from_utf16_lossy(slice);
+                if !s.is_empty() {
+                    out = Some(s);
+                }
+                let _ = GlobalUnlock(hmem);
+            }
+        }
+        let _ = CloseClipboard();
+        out
+    }
+}
+
 /// Reads `(is_playing_audio, is_muted)` from WebView2 `ICoreWebView2_8`.
 pub fn webview_audio_state(webview: &wry::WebView) -> (bool, bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
@@ -771,12 +801,14 @@ pub fn webview_attach_accelerators(
                 _ => None,
             }
         } else if is_ctrl && is_alt {
-            match vk {
-                0x43 => Some("copy_url_markdown"),
-                0x4D => Some("mute_tab"),
-                0xBB | 0x6B => Some("ui_zoom_in"),
-                0xBD | 0x6D => Some("ui_zoom_out"),
-                0x30 | 0x60 => Some("ui_zoom_reset"),
+            match (is_shift, vk) {
+                (true, 0x43) => Some("copy_clean_url"),
+                (false, 0x43) => Some("copy_url_markdown"),
+                (false, 0x4D) => Some("mute_tab"),
+                (false, 0x54) => Some("toggle_always_on_top"),
+                (_, 0xBB) | (_, 0x6B) => Some("ui_zoom_in"),
+                (_, 0xBD) | (_, 0x6D) => Some("ui_zoom_out"),
+                (false, 0x30) | (false, 0x60) => Some("ui_zoom_reset"),
                 _ => None,
             }
         } else if is_ctrl && !is_alt {
@@ -785,6 +817,7 @@ pub fn webview_attach_accelerators(
                 (false, 0x4E) => Some("new_window"),           // Ctrl+N
                 (false, 0x54) => Some("new_tab"),              // Ctrl+T
                 (true, 0x54) => Some("reopen_closed"),         // Ctrl+Shift+T
+                (true, 0x56) => Some("paste_and_go"),          // Ctrl+Shift+V
                 (false, 0x57) => Some("close_tab"),            // Ctrl+W
                 (false, 0x4B) => Some("command_bar"),          // Ctrl+K
                 (false, 0x46) => Some("open_find"),            // Ctrl+F

@@ -532,6 +532,8 @@ impl VelaState {
             "print_page" => ("print_page", json!({})),
             "toggle_private_space" => ("toggle_private_space", json!({})),
             "copy_url" => ("copy_active_url", json!({})),
+            "copy_clean_url" => ("copy_clean_url", json!({})),
+            "paste_and_go" => ("paste_and_go", json!({})),
             "copy_url_markdown" => ("copy_active_url_markdown", json!({})),
             "toggle_always_on_top" => ("toggle_always_on_top", json!({})),
             "mute_tab" => {
@@ -868,6 +870,7 @@ impl VelaState {
             obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
             obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
             obj.insert("supports_native_glass".to_string(), json!(platform::supports_native_glass()));
+            obj.insert("always_on_top".to_string(), json!(self.always_on_top));
         }
         val
     }
@@ -886,6 +889,7 @@ impl VelaState {
             obj.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
             obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
             obj.insert("supports_native_glass".to_string(), json!(native_glass));
+            obj.insert("always_on_top".to_string(), json!(self.always_on_top));
         }
         self.push_js(&self.sidebar_wv, "state", val.clone());
         self.push_js(&self.topbar_wv, "state", val.clone());
@@ -1834,10 +1838,35 @@ impl VelaState {
         #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
     ) -> Result<(), String> {
         self.hide_cmd_panel();
+        let is_start_tab = self
+            .tabs
+            .iter()
+            .find(|x| x.id == tab_id)
+            .is_some_and(|t| t.url.is_empty() || t.url == "about:blank" || t.url == "vela://home");
+        self.mark_onboarding_completed();
+        if is_start_tab {
+            self.active_tab_id = Some(tab_id.to_string());
+            if self.split.active {
+                self.split.primary_tab_id = Some(tab_id.to_string());
+            }
+            if let Some(t) = self.tabs.iter().find(|x| x.id == tab_id) {
+                self.active_space_id = t.space_id.clone();
+                self.space_last_tab.insert(t.space_id.clone(), tab_id.to_string());
+            }
+            self.overlay_view = Some("home".to_string());
+            self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+            self.push_home_data();
+            self.push_overlay_js(
+                "view",
+                json!({ "view": "home", "focus_search": false, "snapshot": self.snapshot_json(window) }),
+            );
+            self.refresh_ram();
+            self.broadcast_state(window);
+            return Ok(());
+        }
         if self.overlay_view.take().is_some() {
             self.overlay_wv = None;
         }
-        self.mark_onboarding_completed();
         self.ensure_tab_loaded(tab_id, window, #[cfg(target_os = "linux")] gtk_fixed)?;
         self.active_tab_id = Some(tab_id.to_string());
         if self.split.active {

@@ -2,6 +2,14 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.3.2] - 2026-12-28
+
+### Start Page on New Tab, Unified Settings Rail, Standalone Pages & Cross-Platform Actions
+- **Dust Slant Start Page on `+ New Tab` / `⌘+T` / `Ctrl+T`:** Updated `activate_tab` so unnavigated Start/New tabs (`about:blank` / `vela://home`) display the Dust Slant Start Page without spawning a blank WebView (`0 MB` extra renderer RAM), keeping keyboard focus cleanly inside the address bar and hiding the `"Home"` word and redundant `vela://home` label on fresh New Tabs.
+- **Unified Single-Page Settings + Split Standalone Pages:** Removed the permanent shared 8-tab bar (`Home | Tabs | Downloads | Themes | Extensions | RAM | History | Settings`). **Settings** now renders as one scrollable page with a sticky left category rail (`General & Appearance`, `Tabs & Browsing`, `Search & Routing`, `Privacy & Security`, `Vault & Backup`, `AI & Automation`, `Shortcuts`, `Updates & About`) plus quick links to standalone `Themes`, `Extensions`, and `RAM Monitor`. Every other view renders cleanly on its own with only its own title and `Close`.
+- **Cross-Platform `Search`-Inspired Actions (Windows, macOS, Linux):** Added native clipboard read (`read_text_native`), **`Copy Clean Link`** (strips `utm_*`, `fbclid`, `gclid`, `si`, and other tracking params; `Ctrl+Alt+Shift+C` / `⌥⇧⌘C`, tab menu, Command Bar), **`Paste and Go`** (`Ctrl+Shift+V` / `⇧⌘V`, Command Bar), **`Close Tabs Above`** / **`Close Tabs Below`** (tab context menu), **`Keep Window on Top`** toggle inside Settings (`Ctrl+Alt+T` / `Window` menu / Command Bar), and **`All History & Archive`** link in the sidebar pocket and Command Bar (`> history`).
+- **Clean Tab Reuse & Safe Overlay Close:** Clicking a bookmark or history link from a fresh New Tab Start Page now navigates that tab instead of leaving an orphan `New Tab` row, and closing Settings/Themes while on a New Tab returns cleanly to the Start Page.
+
 ## [0.3.1] - 2026-12-27
 
 ### Native macOS Refinements & UX Audit Fixes

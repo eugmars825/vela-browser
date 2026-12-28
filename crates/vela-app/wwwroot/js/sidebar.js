@@ -117,10 +117,13 @@ function openTabMenu(e, tab) {
     <button class="ctx-item" data-act="pin" type="button">${icon("pin")}<span>${isPinned ? "Unpin to Today" : "Pin to Space"}</span></button>
     ${otherSpaces.slice(0, 3).map((sp) => `<button class="ctx-item" data-act="move:${esc(sp.id)}" type="button">${icon(sp.icon)}<span>Move to ${esc(sp.name)}</span></button>`).join("")}
     <button class="ctx-item" data-act="copy" type="button">${icon("copy")}<span>Copy URL</span></button>
+    <button class="ctx-item" data-act="copy_clean" type="button">${icon("shield")}<span>Copy Clean Link</span></button>
     <button class="ctx-item" data-act="copy_md" type="button">${icon("copy")}<span>Copy Link as Markdown</span></button>
     <button class="ctx-item" data-act="dup" type="button">${icon("plus")}<span>Duplicate Tab</span></button>
     ${tab.sleep_state !== "hibernated" ? `<button class="ctx-item" data-act="sleep" type="button">${icon("sleep")}<span>Sleep (0 MB)</span></button>` : ""}
     <div class="ctx-sep"></div>
+    ${tab.group_kind === "today" ? `<button class="ctx-item" data-act="close_above" type="button">${icon("close")}<span>Close Tabs Above</span></button>
+    <button class="ctx-item" data-act="close_below" type="button">${icon("close")}<span>Close Tabs Below</span></button>` : ""}
     <button class="ctx-item danger" data-act="close_others" type="button">${icon("close")}<span>Close Other Tabs</span></button>
     <button class="ctx-item danger" data-act="close" type="button">${icon("trash")}<span>Close Tab</span></button>
   `;
@@ -145,9 +148,12 @@ function openTabMenu(e, tab) {
       else if (a === "pin") post("move_tab", { tab_id: tab.id, group: isPinned ? "today" : "pinned" });
       else if (a.startsWith("move:")) post("move_tab", { tab_id: tab.id, space_id: a.slice(5) });
       else if (a === "copy") post("copy_active_url", { url: tab.url });
+      else if (a === "copy_clean") post("copy_clean_url", { url: tab.url });
       else if (a === "copy_md") post("copy_active_url_markdown", { url: tab.url, title: tab.title });
       else if (a === "dup") post("duplicate_tab", { tab_id: tab.id });
       else if (a === "sleep") post("sleep_tab", { tab_id: tab.id });
+      else if (a === "close_above") post("close_tabs_above", { tab_id: tab.id });
+      else if (a === "close_below") post("close_tabs_below", { tab_id: tab.id });
       else if (a === "close_others") post("close_other_tabs", { tab_id: tab.id });
       else if (a === "close") post("close_tab", { tab_id: tab.id });
     };
@@ -494,6 +500,7 @@ function render() {
                     <span class="pocket-item-title" title="${esc(a.url)}">${esc(a.title)}</span>
                     <button class="hdr-action" data-restore="${esc(a.id)}" type="button">Restore</button>
                   </div>`).join("")}
+            <div class="pocket-item"><button class="hdr-action" id="btn-open-history" type="button">All History &amp; Archive</button></div>
           </div>` : ""}
       </div>`}
     </div>
@@ -704,6 +711,8 @@ function render() {
       render();
     };
   }
+  const openHistBtn = document.getElementById("btn-open-history");
+  if (openHistBtn) openHistBtn.onclick = () => post("open_overlay", { view: "history" });
 
   app.querySelectorAll("[data-tab-id]").forEach((el) => {
     const tid = el.dataset.tabId;

@@ -101,7 +101,7 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.3.1",
+    "app_version": "0.3.2",
     "supports_native_glass": True,
     "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
@@ -725,7 +725,7 @@ def main():
         assert page.get_attribute("html", "data-theme") == "dust-slant"
         assert page.get_attribute("html", "data-material") == "mica"
         assert "First-Time Setup" not in page.content(), "Welcome eyebrow pill should be removed (R-09)"
-        assert page.locator("nav.ov-nav").count() == 0, "Welcome poster should hide the 8-tab nav bar"
+        assert page.locator("nav.ov-nav").count() == 0, "Welcome poster should hide the top bar"
         assert page.locator("#ov-close").count() == 1 and page.locator("main.ov-body").count() == 1
         assert page.locator("h1.poster-slogan").count() == 1
         page.click("#w-core-firefox")
@@ -736,6 +736,8 @@ def main():
         assert page.get_attribute("#w-core-chrome", "aria-pressed") == "true"
         page.click("#w-launch")
         page.wait_for_selector("#home-search")
+        assert page.locator(".ov-tab").count() == 0, "Start Page must not show the 8-tab bar"
+        assert "home" not in (page.inner_text(".ov-home-bar") or "").lower(), "Start Page bar must not show the word 'Home'"
         assert any(m.get("action") == "complete_onboarding" for m in page.evaluate("window.__posted"))
         assert page.locator(".home-dial-tile").count() >= 3
         assert page.locator(".home-bang-btn").count() == 5
@@ -747,7 +749,7 @@ def main():
         assert any(m.get("action") == "navigate" and m.get("url") == "https://example.org/home-test" for m in page.evaluate("window.__posted"))
         checks.append("overlay: Welcome first-start -> complete_onboarding -> Dust Slant Home Page OK")
 
-        page.click('[data-ov-tab="themes"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'themes' } })")
         page.wait_for_selector("#ct-save")
         page.click('[data-pick-theme="glass-dark"]')
         page.wait_for_timeout(50)
@@ -772,13 +774,13 @@ def main():
         assert page.get_attribute("html", "data-theme") == "dust-slant"
         checks.append("overlay: Themes switcher (all 4 materials + all 5 built-in themes + custom) OK")
 
-        page.click('[data-ov-tab="tabs"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'tabs' } })")
         page.wait_for_selector("#tabs-filter")
         page.wait_for_selector("#snap-save-btn")
         page.wait_for_selector("#pack-export-btn")
         page.wait_for_selector("#pack-import-btn")
         assert page.locator(".all-tab-card").count() >= 3
-        page.click('[data-ov-tab="downloads"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'downloads' } })")
         page.wait_for_selector("#dl-clear")
         assert "spec.pdf" in page.content()
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'site' } })")
@@ -791,7 +793,7 @@ def main():
         assert "ads.example.net" in page.content()
         assert page.locator("[data-boost-font]").count() == 5
         assert page.locator("[data-boost-tint]").count() == 4
-        page.click('[data-ov-tab="extensions"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'extensions' } })")
         page.wait_for_selector("#ext-store-chrome-btn")
         assert "uBlock Origin" in page.content() and "Reader Boost" in page.content() and "Clean Docs" in page.content()
         checks.append("overlay: All Tabs, Downloads, Site Controls (Compare), and 1-Click Store Extensions render cleanly")
@@ -803,18 +805,21 @@ def main():
         assert "App-Bound" in page.content()
         checks.append("overlay: Migration Wizard (<button> profile cards) preview & v20 warning OK")
 
-        page.click('[data-ov-tab="ram"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'ram' } })")
         page.wait_for_selector("#ram-trim-all")
         assert "Reclaimed" in page.content()
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'vault' } })")
         page.wait_for_selector("#v-save")
-        page.click('[data-ov-tab="history"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'history' } })")
         page.wait_for_selector("#hist-search")
         page.wait_for_selector("#hist-clear-arch")
         page.evaluate("window.__velaReceive({ event: 'bookmarks_data', data: { items: [{ id: 'bm-qa-1', title: 'QA Bookmark', url: 'https://example.org', folder_path: 'Saved' }] } })")
         page.wait_for_selector("[data-bm-del='bm-qa-1']")
         assert page.evaluate("() => !document.querySelector('button button')"), "Nested button detected in overlay!"
-        page.click('[data-ov-tab="settings"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector(".settings-rail")
+        page.wait_for_selector("#set-always-on-top")
+        assert page.locator(".settings-cat-btn").count() >= 8, "Expected unified Settings category rail"
         page.wait_for_selector("#set-window-material")
         page.wait_for_selector("#set-url-loc")
         assert page.locator("select").count() == 0, "Found native <select> in Settings!"
@@ -868,8 +873,9 @@ def main():
         page.wait_for_timeout(60)
         assert page.get_attribute("#set-core-chrome", "aria-pressed") == "true"
         assert "Windows DPAPI" in page.content(), "Expected vault_key_backend in Settings"
-        assert page.locator(".ov-tab").count() == 8, f"Expected trimmed 8-tab overlay nav, got {page.locator('.ov-tab').count()}"
-        checks.append("overlay: 8-tab nav, RAM Peak/Reclaimed, Vault, History, Settings (no duplicate Core select, Traffic Control, MCP) OK")
+        assert page.locator(".ov-tab").count() == 0, f"Expected standalone pages without shared 8-tab bar, got {page.locator('.ov-tab').count()}"
+        assert page.locator(".ov-page-crumb").count() == 1, "Expected standalone page crumb header on Settings"
+        checks.append("overlay: standalone pages, unified Settings rail, RAM Peak/Reclaimed, Vault, History, Settings (no duplicate Core select, Traffic Control, MCP) OK")
 
         # Full overlay button sweep across all 13 views + regression checks
         ov_swept = set()
@@ -1243,9 +1249,9 @@ def main():
         page.evaluate("() => { window.__mockStateCopy.settings.theme = 'dust-slant'; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); }")
         checks.append(f"antislop: 0 contrast/focus/a11y/placeholder/blur-cap errors across 5 themes x 13 views, {total_selects} native <select> elements")
 
-        # 8. Apple HIG Mobile (402x874) single-row scrollable nav, >=44px targets, and 200% zoom reflow on BOTH Home & Welcome
+        # 8. Apple HIG Mobile (402x874) minimal standalone header, >=44px targets, and 200% zoom reflow on BOTH Home & Welcome
         page.set_viewport_size({"width": 402, "height": 874})
-        page.click('[data-ov-tab="home"]')
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
         page.wait_for_selector("#home-search")
         page.wait_for_timeout(80)
         ov_mob_home = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
@@ -1288,8 +1294,8 @@ def main():
             tabH: tab ? tab.getBoundingClientRect().height : 0,
           };
         }""")
-        assert hig_nav["navH"] <= 68, f"Expected single-row mobile .ov-nav (<=68px), got {hig_nav}"
-        assert hig_nav["closeW"] <= 52 and hig_nav["closeH"] >= 44 and hig_nav["tabH"] >= 44, f"Expected compact 44px icon close & >=44px tab targets, got {hig_nav}"
+        assert hig_nav["navH"] <= 68, f"Expected compact mobile .ov-nav (<=68px), got {hig_nav}"
+        assert hig_nav["closeW"] <= 52 and hig_nav["closeH"] >= 44 and page.locator(".ov-tab").count() == 0, f"Expected compact 44px icon close & zero .ov-tab clutter, got {hig_nav}"
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
         page.wait_for_selector("#w-launch")
         page.evaluate("document.documentElement.style.fontSize = '200%'")
@@ -1515,10 +1521,12 @@ def main():
                 assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
                 assert bad not in txt, f"Found Windows copy leak '{bad}' on macOS {view_name}"
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-open-vault")
         page.evaluate("window.__posted = []")
-        page.click("[data-ov-tab='history']")
+        page.click("#set-open-vault")
         page.wait_for_timeout(15)
-        assert any(m.get("action") == "sync_overlay_view" and m.get("view") == "history" for m in page.evaluate("window.__posted")), "Sub-nav click did not post sync_overlay_view"
+        assert any(m.get("action") == "sync_overlay_view" and m.get("view") == "vault" for m in page.evaluate("window.__posted")), "Settings Vault link did not post sync_overlay_view"
 
         page.set_viewport_size({"width": 560, "height": 350})
         page.goto(f"{base}/commandbar.html")
@@ -1581,7 +1589,12 @@ def main():
         page.click("[data-pick-target='vb-path']")
         page.wait_for_timeout(15)
         assert any(m.get("action") == "pick_file" and m.get("target_id") == "vb-path" for m in page.evaluate("window.__posted")), "Browse button did not post pick_file"
-        checks.append("welcome tutorial + zigzag ux: 4-step tour + misclick guard + Settings search + Browse picker OK")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home', focus_search: false } })")
+        page.wait_for_selector("#home-search")
+        page.wait_for_timeout(30)
+        focused_id = page.evaluate("() => document.activeElement?.id || ''")
+        assert focused_id != "home-search", f"Expected focus_search:false not to steal focus into #home-search, got {focused_id!r}"
+        checks.append("welcome tutorial + zigzag ux: 4-step tour + misclick guard + Settings search + Browse picker + Home no-steal focus OK")
 
         browser.close()
 

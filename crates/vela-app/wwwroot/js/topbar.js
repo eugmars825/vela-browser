@@ -356,7 +356,10 @@ function update() {
   lastUrl = nextUrl;
   lastTitle = nextTitle;
 
-  const displayUrl = ov ? `vela://${ov}` : lastUrl;
+  const isBlankStart = Boolean(
+    ov === "home" && tab && (!tab.url || tab.url === "about:blank" || tab.url === "vela://home")
+  );
+  const displayUrl = isBlankStart ? "" : (ov ? `vela://${ov}` : lastUrl);
   const urlEl = document.getElementById("tb-url");
   if (urlEl && document.activeElement !== urlEl) {
     urlEl.value = displayUrl;

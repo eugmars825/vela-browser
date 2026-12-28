@@ -559,6 +559,86 @@ impl VelaState {
                 }
                 json!({ "ok": false })
             }
+            "copy_clean_url" => {
+                let u = msg
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| {
+                        self.active_tab_id
+                            .as_ref()
+                            .and_then(|id| self.tabs.iter().find(|t| &t.id == id))
+                            .map(|t| t.url.clone())
+                    })
+                    .unwrap_or_default();
+                if !u.is_empty() {
+                    let (cleaned, stripped) = clean_tracking_url(&u);
+                    copy_to_clipboard(&cleaned);
+                    let msg_txt = if stripped > 0 {
+                        format!("Copied clean link (removed {stripped} tracker{})", if stripped == 1 { "" } else { "s" })
+                    } else {
+                        "Copied clean link".to_string()
+                    };
+                    self.push_js(&self.sidebar_wv, "toast", json!({ "message": msg_txt }));
+                    return json!({ "ok": true, "url": cleaned, "stripped": stripped });
+                }
+                json!({ "ok": false })
+            }
+            "paste_and_go" => {
+                let Some(raw) = platform::read_text_native() else {
+                    self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Clipboard is empty" }));
+                    return json!({ "ok": false, "error": "empty clipboard" });
+                };
+                let trimmed = raw.trim().to_string();
+                if trimmed.is_empty() {
+                    self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Clipboard is empty" }));
+                    return json!({ "ok": false, "error": "empty clipboard" });
+                }
+                self.handle_action(
+                    "navigate",
+                    &json!({ "url": trimmed }),
+                    window,
+                    event_loop,
+                    #[cfg(target_os = "linux")]
+                    gtk_fixed,
+                )
+            }
+            "close_tabs_above" | "close_tabs_below" => {
+                let target_id = msg
+                    .get("tab_id")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.active_tab_id.clone());
+                let Some(tid) = target_id else {
+                    return json!({ "ok": false });
+                };
+                let space_today: Vec<String> = self
+                    .tabs
+                    .iter()
+                    .filter(|t| t.space_id == self.active_space_id && t.group_kind == TabGroupKind::Today)
+                    .map(|t| t.id.clone())
+                    .collect();
+                let Some(pos) = space_today.iter().position(|id| id == &tid) else {
+                    return json!({ "ok": true, "closed": 0 });
+                };
+                let to_close: Vec<String> = if action == "close_tabs_above" {
+                    space_today[..pos].to_vec()
+                } else {
+                    space_today[pos + 1..].to_vec()
+                };
+                let count = to_close.len();
+                for id in to_close {
+                    self.close_tab_by_id(&id, window, #[cfg(target_os = "linux")] gtk_fixed);
+                }
+                if count > 0 {
+                    self.push_js(
+                        &self.sidebar_wv,
+                        "toast",
+                        json!({ "message": format!("Closed {count} tab{}", if count == 1 { "" } else { "s" }), "undo_action": "reopen_closed_tab" }),
+                    );
+                }
+                json!({ "ok": true, "closed": count })
+            }
             "toggle_always_on_top" => {
                 self.always_on_top = !self.always_on_top;
                 window.set_always_on_top(self.always_on_top);
@@ -576,6 +656,28 @@ impl VelaState {
                 let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("about:blank");
                 let eng = msg.get("engine").and_then(|v| v.as_str()).map(CoreEngine::from_str_lossy);
                 let group = msg.get("group").and_then(|v| v.as_str()).map(TabGroupKind::from_str_lossy).unwrap_or(TabGroupKind::Today);
+                if self.overlay_view.as_deref() == Some("home")
+                    && !url.is_empty()
+                    && url != "about:blank"
+                    && url != "vela://home"
+                    && eng.is_none()
+                    && group == TabGroupKind::Today
+                    && let Some(blank_id) = self.active_tab_id.as_ref().and_then(|id| {
+                        self.tabs
+                            .iter()
+                            .find(|t| &t.id == id && (t.url.is_empty() || t.url == "about:blank" || t.url == "vela://home"))
+                            .map(|t| t.id.clone())
+                    })
+                {
+                    return self.handle_action(
+                        "navigate",
+                        &json!({ "tab_id": blank_id, "url": url }),
+                        window,
+                        event_loop,
+                        #[cfg(target_os = "linux")]
+                        gtk_fixed,
+                    );
+                }
                 match self.create_tab(url, eng, group, window, #[cfg(target_os = "linux")] gtk_fixed) {
                     Ok(id) => json!({ "ok": true, "tab_id": id }),
                     Err(e) => json!({ "ok": false, "error": e }),
@@ -1994,7 +2096,12 @@ impl VelaState {
                 if self.overlay_view.as_deref() == Some("welcome") {
                     self.mark_onboarding_completed();
                 }
-                if self.active_tab_id.is_some() {
+                let active_has_page = self.active_tab_id.as_ref().is_some_and(|id| {
+                    self.tabs
+                        .iter()
+                        .any(|t| &t.id == id && !t.url.is_empty() && t.url != "about:blank" && t.url != "vela://home")
+                });
+                if active_has_page {
                     self.overlay_view = None;
                 } else {
                     self.overlay_view = Some("home".to_string());
@@ -3153,5 +3260,78 @@ impl VelaState {
             }
             _ => json!({ "ok": false, "error": format!("unknown action: {action}") }),
         }
+    }
+}
+
+pub(crate) fn clean_tracking_url(raw: &str) -> (String, usize) {
+    let Ok(mut parsed) = url::Url::parse(raw) else {
+        return (raw.to_string(), 0);
+    };
+    let is_tracker = |k: &str| {
+        let low = k.to_ascii_lowercase();
+        low.starts_with("utm_")
+            || matches!(
+                low.as_str(),
+                "fbclid"
+                    | "gclid"
+                    | "dclid"
+                    | "msclkid"
+                    | "mc_cid"
+                    | "mc_eid"
+                    | "igshid"
+                    | "si"
+                    | "mkt_tok"
+                    | "_hsenc"
+                    | "_hsmi"
+                    | "yclid"
+                    | "ref_src"
+                    | "ref_url"
+                    | "spm"
+                    | "feature"
+            )
+    };
+    let orig_pairs: Vec<(String, String)> = parsed
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if orig_pairs.is_empty() {
+        return (raw.to_string(), 0);
+    }
+    let kept: Vec<(String, String)> = orig_pairs
+        .iter()
+        .filter(|(k, _)| !is_tracker(k))
+        .cloned()
+        .collect();
+    let stripped = orig_pairs.len() - kept.len();
+    if stripped == 0 {
+        return (raw.to_string(), 0);
+    }
+    if kept.is_empty() {
+        parsed.set_query(None);
+    } else {
+        let mut ser = parsed.query_pairs_mut();
+        ser.clear();
+        for (k, v) in kept {
+            ser.append_pair(&k, &v);
+        }
+    }
+    (parsed.to_string(), stripped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_tracking_url;
+
+    #[test]
+    fn clean_tracking_url_strips_trackers_and_keeps_real_params() {
+        let (out, n) = clean_tracking_url("https://example.com/watch?v=abc123&utm_source=news&utm_campaign=fall&fbclid=xyz");
+        assert_eq!(out, "https://example.com/watch?v=abc123");
+        assert_eq!(n, 3);
+        let (out2, n2) = clean_tracking_url("https://example.com/post?gclid=123&si=456");
+        assert_eq!(out2, "https://example.com/post");
+        assert_eq!(n2, 2);
+        let (out3, n3) = clean_tracking_url("https://example.com/docs?page=2");
+        assert_eq!(out3, "https://example.com/docs?page=2");
+        assert_eq!(n3, 0);
     }
 }

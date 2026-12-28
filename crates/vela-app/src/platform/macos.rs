@@ -127,6 +127,17 @@ pub fn copy_text_native(text: &str) -> bool {
     child.wait().is_ok_and(|s| s.success())
 }
 
+pub fn read_text_native() -> Option<String> {
+    let out = std::process::Command::new("/usr/bin/pbpaste")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
 pub fn webview_audio_state(_webview: &wry::WebView) -> (bool, bool) {
     (false, false)
 }
@@ -254,7 +265,9 @@ pub fn init_macos_menu(
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("open_find", "Find on Page...", true, accel(cmd, Code::KeyF)),
             &MenuItem::with_id("copy_url", "Copy Active URL", true, accel(cmd_shift, Code::KeyC)),
+            &MenuItem::with_id("copy_clean_url", "Copy Clean Link", true, accel(cmd_alt | Modifiers::SHIFT, Code::KeyC)),
             &MenuItem::with_id("copy_url_markdown", "Copy Link as Markdown", true, accel(cmd_alt, Code::KeyC)),
+            &MenuItem::with_id("paste_and_go", "Paste and Go", true, accel(cmd_shift, Code::KeyV)),
         ],
     )
     .expect("edit menu");
