@@ -107,6 +107,22 @@ pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Res
     Err("Unpacked Chrome extensions are not yet supported on Linux (WebKitGTK).".to_string())
 }
 
+pub fn webview_attach_adblock_handler(
+    _webview: &wry::WebView,
+    _blocker: std::sync::Arc<vela_core::TrackerBlocker>,
+    _page_url: std::sync::Arc<std::sync::Mutex<String>>,
+    _on_blocked: impl Fn() + 'static,
+) {
+}
+
+pub fn webview_export_pdf(
+    _webview: &wry::WebView,
+    _dest_path: std::path::PathBuf,
+    on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
+) {
+    on_done(Err("Direct PDF export falls back to Print dialog on Linux.".to_string()));
+}
+
 pub fn copy_text_native(text: &str) -> bool {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -316,4 +332,27 @@ pub fn open_external_url(url: &str) -> bool {
         .arg(url)
         .spawn()
         .is_ok()
+}
+
+pub fn ensure_healthy_webview2_runtime() -> Result<Option<std::path::PathBuf>, String> {
+    Ok(None)
+}
+
+pub fn show_webview2_fatal_error(detail: &str) {
+    eprintln!("Vela startup error: {detail}");
+}
+
+pub fn vault_os_auth_capability() -> (bool, &'static str) {
+    (false, "unavailable")
+}
+
+pub fn prompt_vault_os_auth(
+    _reason: &str,
+    on_done: impl FnOnce(Result<(), String>) + Send + 'static,
+) {
+    on_done(Err("OS biometric prompt is not available on Linux.".to_string()));
+}
+
+pub fn run_macos_api_probe() {
+    println!("{{\"platform\":\"linux\",\"note\":\"macOS API probe only runs on macOS\"}}");
 }

@@ -5,10 +5,12 @@ pub mod db;
 pub mod distiller;
 pub mod extensions;
 pub mod gecko;
+pub mod login_guard;
 pub mod migration;
 pub mod models;
 pub mod ram;
 pub mod updater;
+pub mod webview2_probe;
 
 pub use adblock::TrackerBlocker;
 pub use bidi::FirefoxBiDiClient;
@@ -16,6 +18,10 @@ pub use cdp::CdpChromeClient;
 pub use db::VelaDatabase;
 pub use distiller::distill_text_offline;
 pub use gecko::{GeckoProfileManager, detect_chromium_binary, detect_firefox_binary};
+pub use login_guard::{LoginOutcomeObservation, LoginOutcomeVerdict, evaluate_login_outcome};
 pub use migration::MigrationOrchestrator;
 pub use models::*;
 pub use ram::{ProcessMemoryInspector, RamGovernor, RamGovernorAction};
+pub use webview2_probe::{
+    is_healthy_webview2_dir, parse_dotted_version, select_healthy_webview2_folder,
+};

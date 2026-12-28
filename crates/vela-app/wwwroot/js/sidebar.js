@@ -557,7 +557,7 @@ function render() {
         <div class="section-header" data-group-drop="pinned">
           ${editingSpaceId === space?.id
             ? `<input id="space-rename-input" class="folder-rename-input" type="text" value="${esc(space?.name || "")}" aria-label="Rename space" />`
-            : `<span class="inline-icon-label"><span>${esc(space?.name || "Space")}</span><span class="container-badge" title="${esc(containerTitle)}">${esc(containerLabel)}</span></span>`}
+            : `<span class="inline-icon-label"><span class="space-name-lbl">${esc(space?.name || "Space")}</span><span class="container-badge" title="${esc(containerTitle)}">${esc(containerLabel)}</span></span>`}
           <div class="hdr-btns">
             <button class="hdr-action" id="btn-add-folder" type="button" title="New color folder">${icon("plus")}<span>Folder</span></button>
           </div>

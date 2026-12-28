@@ -129,7 +129,7 @@ const INSTALL_COMMANDS = {
       "./scripts/build_macos.sh",
       "open dist/Vela.app",
     ].join("\n"),
-    note: 'Requires macOS 12+ and Xcode Command Line Tools. Prebuilt universal .dmg (Vela.app + /Applications, ad-hoc signed for Apple Silicon and Intel) and SHA256SUMS.txt are on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Package locally with scripts/package_macos_dmg.sh.',
+    note: 'Requires macOS 12+ and Xcode Command Line Tools. Prebuilt universal .dmg on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> is <strong>ad-hoc signed (not Apple Developer notarized)</strong>. After verifying SHA256SUMS.txt and dragging Vela.app to /Applications, Gatekeeper will warn on first launch: open <strong>System Settings &gt; Privacy &amp; Security &gt; Open Anyway</strong>, or run <code>xattr -dr com.apple.quarantine /Applications/Vela.app</code>.',
   },
   linux: {
     cmd: [

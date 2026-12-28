@@ -36,19 +36,27 @@ use uuid::Uuid;
 use vela_core::adblock::normalize_host;
 use vela_core::models::*;
 use vela_core::{
-    ProcessMemoryInspector, TrackerBlocker, VelaDatabase,
-    detect_firefox_binary,
+    LoginOutcomeObservation, LoginOutcomeVerdict, ProcessMemoryInspector, TrackerBlocker,
+    VelaDatabase, detect_firefox_binary, evaluate_login_outcome,
 };
 use wry::{Rect, WebContext, WebViewBuilder};
 
 fn main() {
+    if std::env::args().any(|a| a == "--probe-macos-apis") {
+        platform::run_macos_api_probe();
+        return;
+    }
     let cli = parse_cli();
     if !cli.no_single_instance && try_forward_to_existing_instance(&cli.data_dir, &cli.open_urls, &cli.mini_url) {
         return;
     }
+    if let Err(err) = platform::ensure_healthy_webview2_runtime() {
+        platform::show_webview2_fatal_error(&err);
+        std::process::exit(1);
+    }
     let rt = Arc::new(Runtime::new().expect("tokio runtime"));
     let db = VelaDatabase::open(&cli.data_dir).expect("open VelaDatabase");
-    let settings = db.load_settings().unwrap_or_default();
+    let mut settings = db.load_settings().unwrap_or_default();
     let blocker = Arc::new(TrackerBlocker::new(settings.adblock_enabled));
     if let Ok(al) = db.load_allowlist() {
         blocker.set_allowlist(al);
@@ -156,7 +164,7 @@ fn main() {
     let mut web_context = WebContext::new(Some(webview_data_dir));
 
     let proxy_sb = proxy.clone();
-    let sidebar_wv = build_styled_webview(
+    let sidebar_wv = match build_styled_webview(
         WebViewBuilder::new_with_web_context(&mut web_context)
             .with_custom_protocol("vela".into(), make_protocol_handler(appearance.clone()))
             .with_url("vela://localhost/sidebar.html")
@@ -168,9 +176,25 @@ fn main() {
         &gtk_fixed,
         Rect { position: LogicalPosition::new(0, 0).into(), size: LogicalSize::new(256, 820).into() },
         Some(init_chrome_rgba),
-    )
-    .expect("sidebar webview");
+    ) {
+        Ok(wv) => wv,
+        Err(e) => {
+            platform::show_webview2_fatal_error(&format!("Could not initialize sidebar WebView: {e}"));
+            std::process::exit(1);
+        }
+    };
     apply_chrome_webview_appearance(&sidebar_wv, init_chrome_rgba, init_dark);
+    if let Ok(exts) = db.list_extensions() {
+        for ext in exts {
+            if ext.enabled
+                && ext.kind == "chrome_unpacked"
+                && let Some(ref p) = ext.install_path
+                && std::path::Path::new(p).is_dir()
+            {
+                let _ = platform::webview_add_extension(&sidebar_wv, p);
+            }
+        }
+    }
 
     let p_sb_sc = proxy.clone();
     platform::webview_attach_accelerators(
@@ -183,7 +207,7 @@ fn main() {
     );
 
     let proxy_tb = proxy.clone();
-    let topbar_wv = build_styled_webview(
+    let topbar_wv = match build_styled_webview(
         WebViewBuilder::new_with_web_context(&mut web_context)
             .with_custom_protocol("vela".into(), make_protocol_handler(appearance.clone()))
             .with_url("vela://localhost/topbar.html")
@@ -195,8 +219,13 @@ fn main() {
         &gtk_fixed,
         Rect { position: LogicalPosition::new(256, 0).into(), size: LogicalSize::new(1024, TOPBAR_H).into() },
         Some(init_chrome_rgba),
-    )
-    .expect("topbar webview");
+    ) {
+        Ok(wv) => wv,
+        Err(e) => {
+            platform::show_webview2_fatal_error(&format!("Could not initialize topbar WebView: {e}"));
+            std::process::exit(1);
+        }
+    };
     apply_chrome_webview_appearance(&topbar_wv, init_chrome_rgba, init_dark);
 
     let p_tb_sc = proxy.clone();
@@ -209,6 +238,14 @@ fn main() {
         },
     );
 
+    let ff_bin = detect_firefox_binary();
+    if ff_bin.is_none() {
+        let _ = db.migrate_firefox_tabs_to_primary();
+        if settings.default_engine == CoreEngine::Firefox {
+            settings.default_engine = CoreEngine::Chrome;
+            let _ = db.save_settings(&settings);
+        }
+    }
     let spaces = db.list_spaces().unwrap_or_default();
     let folders = db.list_folders().unwrap_or_default();
     let tabs = db.list_tabs().unwrap_or_default();
@@ -236,7 +273,6 @@ fn main() {
         .flatten()
         .or_else(|| spaces.first().map(|s| s.id.clone()))
         .unwrap_or_else(|| "space-personal".to_string());
-    let ff_bin = detect_firefox_binary();
     let chrome_ok = true;
 
     let telemetry = SharedTelemetry::default();
@@ -353,6 +389,9 @@ fn main() {
         perm_cache,
         pending_autofill: None,
         pending_save_login: None,
+        pending_login_candidate: None,
+        login_candidate_gen: 0,
+        last_ab_broadcast: std::time::Instant::now(),
         parity_report: None,
         focus_mode: false,
         pending_auto_heal: None,
@@ -577,6 +616,22 @@ fn main() {
                         let _ = state.db.upsert_tab(t);
                         let hist_title = if url_changed { new_host } else { t.title.clone() };
                         let _ = state.db.record_visit(&url, &hist_title, None, None);
+                    }
+                    if url_changed
+                        && let Some(ref cand) = state.pending_login_candidate
+                        && cand.tab_id == tab_id
+                        && cand.submitted_at.elapsed() < Duration::from_secs(20)
+                    {
+                        let p_chk = state.proxy.clone();
+                        let t_chk = tab_id.clone();
+                        let g_chk = cand.generation;
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(700));
+                            let _ = p_chk.send_event(UserEvent::LoginOutcomeCheck {
+                                tab_id: t_chk,
+                                generation: g_chk,
+                            });
+                        });
                     }
                     state.broadcast_state(&window);
                 }
@@ -884,14 +939,147 @@ fn main() {
                                 && state.db.reveal_vault_password(&m.id).ok().flatten().as_deref() == Some(password.as_str())
                         });
                         if !already_same {
-                            state.pending_save_login = Some((
-                                PendingSaveLoginMeta { tab_id, host, origin_url: origin, username },
+                            state.login_candidate_gen = state.login_candidate_gen.wrapping_add(1);
+                            let cand_gen = state.login_candidate_gen;
+                            if state.pending_save_login.as_ref().is_some_and(|(m, _, _)| m.tab_id == tab_id) {
+                                state.pending_save_login = None;
+                            }
+                            state.pending_login_candidate = Some(state::PendingLoginCandidate {
+                                tab_id: tab_id.clone(),
+                                host,
+                                origin_url: origin.clone(),
+                                submitted_url: origin,
+                                username,
                                 password,
-                                std::time::Instant::now(),
-                            ));
+                                generation: cand_gen,
+                                submitted_at: std::time::Instant::now(),
+                            });
+                            let p_chk = state.proxy.clone();
+                            let t_chk = tab_id;
+                            std::thread::spawn(move || {
+                                std::thread::sleep(Duration::from_millis(1800));
+                                let _ = p_chk.send_event(UserEvent::LoginOutcomeCheck {
+                                    tab_id: t_chk,
+                                    generation: cand_gen,
+                                });
+                            });
                             state.broadcast_state(&window);
                         }
                     }
+                }
+            }
+            Event::UserEvent(UserEvent::LoginOutcomeCheck { tab_id, generation }) => {
+                let matches = state
+                    .pending_login_candidate
+                    .as_ref()
+                    .is_some_and(|c| c.tab_id == tab_id && c.generation == generation);
+                if matches {
+                    let js = r#"(function(){
+  const hasVisiblePw = Array.from(document.querySelectorAll('input[type="password"]')).some(el => {
+    const st = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+  });
+  const errSels = '[role="alert"], .error, .flash.error, #flash.error, .alert-danger, .alert-error, [class*="error" i], [id*="error" i], [aria-invalid="true"]';
+  const errParts = [];
+  for (const el of document.querySelectorAll(errSels)) {
+    const st = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (st.display === 'none' || st.visibility === 'hidden' || r.width === 0 || r.height === 0) continue;
+    const t = (el.innerText || el.textContent || '').trim();
+    if (t) errParts.push(t.slice(0, 180));
+    if (errParts.length >= 4) break;
+  }
+  const errorText = errParts.join(' | ').slice(0, 400);
+  if (window.ipc && typeof window.ipc.postMessage === 'function') {
+    try { window.ipc.postMessage(JSON.stringify({ vela_internal: 'login_outcome', current_url: location.href, has_visible_password: hasVisiblePw, error_text: errorText })); } catch {}
+  }
+})();"#;
+                    state.eval_on_tab(&tab_id, js);
+                }
+            }
+            Event::UserEvent(UserEvent::LoginOutcomeReported { tab_id, current_url, has_visible_password, error_text }) => {
+                let verdict_opt = state.pending_login_candidate.as_ref().and_then(|c| {
+                    if c.tab_id != tab_id {
+                        return None;
+                    }
+                    Some(evaluate_login_outcome(&LoginOutcomeObservation {
+                        submitted_url: c.submitted_url.clone(),
+                        current_url,
+                        has_visible_password_input: has_visible_password,
+                        visible_error_text: error_text,
+                    }))
+                });
+                if let Some(verdict) = verdict_opt {
+                    match verdict {
+                        LoginOutcomeVerdict::Success => {
+                            if let Some(cand) = state.pending_login_candidate.take() {
+                                state.pending_save_login = Some((
+                                    PendingSaveLoginMeta {
+                                        tab_id: cand.tab_id,
+                                        host: cand.host,
+                                        origin_url: cand.origin_url,
+                                        username: cand.username,
+                                    },
+                                    cand.password,
+                                    std::time::Instant::now(),
+                                ));
+                                state.broadcast_state(&window);
+                            }
+                        }
+                        LoginOutcomeVerdict::Failed => {
+                            state.pending_login_candidate = None;
+                        }
+                        LoginOutcomeVerdict::Uncertain => {
+                            if state
+                                .pending_login_candidate
+                                .as_ref()
+                                .is_some_and(|c| c.submitted_at.elapsed() > Duration::from_secs(6))
+                            {
+                                state.pending_login_candidate = None;
+                            }
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::AdblockCountUpdated) => {
+                if state.last_ab_broadcast.elapsed() >= Duration::from_millis(350) {
+                    state.last_ab_broadcast = std::time::Instant::now();
+                    state.ram.blocked_requests = state.blocker.blocked_count();
+                    state.broadcast_state(&window);
+                }
+            }
+            Event::UserEvent(UserEvent::PdfExported { path, ok, error }) => {
+                let msg = if ok {
+                    let name = std::path::Path::new(&path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&path);
+                    format!("Exported PDF: {name}")
+                } else {
+                    error.unwrap_or_else(|| "PDF export failed".to_string())
+                };
+                state.push_js(&state.sidebar_wv, "toast", json!({ "message": msg }));
+                state.push_overlay_js("toast", json!({ "message": msg }));
+            }
+            Event::UserEvent(UserEvent::VaultAuthCompleted { ok, error, action, id }) => {
+                if !ok {
+                    let msg = format!("Authentication cancelled: {}", error.unwrap_or_else(|| "denied".to_string()));
+                    state.push_js(&state.sidebar_wv, "toast", json!({ "message": msg }));
+                    state.push_overlay_js("toast", json!({ "message": msg }));
+                } else if action == "copy" {
+                    if let Ok(Some(pw)) = state.db.reveal_vault_password(&id) {
+                        assets::copy_to_clipboard(&pw);
+                        state.push_overlay_js("toast", json!({ "message": "Password copied to clipboard" }));
+                    }
+                } else if action == "autofill" {
+                    let _ = state.handle_action(
+                        "autofill_vault_login",
+                        &json!({ "id": id, "os_auth_passed": true }),
+                        &window,
+                        elwt,
+                        #[cfg(target_os = "linux")] &gtk_fixed,
+                    );
                 }
             }
             Event::UserEvent(UserEvent::ParitySample { metrics }) => {
@@ -937,7 +1125,12 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::TrackerBlocked { page_host, tracker_host }) => {
-                state.blocker.record_blocked_for_site(&page_host, &tracker_host);
+                state.blocker.record_js_block(&page_host, &tracker_host);
+                if state.last_ab_broadcast.elapsed() >= Duration::from_millis(350) {
+                    state.last_ab_broadcast = std::time::Instant::now();
+                    state.ram.blocked_requests = state.blocker.blocked_count();
+                    state.broadcast_state(&window);
+                }
             }
             Event::UserEvent(UserEvent::UpdateCheckFinished(res)) => {
                 let payload = serde_json::to_value(&res).unwrap_or_else(|_| json!({}));

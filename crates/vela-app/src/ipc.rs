@@ -261,6 +261,20 @@ impl VelaState {
                 let Some(id) = msg.get("id").and_then(|v| v.as_str()) else {
                     return json!({ "ok": false });
                 };
+                let auth_passed = msg.get("os_auth_passed").and_then(|v| v.as_bool()).unwrap_or(false);
+                if !auth_passed && self.settings.vault_require_os_auth && platform::vault_os_auth_capability().0 {
+                    let p_auth = self.proxy.clone();
+                    let id_own = id.to_string();
+                    platform::prompt_vault_os_auth("Unlock Vela Vault to fill your saved login", move |res| {
+                        let _ = p_auth.send_event(UserEvent::VaultAuthCompleted {
+                            ok: res.is_ok(),
+                            error: res.err(),
+                            action: "autofill".to_string(),
+                            id: id_own,
+                        });
+                    });
+                    return json!({ "ok": true, "auth_pending": true });
+                }
                 let Some(tid) = self.active_tab_id.clone() else {
                     return json!({ "ok": false });
                 };
@@ -2247,6 +2261,9 @@ impl VelaState {
                 if let Some(v) = msg.get("auto_update_check").and_then(|v| v.as_bool()) {
                     self.settings.auto_update_check = v;
                 }
+                if let Some(v) = msg.get("vault_require_os_auth").and_then(|v| v.as_bool()) {
+                    self.settings.vault_require_os_auth = v;
+                }
                 if let Some(v) = msg.get("default_page_zoom_pct").and_then(|v| v.as_u64()) {
                     self.settings.default_page_zoom_pct = (v as u32).clamp(50, 200);
                 }
@@ -2487,7 +2504,7 @@ impl VelaState {
                     let flag = if allowlisted || !self.blocker.is_enabled() { "true" } else { "false" };
                     for t in &self.tabs {
                         if normalize_host(&t.url) == host {
-                            self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
+                            self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag}; location.reload();"));
                         }
                     }
                     self.broadcast_state(window);
@@ -2519,6 +2536,15 @@ impl VelaState {
                 let ff_bin = vela_core::detect_firefox_binary();
                 self.firefox_available = ff_bin.is_some();
                 self.firefox_path = ff_bin.map(|p| p.to_string_lossy().to_string());
+                if !self.firefox_available {
+                    let _ = self.db.migrate_firefox_tabs_to_primary();
+                    self.tabs = self.db.list_tabs().unwrap_or_default();
+                    self.spaces = self.db.list_spaces().unwrap_or_default();
+                    if self.settings.default_engine == CoreEngine::Firefox {
+                        self.settings.default_engine = CoreEngine::Chrome;
+                        let _ = self.db.save_settings(&self.settings);
+                    }
+                }
                 let msg_txt = if self.firefox_available {
                     "Firefox Core detected and ready."
                 } else {
@@ -2594,6 +2620,52 @@ impl VelaState {
                 json!({ "ok": false, "error": "no active tab" })
             }
             "export_pdf" => {
+                if let Some(tid) = self.active_tab_id.clone()
+                    && let Some(wv) = self.chrome_tabs.get(&tid)
+                {
+                    let tab_title = self
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == tid)
+                        .map(|t| t.title.clone())
+                        .unwrap_or_else(|| "page".to_string());
+                    let safe_stem: String = tab_title
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+                        .take(48)
+                        .collect();
+                    let trimmed_stem = safe_stem.trim_matches('-');
+                    let stem = if trimmed_stem.is_empty() { "vela-page" } else { trimmed_stem };
+                    let default_name = format!("{stem}.pdf");
+                    let dl_base = self
+                        .download_config
+                        .lock()
+                        .ok()
+                        .map(|g| g.0.clone())
+                        .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| self.data_dir.clone()));
+                    if let Some(dest) = platform::save_path_native(&default_name, Some(&dl_base), "Export Page as PDF") {
+                        let p_pdf = self.proxy.clone();
+                        let dest_str = dest.clone();
+                        platform::webview_export_pdf(wv, PathBuf::from(dest), move |res| match res {
+                            Ok(p) => {
+                                let _ = p_pdf.send_event(UserEvent::PdfExported {
+                                    path: p.to_string_lossy().to_string(),
+                                    ok: true,
+                                    error: None,
+                                });
+                            }
+                            Err(err) => {
+                                let _ = p_pdf.send_event(UserEvent::PdfExported {
+                                    path: dest_str,
+                                    ok: false,
+                                    error: Some(err),
+                                });
+                            }
+                        });
+                        return json!({ "ok": true, "exporting": true });
+                    }
+                    return json!({ "ok": false, "cancelled": true });
+                }
                 self.handle_action("print_page", &json!({}), window, event_loop, #[cfg(target_os = "linux")] gtk_fixed)
             }
             "share_email" => {
@@ -3524,12 +3596,25 @@ impl VelaState {
                 json!({ "ok": ok, "id": secret.id, "items": items })
             }
             "copy_vault_password" => {
-                if let Some(id) = msg.get("id").and_then(|v| v.as_str())
-                    && let Ok(Some(pw)) = self.db.reveal_vault_password(id)
-                {
-                    copy_to_clipboard(&pw);
-                    self.push_overlay_js( "toast", json!({ "message": "Password copied to clipboard" }));
-                    return json!({ "ok": true });
+                if let Some(id) = msg.get("id").and_then(|v| v.as_str()) {
+                    if self.settings.vault_require_os_auth && platform::vault_os_auth_capability().0 {
+                        let p_auth = self.proxy.clone();
+                        let id_own = id.to_string();
+                        platform::prompt_vault_os_auth("Unlock Vela Vault to copy your saved password", move |res| {
+                            let _ = p_auth.send_event(UserEvent::VaultAuthCompleted {
+                                ok: res.is_ok(),
+                                error: res.err(),
+                                action: "copy".to_string(),
+                                id: id_own,
+                            });
+                        });
+                        return json!({ "ok": true, "auth_pending": true });
+                    }
+                    if let Ok(Some(pw)) = self.db.reveal_vault_password(id) {
+                        copy_to_clipboard(&pw);
+                        self.push_overlay_js( "toast", json!({ "message": "Password copied to clipboard" }));
+                        return json!({ "ok": true });
+                    }
                 }
                 json!({ "ok": false })
             }

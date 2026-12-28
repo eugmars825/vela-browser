@@ -29,6 +29,17 @@ use vela_core::{
 };
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
+pub(crate) struct PendingLoginCandidate {
+    pub(crate) tab_id: String,
+    pub(crate) host: String,
+    pub(crate) origin_url: String,
+    pub(crate) submitted_url: String,
+    pub(crate) username: String,
+    pub(crate) password: String,
+    pub(crate) generation: u64,
+    pub(crate) submitted_at: std::time::Instant,
+}
+
 pub(crate) struct FloatWindow {
     pub(crate) window: Window,
     pub(crate) bar_wv: WebView,
@@ -95,6 +106,9 @@ pub(crate) struct VelaState {
     pub(crate) perm_cache: Arc<Mutex<HashMap<(String, String), String>>>,
     pub(crate) pending_autofill: Option<PendingAutofill>,
     pub(crate) pending_save_login: Option<(PendingSaveLoginMeta, String, std::time::Instant)>,
+    pub(crate) pending_login_candidate: Option<PendingLoginCandidate>,
+    pub(crate) login_candidate_gen: u64,
+    pub(crate) last_ab_broadcast: std::time::Instant,
     pub(crate) parity_report: Option<ParityReport>,
     pub(crate) focus_mode: bool,
     pub(crate) pending_auto_heal: Option<PendingAutoHeal>,
@@ -899,6 +913,8 @@ impl VelaState {
             focus_mode: self.focus_mode,
             pending_auto_heal: self.pending_auto_heal.clone(),
             blocked_by_site: self.blocker.blocked_hosts_snapshot(),
+            vault_os_auth_available: platform::vault_os_auth_capability().0,
+            vault_os_auth_biometry: platform::vault_os_auth_capability().1.to_string(),
         }
     }
 
@@ -1982,6 +1998,17 @@ impl VelaState {
                                         });
                                     }
                                 }
+                                "login_outcome" => {
+                                    let current_url = v.get("current_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let has_visible_password = v.get("has_visible_password").and_then(|x| x.as_bool()).unwrap_or(false);
+                                    let error_text = v.get("error_text").and_then(|x| x.as_str()).unwrap_or("").chars().take(500).collect();
+                                    let _ = proxy_ipc.send_event(UserEvent::LoginOutcomeReported {
+                                        tab_id: tid_ipc.clone(),
+                                        current_url,
+                                        has_visible_password,
+                                        error_text,
+                                    });
+                                }
                                 "parity" => {
                                     if let Ok(metrics) = serde_json::from_value::<ParityPaneMetrics>(v.clone()) {
                                         let _ = proxy_ipc.send_event(UserEvent::ParitySample { metrics });
@@ -2086,6 +2113,15 @@ impl VelaState {
                     },
                 );
                 platform::webview_attach_permission_handler(&wv, self.perm_cache.clone());
+                let p_ab = self.proxy.clone();
+                platform::webview_attach_adblock_handler(
+                    &wv,
+                    self.blocker.clone(),
+                    cur_page_url.clone(),
+                    move || {
+                        let _ = p_ab.send_event(UserEvent::AdblockCountUpdated);
+                    },
+                );
 
                 let p_fs = self.proxy.clone();
                 let tid_fs = tab_id.to_string();

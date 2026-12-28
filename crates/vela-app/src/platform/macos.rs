@@ -107,6 +107,60 @@ pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Res
     Err("Unpacked Chrome extensions are not yet supported on macOS (WKWebView).".to_string())
 }
 
+pub fn webview_attach_adblock_handler(
+    _webview: &wry::WebView,
+    _blocker: std::sync::Arc<vela_core::TrackerBlocker>,
+    _page_url: std::sync::Arc<std::sync::Mutex<String>>,
+    _on_blocked: impl Fn() + 'static,
+) {
+}
+
+pub fn webview_export_pdf(
+    webview: &wry::WebView,
+    dest_path: std::path::PathBuf,
+    on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
+) {
+    use block2::RcBlock;
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSData, NSError};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use wry::WebViewExtMacOS;
+
+    let wk = webview.webview();
+    let cb_slot = Rc::new(RefCell::new(Some(on_done)));
+    let dest_for_cb = dest_path;
+    let block = RcBlock::new(move |data: *mut NSData, err: *mut NSError| {
+        let Some(cb) = cb_slot.borrow_mut().take() else {
+            return;
+        };
+        if !err.is_null() {
+            let desc = unsafe { (&*err).localizedDescription().to_string() };
+            cb(Err(format!("WKWebView createPDF failed: {desc}")));
+            return;
+        }
+        if data.is_null() {
+            cb(Err("WKWebView createPDF returned empty data".to_string()));
+            return;
+        }
+        let bytes = unsafe { (&*data).to_vec() };
+        if let Some(parent) = dest_for_cb.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::write(&dest_for_cb, &bytes) {
+            Ok(()) => cb(Ok(dest_for_cb)),
+            Err(e) => cb(Err(format!("Failed writing PDF: {e}"))),
+        }
+    });
+    let nil_cfg: *const AnyObject = std::ptr::null();
+    unsafe {
+        let _: () = msg_send![&*wk, createPDFWithConfiguration: nil_cfg, completionHandler: &*block];
+    }
+}
+
 pub fn copy_text_native(text: &str) -> bool {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -497,4 +551,277 @@ pub fn open_external_url(url: &str) -> bool {
         .arg(url)
         .spawn()
         .is_ok()
+}
+
+pub fn ensure_healthy_webview2_runtime() -> Result<Option<std::path::PathBuf>, String> {
+    Ok(None)
+}
+
+pub fn show_webview2_fatal_error(detail: &str) {
+    eprintln!("Vela startup error: {detail}");
+}
+
+#[link(name = "LocalAuthentication", kind = "framework")]
+unsafe extern "C" {}
+
+#[link(name = "WebKit", kind = "framework")]
+unsafe extern "C" {}
+
+/// Queries macOS `LocalAuthentication` (`LAContext`) availability for unlocking the local Vault.
+/// Returns `(available, mode)` where `mode` is `"touch_id"`, `"password_fallback"`, or `"unavailable"`.
+pub fn vault_os_auth_capability() -> (bool, &'static str) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSError;
+
+    let Some(cls) = AnyClass::get(c"LAContext") else {
+        return (false, "unavailable");
+    };
+    unsafe {
+        let raw: *mut AnyObject = msg_send![cls, new];
+        if raw.is_null() {
+            return (false, "unavailable");
+        }
+        let mut err_bio: *mut NSError = std::ptr::null_mut();
+        let can_bio: bool = msg_send![raw, canEvaluatePolicy: 1isize, error: &mut err_bio];
+        if can_bio {
+            let _: () = msg_send![raw, release];
+            return (true, "touch_id");
+        }
+        let mut err_owner: *mut NSError = std::ptr::null_mut();
+        let can_owner: bool = msg_send![raw, canEvaluatePolicy: 2isize, error: &mut err_owner];
+        let _: () = msg_send![raw, release];
+        if can_owner {
+            (true, "password_fallback")
+        } else {
+            (false, "unavailable")
+        }
+    }
+}
+
+/// Prompts the user with macOS Touch ID / password via `LAContext` (`LAPolicyDeviceOwnerAuthentication`).
+pub fn prompt_vault_os_auth(
+    reason: &str,
+    on_done: impl FnOnce(Result<(), String>) + Send + 'static,
+) {
+    use block2::RcBlock;
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_foundation::{NSError, NSString};
+    use std::sync::{Arc, Mutex};
+
+    let Some(cls) = AnyClass::get(c"LAContext") else {
+        on_done(Err("LocalAuthentication LAContext unavailable".to_string()));
+        return;
+    };
+    let cb_slot: Arc<Mutex<Option<Box<dyn FnOnce(Result<(), String>) + Send>>>> =
+        Arc::new(Mutex::new(Some(Box::new(on_done))));
+    let reason_ns = NSString::from_str(reason);
+    let block = RcBlock::new(move |success: Bool, err: *mut NSError| {
+        let Some(cb) = cb_slot.lock().ok().and_then(|mut g| g.take()) else {
+            return;
+        };
+        if success.as_bool() {
+            cb(Ok(()));
+        } else if !err.is_null() {
+            let desc = unsafe { (&*err).localizedDescription().to_string() };
+            cb(Err(desc));
+        } else {
+            cb(Err("Authentication cancelled".to_string()));
+        }
+    });
+    unsafe {
+        let raw: *mut AnyObject = msg_send![cls, new];
+        if raw.is_null() {
+            return;
+        }
+        let _: () = msg_send![
+            raw,
+            evaluatePolicy: 2isize,
+            localizedReason: &*reason_ns,
+            reply: &*block
+        ];
+        let _: () = msg_send![raw, release];
+    }
+}
+
+/// Runs an empirical diagnostic probe for macOS `LAContext` (P2 #15) and `WKWebExtension` (P2 #14).
+/// Prints JSON to stdout and exits without starting the browser GUI.
+pub fn run_macos_api_probe() {
+    use block2::RcBlock;
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSDate, NSError, NSProcessInfo, NSRunLoop, NSString, NSURL};
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    let os_version = {
+        let info = NSProcessInfo::processInfo();
+        info.operatingSystemVersionString().to_string()
+    };
+
+    // --- LAContext probe (P2 #15) ---
+    let lacontext_report = unsafe {
+        if let Some(cls) = AnyClass::get(c"LAContext") {
+            let raw: *mut AnyObject = msg_send![cls, new];
+            if raw.is_null() {
+                json!({ "class_present": true, "alloc_ok": false })
+            } else {
+                let mut e1: *mut NSError = std::ptr::null_mut();
+                let bio_ok: bool = msg_send![raw, canEvaluatePolicy: 1isize, error: &mut e1];
+                let bio_err = if !e1.is_null() {
+                    Some((&*e1).localizedDescription().to_string())
+                } else {
+                    None
+                };
+                let mut e2: *mut NSError = std::ptr::null_mut();
+                let owner_ok: bool = msg_send![raw, canEvaluatePolicy: 2isize, error: &mut e2];
+                let owner_err = if !e2.is_null() {
+                    Some((&*e2).localizedDescription().to_string())
+                } else {
+                    None
+                };
+                let biometry_type: isize = msg_send![raw, biometryType];
+                let _: () = msg_send![raw, release];
+                json!({
+                    "class_present": true,
+                    "biometrics_policy_ok": bio_ok,
+                    "biometrics_error": bio_err,
+                    "device_owner_policy_ok": owner_ok,
+                    "device_owner_error": owner_err,
+                    "biometry_type": biometry_type
+                })
+            }
+        } else {
+            json!({ "class_present": false })
+        }
+    };
+
+    // --- WKWebExtension probe (P2 #14) ---
+    let cls_ext = AnyClass::get(c"WKWebExtension");
+    let cls_ctx = AnyClass::get(c"WKWebExtensionContext");
+    let cls_ctrl = AnyClass::get(c"WKWebExtensionController");
+    let cls_ctrl_cfg = AnyClass::get(c"WKWebExtensionControllerConfiguration");
+    let cls_wv_cfg = AnyClass::get(c"WKWebViewConfiguration");
+
+    let mut wkext_load_ok = false;
+    let mut wkext_load_error: Option<String> = None;
+    let mut wkext_context_created = false;
+    let mut wkext_controller_created = false;
+    let mut wkext_controller_load_ok = false;
+    let mut wkext_controller_load_error: Option<String> = None;
+    let mut cfg_has_setter = false;
+
+    if let (Some(c_ext), Some(c_ctx), Some(c_ctrl), Some(c_ctrl_cfg)) =
+        (cls_ext, cls_ctx, cls_ctrl, cls_ctrl_cfg)
+    {
+        if let Some(c_cfg) = cls_wv_cfg {
+            cfg_has_setter = unsafe {
+                let raw_cfg: *mut AnyObject = msg_send![c_cfg, new];
+                let sel = objc2::sel!(setWebExtensionController:);
+                let ok: bool = msg_send![raw_cfg, respondsToSelector: sel];
+                let _: () = msg_send![raw_cfg, release];
+                ok
+            };
+        }
+
+        let probe_dir = std::path::PathBuf::from("/tmp/vela-wkwebext-probe");
+        let _ = std::fs::remove_dir_all(&probe_dir);
+        let _ = std::fs::create_dir_all(&probe_dir);
+        let manifest = r#"{"manifest_version":3,"name":"Vela Probe","version":"1.0.0","content_scripts":[{"matches":["<all_urls>"],"js":["content.js"]}]}"#;
+        let _ = std::fs::write(probe_dir.join("manifest.json"), manifest);
+        let _ = std::fs::write(probe_dir.join("content.js"), "console.log('vela probe');");
+
+        let dir_ns = NSString::from_str(&probe_dir.to_string_lossy());
+        let base_url = NSURL::fileURLWithPath_isDirectory(&dir_ns, true);
+        let result_slot: Arc<Mutex<Option<(usize, Option<String>)>>> = Arc::new(Mutex::new(None));
+        let slot_cb = Arc::clone(&result_slot);
+        let block = RcBlock::new(move |ext: *mut AnyObject, err: *mut NSError| {
+            let err_s = if !err.is_null() {
+                Some(unsafe { (&*err).localizedDescription().to_string() })
+            } else {
+                None
+            };
+            if !ext.is_null() {
+                unsafe {
+                    let _: () = msg_send![ext, retain];
+                }
+            }
+            if let Ok(mut g) = slot_cb.lock() {
+                *g = Some((ext as usize, err_s));
+            }
+        });
+        unsafe {
+            let _: () = msg_send![
+                c_ext,
+                extensionWithResourceBaseURL: &*base_url,
+                completionHandler: &*block
+            ];
+            let rl = NSRunLoop::currentRunLoop();
+            let start = std::time::Instant::now();
+            while start.elapsed() < std::time::Duration::from_secs(5) {
+                if result_slot.lock().ok().is_some_and(|g| g.is_some()) {
+                    break;
+                }
+                let next = NSDate::dateWithTimeIntervalSinceNow(0.05);
+                rl.runUntilDate(&next);
+            }
+            let got = result_slot.lock().ok().and_then(|mut g| g.take());
+            if let Some((ext_addr, err_s)) = got {
+                wkext_load_error = err_s;
+                if ext_addr != 0 {
+                    wkext_load_ok = true;
+                    let ext_ptr = ext_addr as *mut AnyObject;
+                    let ctx_ptr: *mut AnyObject = msg_send![c_ctx, contextForExtension: ext_ptr];
+                    if !ctx_ptr.is_null() {
+                        wkext_context_created = true;
+                        let ctrl_cfg: *mut AnyObject = msg_send![c_ctrl_cfg, defaultConfiguration];
+                        let ctrl_alloc: *mut AnyObject = msg_send![c_ctrl, alloc];
+                        let ctrl_ptr: *mut AnyObject =
+                            msg_send![ctrl_alloc, initWithConfiguration: ctrl_cfg];
+                        if !ctrl_ptr.is_null() {
+                            wkext_controller_created = true;
+                            let mut load_err: *mut NSError = std::ptr::null_mut();
+                            let ok: bool = msg_send![
+                                ctrl_ptr,
+                                loadExtensionContext: ctx_ptr,
+                                error: &mut load_err
+                            ];
+                            wkext_controller_load_ok = ok;
+                            if !load_err.is_null() {
+                                wkext_controller_load_error =
+                                    Some((&*load_err).localizedDescription().to_string());
+                            }
+                            let _: () = msg_send![ctrl_ptr, release];
+                        }
+                    }
+                    let _: () = msg_send![ext_ptr, release];
+                }
+            } else {
+                wkext_load_error = Some("Timed out waiting for extensionWithResourceBaseURL".to_string());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&probe_dir);
+    }
+
+    let report = json!({
+        "platform": "macos",
+        "os_version": os_version,
+        "lacontext": lacontext_report,
+        "wkwebextension": {
+            "WKWebExtension_class": cls_ext.is_some(),
+            "WKWebExtensionContext_class": cls_ctx.is_some(),
+            "WKWebExtensionController_class": cls_ctrl.is_some(),
+            "WKWebExtensionControllerConfiguration_class": cls_ctrl_cfg.is_some(),
+            "WKWebViewConfiguration_setWebExtensionController": cfg_has_setter,
+            "extension_loaded_from_unpacked_mv3": wkext_load_ok,
+            "extension_load_error": wkext_load_error,
+            "context_created": wkext_context_created,
+            "controller_created": wkext_controller_created,
+            "controller_load_context_ok": wkext_controller_load_ok,
+            "controller_load_context_error": wkext_controller_load_error,
+            "wry_0_58_2_blocker": "wry 0.58.2 creates WKWebViewConfiguration internally inside WebViewBuilder::build_as_child and does not expose a hook to set webExtensionController before WKWebView initWithFrame:configuration:."
+        }
+    });
+    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_else(|_| report.to_string()));
 }

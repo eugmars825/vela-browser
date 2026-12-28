@@ -101,7 +101,7 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.3.2",
+    "app_version": "0.3.4",
     "supports_native_glass": True,
     "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
@@ -1539,15 +1539,31 @@ def main():
                 assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
                 assert bad not in txt, f"Found Windows/stale copy leak '{bad}' on macOS {view_name}"
-        # Verify v0.3.3 macOS controls: Frosted/Solid materials, disabled Firefox, searchable shortcuts, What's New
+        # Verify v0.3.4 macOS controls: Frosted/Solid materials, disabled Firefox, searchable shortcuts + live count, Touch ID vs Passkeys, What's New
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-startup")
         assert page.is_disabled("#set-core-firefox"), "Expected #set-core-firefox disabled when firefox_available is False"
         assert page.locator("#sc-search").count() == 1, "Expected searchable #sc-search in Settings"
         assert page.locator("[data-sc-action]").count() >= 30, "Expected 30+ rebindable shortcuts"
+        assert "Passkeys (WebAuthn Platform Authenticator)" in page.inner_text("#ov"), "Expected separate Passkeys row"
+        assert "Touch ID / macOS Auth for Vault" in page.inner_text("#ov"), "Expected separate Touch ID / macOS Auth row"
+        assert "Check for Updates on Launch (Notify Only)" in page.inner_text("#ov"), "Expected clearer update check label"
+        badge_all = page.inner_text("#sc-shown-badge").strip()
+        page.fill("#sc-search", "pdf")
+        page.wait_for_timeout(20)
+        badge_filtered = page.inner_text("#sc-shown-badge").strip()
+        assert badge_all != badge_filtered and int(badge_filtered.split()[0]) < int(badge_all.split()[0]), f"Expected dynamic #sc-shown-badge update, got {badge_all!r} -> {badge_filtered!r}"
         page.click("#set-whats-new")
         page.wait_for_selector("#wn-settings")
-        assert "What's New" in page.inner_text("#ov")
+        assert "what's new in v0.3.4" in page.inner_text("#ov").lower()
+        # Windows Settings hides iCloud Sync & Handoff; Welcome shows opt-in Update Notifications
+        win_ov_json = json.dumps({**MOCK_STATE, "os_name": "Windows", "mod_key": "Ctrl"})
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {win_ov_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-startup")
+        assert "iCloud Sync" not in page.inner_text("#ov"), "iCloud Sync & Handoff must be hidden on Windows"
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+        page.wait_for_selector("#w-auto-updates")
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-open-vault")
         page.evaluate("window.__posted = []")
@@ -1578,6 +1594,17 @@ def main():
         page.wait_for_timeout(25)
         mac_pad = page.evaluate("() => ({ scale: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom-scale').trim(), padL: parseFloat(getComputedStyle(document.querySelector('.sb-poster-strip')).paddingLeft) })")
         assert mac_pad["scale"] == "0.75" and mac_pad["padL"] >= 96, f"Expected macOS 75% traffic-light compensation (>=96px CSS), got {mac_pad}"
+        # Narrow 200px sidebar must never overlap space label/badge with + Folder button
+        page.set_viewport_size({"width": 200, "height": 820})
+        page.wait_for_timeout(30)
+        ovlp = page.evaluate("""() => {
+          const hdr = document.querySelector('.section-header[data-group-drop="pinned"]');
+          const lbl = hdr?.querySelector('.inline-icon-label')?.getBoundingClientRect();
+          const btn = document.getElementById('btn-add-folder')?.getBoundingClientRect();
+          if (!lbl || !btn) return { ok: false, reason: 'missing elements' };
+          return { ok: lbl.right <= btn.left + 1, lblRight: lbl.right, btnLeft: btn.left };
+        }""")
+        assert ovlp["ok"], f"Narrow 200px sidebar label overlaps + Folder: {ovlp}"
         checks.append(f"interface zoom: Settings/Themes steppers + 75%/150% disable + Topbar pill + CmdBar (3) + Ctrl+Alt shortcuts + macOS 75% inset ({mac_pad['padL']:.1f}px) OK")
 
         # Interactive Welcome Tutorial + Settings search + native Browse pickers QA

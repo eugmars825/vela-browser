@@ -527,6 +527,8 @@ pub struct RamSettings {
     pub password_autofill: bool,
     #[serde(default)]
     pub auto_update_check: bool,
+    #[serde(default)]
+    pub vault_require_os_auth: bool,
     #[serde(default = "default_zoom_pct")]
     pub default_page_zoom_pct: u32,
     #[serde(default = "default_autoplay_policy")]
@@ -584,6 +586,7 @@ impl Default for RamSettings {
             password_offer_save: true,
             password_autofill: true,
             auto_update_check: false,
+            vault_require_os_auth: false,
             default_page_zoom_pct: default_zoom_pct(),
             autoplay_policy: default_autoplay_policy(),
             auto_pip_on_tab_switch: false,
@@ -755,6 +758,10 @@ pub struct BrowserSnapshot {
     pub pending_auto_heal: Option<PendingAutoHeal>,
     #[serde(default)]
     pub blocked_by_site: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    pub vault_os_auth_available: bool,
+    #[serde(default)]
+    pub vault_os_auth_biometry: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

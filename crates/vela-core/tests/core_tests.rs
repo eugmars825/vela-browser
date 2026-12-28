@@ -1567,9 +1567,136 @@ fn v033_custom_filter_rules_mailto_and_settings_defaults() {
     assert!(s.password_offer_save);
     assert!(s.password_autofill);
     assert!(!s.auto_update_check);
+    assert!(!s.vault_require_os_auth);
     assert_eq!(s.default_page_zoom_pct, 100);
     assert_eq!(s.autoplay_policy, "allow");
     assert!(!s.auto_pip_on_tab_switch);
     assert!(!s.external_links_mini);
     assert_eq!(s.mailto_handler, "system");
+}
+
+#[test]
+fn test_p0_1_webview2_fallback_selects_healthy_sibling_and_handles_none() {
+    use vela_core::{is_healthy_webview2_dir, parse_dotted_version, select_healthy_webview2_folder};
+
+    assert_eq!(parse_dotted_version("159.0.4402.72"), Some(vec![159, 0, 4402, 72]));
+    assert_eq!(parse_dotted_version("not-a-version"), None);
+    assert_eq!(parse_dotted_version("159"), None);
+
+    let dir = TempDir::new("wv2-probe");
+    let app = dir.path().join("Application");
+    std::fs::create_dir_all(&app).unwrap();
+
+    // Broken preferred version: missing msedgewebview2.exe (matches real host 159.0.4402.78 failure)
+    let broken_pref = app.join("159.0.4402.78");
+    std::fs::create_dir_all(broken_pref.join("EBWebView/x64")).unwrap();
+    std::fs::write(broken_pref.join("EBWebView/x64/EmbeddedBrowserWebView.dll"), b"dll").unwrap();
+    assert!(!is_healthy_webview2_dir(&broken_pref));
+
+    // Broken sibling: has exe, missing DLL
+    let broken_dll = app.join("159.0.4402.75");
+    std::fs::create_dir_all(&broken_dll).unwrap();
+    std::fs::write(broken_dll.join("msedgewebview2.exe"), b"exe").unwrap();
+    assert!(!is_healthy_webview2_dir(&broken_dll));
+
+    // Older healthy sibling
+    let healthy_old = app.join("158.0.1.0");
+    std::fs::create_dir_all(healthy_old.join("EBWebView/x64")).unwrap();
+    std::fs::write(healthy_old.join("msedgewebview2.exe"), b"exe").unwrap();
+    std::fs::write(healthy_old.join("EBWebView/x64/EmbeddedBrowserWebView.dll"), b"dll").unwrap();
+
+    // Newer healthy sibling
+    let healthy_new = app.join("159.0.4402.72");
+    std::fs::create_dir_all(healthy_new.join("EBWebView/x64")).unwrap();
+    std::fs::write(healthy_new.join("msedgewebview2.exe"), b"exe").unwrap();
+    std::fs::write(healthy_new.join("EBWebView/x64/EmbeddedBrowserWebView.dll"), b"dll").unwrap();
+
+    let picked = select_healthy_webview2_folder(&app, Some("159.0.4402.78"));
+    assert_eq!(picked, Some(healthy_new.clone()));
+
+    let empty = dir.path().join("EmptyApp");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert_eq!(select_healthy_webview2_folder(&empty, Some("159.0.4402.78")), None);
+}
+
+#[test]
+fn test_p0_2_password_save_rejects_failed_login_and_accepts_success() {
+    use vela_core::{LoginOutcomeObservation, LoginOutcomeVerdict, evaluate_login_outcome};
+
+    // Failed login with flash error message on /login
+    let failed_flash = LoginOutcomeObservation {
+        submitted_url: "https://the-internet.herokuapp.com/login".to_string(),
+        current_url: "https://the-internet.herokuapp.com/login".to_string(),
+        has_visible_password_input: true,
+        visible_error_text: "Your username is invalid!".to_string(),
+    };
+    assert_eq!(evaluate_login_outcome(&failed_flash), LoginOutcomeVerdict::Failed);
+
+    // Failed SPA login on same URL
+    let failed_spa = LoginOutcomeObservation {
+        submitted_url: "https://app.example.com/signin".to_string(),
+        current_url: "https://app.example.com/signin".to_string(),
+        has_visible_password_input: true,
+        visible_error_text: "Invalid password".to_string(),
+    };
+    assert_eq!(evaluate_login_outcome(&failed_spa), LoginOutcomeVerdict::Failed);
+
+    // Successful redirect /login -> /secure with no visible password input
+    let success_redir = LoginOutcomeObservation {
+        submitted_url: "https://the-internet.herokuapp.com/login".to_string(),
+        current_url: "https://the-internet.herokuapp.com/secure".to_string(),
+        has_visible_password_input: false,
+        visible_error_text: String::new(),
+    };
+    assert_eq!(evaluate_login_outcome(&success_redir), LoginOutcomeVerdict::Success);
+
+    // Successful SPA login (same URL, password input removed, no error text)
+    let success_spa = LoginOutcomeObservation {
+        submitted_url: "https://app.example.com/login".to_string(),
+        current_url: "https://app.example.com/login".to_string(),
+        has_visible_password_input: false,
+        visible_error_text: String::new(),
+    };
+    assert_eq!(evaluate_login_outcome(&success_spa), LoginOutcomeVerdict::Success);
+
+    // Exact case and 20-char password preservation in Vault
+    let dir = TempDir::new("wv2-probe");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    let secret = VaultLoginSecret {
+        id: "vl-test-1".to_string(),
+        origin_url: "https://the-internet.herokuapp.com/login".to_string(),
+        username: "tomsmith".to_string(),
+        password: "SuperSecretPassword!".to_string(),
+        created_ms: chrono::Utc::now().timestamp_millis(),
+        source_browser: Some("Vela".to_string()),
+    };
+    db.save_vault_login(&secret).unwrap();
+    let found = db.list_vault_for_origin("the-internet.herokuapp.com").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].username, "tomsmith");
+    let pw = db.reveal_vault_password("vl-test-1").unwrap().unwrap();
+    assert_eq!(pw, "SuperSecretPassword!");
+    assert_eq!(pw.len(), 20);
+}
+
+#[test]
+fn test_p0_3_migrate_firefox_tabs_clears_stale_firefox_tags() {
+    let dir = TempDir::new("wv2-probe");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    let before = db.list_tabs().unwrap();
+    assert!(
+        before.iter().any(|t| t.title == "GitHub" && t.engine == CoreEngine::Firefox),
+        "expected seeded GitHub tab to start tagged firefox"
+    );
+    let moved = db.migrate_firefox_tabs_to_primary().unwrap();
+    assert!(moved >= 2, "expected at least 2 seeded firefox tabs migrated, got {moved}");
+
+    let after_tabs = db.list_tabs().unwrap();
+    assert!(after_tabs.iter().all(|t| t.engine != CoreEngine::Firefox));
+    let gh = after_tabs.iter().find(|t| t.title == "GitHub").unwrap();
+    assert_eq!(gh.engine, CoreEngine::Chrome);
+    assert_eq!(gh.sleep_state, TabSleepState::Hibernated);
+
+    let after_spaces = db.list_spaces().unwrap();
+    assert!(after_spaces.iter().all(|s| s.default_engine != CoreEngine::Firefox));
 }

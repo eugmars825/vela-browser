@@ -1159,6 +1159,16 @@ impl VelaDatabase {
         Ok(())
     }
 
+    pub fn migrate_firefox_tabs_to_primary(&self) -> Result<usize> {
+        let tabs_moved = self
+            .conn
+            .execute("UPDATE tabs SET engine = 'chrome' WHERE engine = 'firefox'", [])?;
+        let _ = self
+            .conn
+            .execute("UPDATE spaces SET default_engine = 'chrome' WHERE default_engine = 'firefox'", [])?;
+        Ok(tabs_moved)
+    }
+
     pub fn list_tabs(&self) -> Result<Vec<Tab>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, space_id, folder_id, group_kind, title, url, favicon_url, engine, sleep_state,

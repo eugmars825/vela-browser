@@ -80,6 +80,7 @@ pub struct TrackerBlocker {
     custom_cosmetic: RwLock<Vec<(String, String)>>,
     allowlist: RwLock<HashSet<String>>,
     blocked_by_site: RwLock<HashMap<String, Vec<String>>>,
+    cached_script: RwLock<Option<String>>,
     enabled: AtomicBool,
     strict: AtomicBool,
     blocked_count: AtomicU64,
@@ -104,6 +105,7 @@ impl TrackerBlocker {
             custom_cosmetic: RwLock::new(Vec::new()),
             allowlist: RwLock::new(HashSet::new()),
             blocked_by_site: RwLock::new(HashMap::new()),
+            cached_script: RwLock::new(None),
             enabled: AtomicBool::new(enabled),
             strict: AtomicBool::new(false),
             blocked_count: AtomicU64::new(0),
@@ -154,6 +156,9 @@ impl TrackerBlocker {
         if let Ok(mut g) = self.custom_cosmetic.write() {
             *g = cosmetics;
         }
+        if let Ok(mut c) = self.cached_script.write() {
+            *c = None;
+        }
         count
     }
 
@@ -193,6 +198,9 @@ impl TrackerBlocker {
         }
         if let Ok(mut g) = self.dynamic_domains.write() {
             *g = parsed_all;
+        }
+        if let Ok(mut c) = self.cached_script.write() {
+            *c = None;
         }
         self.domain_count()
     }
@@ -272,6 +280,14 @@ impl TrackerBlocker {
 
     pub fn set_strict(&self, strict: bool) {
         self.strict.store(strict, Ordering::Relaxed);
+        if let Ok(mut c) = self.cached_script.write() {
+            *c = None;
+        }
+    }
+
+    pub fn record_js_block(&self, page_host: &str, tracker_host: &str) {
+        self.blocked_count.fetch_add(1, Ordering::Relaxed);
+        self.record_blocked_for_site(page_host, tracker_host);
     }
 
     pub fn blocked_count(&self) -> u64 {
@@ -413,6 +429,11 @@ impl TrackerBlocker {
     }
 
     pub fn block_script_snippet(&self) -> String {
+        if let Ok(c) = self.cached_script.read()
+            && let Some(ref existing) = *c
+        {
+            return existing.clone();
+        }
         let mut seen: HashSet<String> = HashSet::with_capacity(BLOCKED_DOMAINS.len() + 4000);
         let mut list: Vec<String> = Vec::with_capacity(BLOCKED_DOMAINS.len() + 4000);
         for &d in BLOCKED_DOMAINS {
@@ -446,7 +467,7 @@ impl TrackerBlocker {
         }
         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
         let strict_js = if self.is_strict() { "true" } else { "false" };
-        format!(
+        let built = format!(
             r#"(function(){{
   if (window.__velaCompatMode) return;
   const blocked = new Set({json});
@@ -460,6 +481,7 @@ impl TrackerBlocker {
   const match = (u) => {{
     try {{
       const parsed = new URL(u, location.href);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
       const host = parsed.hostname.toLowerCase();
       let cur = host;
       while (true) {{
@@ -517,8 +539,40 @@ impl TrackerBlocker {
       return origBeacon(url, data);
     }};
   }}
+  const guardSrc = (proto) => {{
+    if (!proto) return;
+    const desc = Object.getOwnPropertyDescriptor(proto, 'src');
+    if (desc && desc.set && desc.configurable) {{
+      Object.defineProperty(proto, 'src', {{
+        configurable: true,
+        enumerable: desc.enumerable,
+        get() {{ return desc.get ? desc.get.call(this) : ''; }},
+        set(val) {{
+          if (!window.__velaCompatMode && !window.__velaShieldOff && val && match(String(val))) {{
+            report(String(val));
+            return;
+          }}
+          desc.set.call(this, val);
+        }}
+      }});
+    }}
+  }};
+  try {{ guardSrc(window.HTMLScriptElement && HTMLScriptElement.prototype); }} catch {{}}
+  try {{ guardSrc(window.HTMLIFrameElement && HTMLIFrameElement.prototype); }} catch {{}}
+  const origSetAttr = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function(name, value) {{
+    if (!window.__velaCompatMode && !window.__velaShieldOff && typeof name === 'string' && name.toLowerCase() === 'src' && (this.tagName === 'SCRIPT' || this.tagName === 'IFRAME') && value && match(String(value))) {{
+      report(String(value));
+      return;
+    }}
+    return origSetAttr.call(this, name, value);
+  }};
 }})();"#,
-        )
+        );
+        if let Ok(mut c) = self.cached_script.write() {
+            *c = Some(built.clone());
+        }
+        built
     }
 
     /// Safe cookie-banner auto-reject snippet. Only clicks explicit reject/decline/necessary-only

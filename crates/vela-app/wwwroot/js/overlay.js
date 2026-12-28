@@ -67,7 +67,7 @@ const ALL_SHORTCUTS = [
   ["export_bookmarks", "Export Bookmarks", ""],
   ["export_history", "Export History", ""],
   ["reload", "Reload Page", "Mod+R"],
-  ["hard_reload", "Reload From Origin", "Mod+Shift+Alt+R"],
+  ["hard_reload", "Reload From Origin", "Mod+Alt+R"],
   ["open_console", "JavaScript Console", "Mod+Shift+J"],
   ["inspect_element", "Inspect Element", "F12"],
   ["toggle_pip", "Picture-in-Picture", ""],
@@ -792,6 +792,10 @@ function renderWelcome() {
               <div class="row-gap-8 mt-10" role="group" aria-label="Default browser core">
                 <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>${esc(primaryCoreLabel(false))}</span></button>
                 <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="w-core-firefox" type="button" ${state?.firefox_available ? "" : "disabled title=\"Install Firefox first\""} aria-pressed="${(state?.settings?.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>${state?.firefox_available ? "Firefox Core" : "Firefox (Not installed)"}</span></button>
+              </div>
+              <div class="data-row mt-10">
+                <div><strong>Update Notifications (Optional)</strong><div class="muted-copy">Check GitHub Releases on launch and show a notice when a newer version is out. Off by default; never auto-installs.</div></div>
+                ${switchHtml("w-auto-updates", Boolean(state?.settings?.auto_update_check), "Check for updates on launch (notify only)")}
               </div>
             </div>
             <div class="slant-pair">
@@ -1736,8 +1740,13 @@ function renderSettings() {
             <div><strong>Auto-Fill Saved Logins</strong><div class="muted-copy">Prompt to fill matching usernames and passwords from your Vault when visiting a sign-in page.</div></div>
             ${switchHtml("set-pw-autofill", s.password_autofill !== false, "Auto-fill saved logins")}
           </div>
+          ${isMac ? `
           <div class="data-row">
-            <div><strong>Touch ID &amp; Passkeys</strong><div class="muted-copy">${isMac ? "Requires Apple Developer signing with LAContext/ASAuthorization entitlements. Ad-hoc signed builds use Vela's AES-256-GCM Vault instead." : isWin ? "Use Vela's DPAPI-encrypted Vault for local sign-ins." : "Use Vela's OS Keyring / AES-256-GCM Vault for local sign-ins."}</div></div>
+            <div><strong>Touch ID / macOS Auth for Vault</strong><div class="muted-copy">${state?.vault_os_auth_available ? (state?.vault_os_auth_biometry === "touch_id" ? "Require Touch ID or macOS password (LocalAuthentication) before filling or copying Vault passwords." : "Require macOS password prompt (LocalAuthentication; Touch ID hardware not detected on this Mac) before filling or copying Vault passwords.") : "LocalAuthentication LAContext is unavailable on this macOS session."}</div></div>
+            ${state?.vault_os_auth_available ? switchHtml("set-vault-os-auth", Boolean(s.vault_require_os_auth), "Require Touch ID or macOS password for Vault") : `<span class="pill-tag">Not available</span>`}
+          </div>` : ""}
+          <div class="data-row">
+            <div><strong>Passkeys (WebAuthn Platform Authenticator)</strong><div class="muted-copy">${isMac ? "Requires Apple Developer ID signing with Associated Domains / ASAuthorization entitlements (separate from local Vault unlock)." : "WebAuthn platform passkeys are not yet integrated on desktop WebView engines. Use Vela's encrypted local Vault for passwords."}</div></div>
             <span class="pill-tag">Not available</span>
           </div>
           <div class="data-row">
@@ -1764,10 +1773,11 @@ function renderSettings() {
               ${bundleError ? `<div class="err-box">${esc(bundleError)}</div>` : ""}
             </div>
           </div>
+          ${isMac ? `
           <div class="data-row">
             <div><strong>iCloud Sync &amp; Handoff</strong><div class="muted-copy">Requires a paid Apple Developer ID and CloudKit/iCloud entitlements. Use encrypted .vela-vault backups to move data across devices without an account.</div></div>
             <span class="pill-tag">Not available</span>
-          </div>
+          </div>` : ""}
         </section>
 
         <div id="set-sec-ai">
@@ -1825,7 +1835,7 @@ function renderSettings() {
         <section class="card" id="set-sec-shortcuts">
           <div class="row-between mb-6">
             <strong class="card-title mb-0">${icon("settings")} Keyboard Shortcuts (${ALL_SHORTCUTS.length})</strong>
-            <span class="pill-tag tabular">${visibleShortcuts.length} shown</span>
+            <span class="pill-tag tabular" id="sc-shown-badge">${visibleShortcuts.length} shown</span>
           </div>
           <p class="muted-copy mb-8">Search and customize any command combo (e.g. ${modKey}+Shift+B). Leave blank for default.</p>
           <input id="sc-search" class="field-input sc-filter-row" type="search" value="${esc(shortcutSearch)}" placeholder="Search shortcuts (e.g. pdf, console, tab, pin, zoom)..." aria-label="Search keyboard shortcuts" />
@@ -1856,11 +1866,11 @@ function renderSettings() {
             </div>
           </div>
           <div class="data-row">
-            <div><strong>Automatic Update Checks</strong><div class="muted-copy">Silently check GitHub Releases for new Vela versions on launch.</div></div>
-            ${switchHtml("set-auto-updates", Boolean(s.auto_update_check), "Check for updates automatically")}
+            <div><strong>Check for Updates on Launch (Notify Only)</strong><div class="muted-copy">Off by default. Checks GitHub Releases once on launch and notifies you when a newer version is available. Never downloads or installs updates automatically.</div></div>
+            ${switchHtml("set-auto-updates", Boolean(s.auto_update_check), "Check for updates on launch (notify only)")}
           </div>
           <div class="data-row">
-            <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.3")} | ${esc(updateStatus?.message || "Check against GitHub Releases (zero telemetry).")}</div></div>
+            <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.4")} | ${esc(updateStatus?.message || "Check against GitHub Releases (zero telemetry).")}</div></div>
             <div class="row-gap">
               <button class="btn-secondary" id="set-whats-new" type="button">What's New</button>
               ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
@@ -1873,20 +1883,20 @@ function renderSettings() {
 }
 
 function renderWhatsNew() {
-  const ver = state?.app_version || "0.3.3";
+  const ver = state?.app_version || "0.3.4";
   return `
     <div class="animate-in">
       <h1 class="ov-title">What's New in v${esc(ver)}</h1>
-      <div class="ov-sub">Cross-platform polish across macOS WebKit, Windows WebView2, and Linux WebKitGTK.</div>
+      <div class="ov-sub">Reliability, ad blocking, PDF export, and cross-platform polish across Windows WebView2, macOS WebKit, and Linux WebKitGTK.</div>
       <div class="card">
         <strong class="card-title">${icon("vela")} Highlights</strong>
         <div class="whatsnew-list">
-          <div class="whatsnew-item"><strong>Dedicated Find Bar:</strong> Find on Page sits in its own row below the toolbar with an opaque background so icons stay readable.</div>
-          <div class="whatsnew-item"><strong>Site Shield Popover:</strong> Clicking the shield button opens a per-site summary with blocked domains, pause for this site only, and the global switch.</div>
-          <div class="whatsnew-item"><strong>Rich macOS Page Menu:</strong> Right-clicking any page offers Back, Forward, Open Link in New Tab/Split/Peek, Copy Clean Link, Save/Copy Image, Search/Clip Selection, Save Page, Print/PDF, and Inspect Element.</div>
-          <div class="whatsnew-item"><strong>Accurate Engine Labels &amp; RAM Monitor:</strong> macOS displays WebKit and counts WebKit content processes (or N/A when unavailable) and shows only Frosted/Solid window materials.</div>
-          <div class="whatsnew-item"><strong>Privacy, Downloads &amp; Menus:</strong> HTTPS-First, strict tracking protection, custom EasyList/ABP rules, Clear Data time ranges + cache, download folder picker, full File/View/Tab commands, and 37 searchable keyboard shortcuts.</div>
-          <div class="whatsnew-item"><strong>Auto-Update Checks &amp; Boost Presets:</strong> Optional launch update checks, 1-click CSS/JS boost presets, startup restore mode, auto-PiP on tab switch, and mailto: handler choice.</div>
+          <div class="whatsnew-item"><strong>WebView2 Startup Recovery (Windows):</strong> Automatically probes and falls back to a healthy sibling EdgeWebView2 runtime if a Windows update leaves the registered folder incomplete, and shows a clear repair dialog instead of crashing.</div>
+          <div class="whatsnew-item"><strong>Smarter Password Save Prompts:</strong> Waits for login outcome checks so failed sign-ins never trigger a Save Login banner, and preserves exact username/password casing and length.</div>
+          <div class="whatsnew-item"><strong>Automatic Firefox Tab Migration:</strong> Moves stale or seeded Firefox-tagged tabs to the primary engine when Firefox is not installed, so Memory rows stay accurate and Wake works immediately.</div>
+          <div class="whatsnew-item"><strong>Native WebView2 Ad Blocker &amp; Cached Filter Engine:</strong> Intercepts ad/tracker requests directly in WebView2, caches compiled JS filter snippets for fast 110k-rule tab loads, and reloads tabs when toggling Shield per site.</div>
+          <div class="whatsnew-item"><strong>Direct PDF Export &amp; Pre-Registered Extensions:</strong> Uses native WebView2 PrintToPdf and WKWebView createPDF, pre-registers enabled Chrome extensions at Windows startup, and separates macOS LocalAuthentication Vault unlock from Passkeys.</div>
+          <div class="whatsnew-item"><strong>UI &amp; First-Run Polish:</strong> Hides iCloud Sync on Windows/Linux, updates the Keyboard Shortcuts match badge live, fixes Reload From Origin vs Reader Mode menu glyphs, prevents narrow sidebar label overlap, and asks about notify-only launch update checks during Welcome setup.</div>
         </div>
         <div class="row-gap mt-12">
           <button class="btn-primary" id="wn-settings" type="button">Open Settings</button>
@@ -2174,6 +2184,8 @@ function render() {
     document.getElementById("w-settings-well").onclick = () => switchView("settings");
     document.getElementById("w-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
     document.getElementById("w-core-firefox").onclick = () => post("update_settings", { default_engine: "firefox" });
+    const wAutoUpd = document.getElementById("w-auto-updates");
+    if (wAutoUpd) wAutoUpd.onclick = () => post("update_settings", { auto_update_check: !state?.settings?.auto_update_check });
     document.getElementById("w-open-tab").onclick = () => post("complete_onboarding");
     document.getElementById("w-migrate").onclick = () => switchView("migrate");
     document.getElementById("w-mig-well").onclick = () => switchView("migrate");
@@ -2499,6 +2511,8 @@ function render() {
     if (pwSave) pwSave.onclick = () => post("update_settings", { password_offer_save: state?.settings?.password_offer_save === false });
     const pwFill = document.getElementById("set-pw-autofill");
     if (pwFill) pwFill.onclick = () => post("update_settings", { password_autofill: state?.settings?.password_autofill === false });
+    const vaultOsAuth = document.getElementById("set-vault-os-auth");
+    if (vaultOsAuth) vaultOsAuth.onclick = () => post("update_settings", { vault_require_os_auth: !state?.settings?.vault_require_os_auth });
     const autoUpd = document.getElementById("set-auto-updates");
     if (autoUpd) autoUpd.onclick = () => post("update_settings", { auto_update_check: !state?.settings?.auto_update_check });
     const wnBtn = document.getElementById("set-whats-new");
@@ -2508,10 +2522,14 @@ function render() {
       scSearch.oninput = (e) => {
         shortcutSearch = e.target.value;
         const q = shortcutSearch.trim().toLowerCase();
+        let shown = 0;
         ov.querySelectorAll("[data-sc-row]").forEach((row) => {
           const hit = !q || row.innerText.toLowerCase().includes(q) || row.dataset.scRow.toLowerCase().includes(q);
           row.classList.toggle("hidden", !hit);
+          if (hit) shown += 1;
         });
+        const badge = document.getElementById("sc-shown-badge");
+        if (badge) badge.textContent = `${shown} shown`;
       };
     }
     const matSel = document.getElementById("set-window-material");

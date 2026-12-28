@@ -583,6 +583,7 @@ pub fn webview_add_extension(webview: &wry::WebView, folder_path: &str) -> Resul
     use windows_core::{HSTRING, Interface};
     use wry::WebViewExtWindows;
     let core = webview.webview();
+    let path_log = folder_path.to_string();
     unsafe {
         let wv13 = core.cast::<ICoreWebView2_13>().map_err(|e| e.to_string())?;
         let profile = wv13.Profile().map_err(|e| e.to_string())?;
@@ -590,11 +591,118 @@ pub fn webview_add_extension(webview: &wry::WebView, folder_path: &str) -> Resul
             .cast::<ICoreWebView2Profile7>()
             .map_err(|e| e.to_string())?;
         let hs = HSTRING::from(folder_path);
-        let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(())));
+        let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |hr, _ext| {
+            if let Err(e) = hr {
+                eprintln!("WebView2 AddBrowserExtension failed for '{path_log}': {e}");
+            }
+            Ok(())
+        }));
         p7.AddBrowserExtension(&hs, &handler)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Attaches a native WebView2 `WebResourceRequested` tracker/ad blocker.
+pub fn webview_attach_adblock_handler(
+    webview: &wry::WebView,
+    blocker: std::sync::Arc<vela_core::TrackerBlocker>,
+    page_url: std::sync::Arc<std::sync::Mutex<String>>,
+    on_blocked: impl Fn() + 'static,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+    use webview2_com::{WebResourceRequestedEventHandler, take_pwstr};
+    use windows_core::{HSTRING, PWSTR};
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let env = webview.environment();
+    let filter_all = HSTRING::from("*");
+    let status_phrase = HSTRING::from("No Content");
+    let headers = HSTRING::from("Content-Type: text/plain");
+
+    let handler = WebResourceRequestedEventHandler::create(Box::new(move |_sender, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let Ok(req) = (unsafe { args.Request() }) else {
+            return Ok(());
+        };
+        let mut uri_ptr = PWSTR::null();
+        if unsafe { req.Uri(&mut uri_ptr) }.is_err() || uri_ptr.is_null() {
+            return Ok(());
+        }
+        let uri = take_pwstr(uri_ptr);
+        if !uri.starts_with("http://") && !uri.starts_with("https://") {
+            return Ok(());
+        }
+        let cur_page = page_url.lock().ok().map(|g| g.clone());
+        if cur_page.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&uri)) {
+            return Ok(());
+        }
+        if blocker.should_block(&uri, cur_page.as_deref()) {
+            if let Ok(resp) = unsafe {
+                env.CreateWebResourceResponse(None, 204, &status_phrase, &headers)
+            } {
+                unsafe {
+                    let _ = args.SetResponse(&resp);
+                }
+                on_blocked();
+            }
+        }
+        Ok(())
+    }));
+
+    unsafe {
+        if core
+            .AddWebResourceRequestedFilter(&filter_all, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+            .is_ok()
+        {
+            let mut token = 0i64;
+            let _ = core.add_WebResourceRequested(&handler, &mut token);
+        }
+    }
+}
+
+/// Exports the active WebView2 page directly to a PDF file via `ICoreWebView2_7::PrintToPdf`.
+pub fn webview_export_pdf(
+    webview: &wry::WebView,
+    dest_path: std::path::PathBuf,
+    on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
+) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_7;
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows_core::{HSTRING, Interface};
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let Ok(wv7) = core.cast::<ICoreWebView2_7>() else {
+        on_done(Err("WebView2 PrintToPdf interface unavailable".to_string()));
+        return;
+    };
+    let cb_slot = Rc::new(RefCell::new(Some(on_done)));
+    let cb_slot_err = Rc::clone(&cb_slot);
+    let dest_for_cb = dest_path.clone();
+    let dest_hs = HSTRING::from(dest_path.to_string_lossy().as_ref());
+    let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
+        if let Some(cb) = cb_slot.borrow_mut().take() {
+            if let Err(e) = hr {
+                cb(Err(format!("PrintToPdf failed: {e}")));
+            } else if ok {
+                cb(Ok(dest_for_cb));
+            } else {
+                cb(Err("WebView2 PrintToPdf reported failure".to_string()));
+            }
+        }
+        Ok(())
+    }));
+    if let Err(e) = unsafe { wv7.PrintToPdf(&dest_hs, None, &handler) } {
+        if let Some(cb) = cb_slot_err.borrow_mut().take() {
+            cb(Err(format!("PrintToPdf invocation failed: {e}")));
+        }
+    }
 }
 
 /// Instant native Win32 UTF-16 clipboard write (zero PowerShell spawn or flash).
@@ -807,6 +915,7 @@ pub fn webview_attach_accelerators(
                 (true, 0x43) => Some("copy_clean_url"),
                 (false, 0x43) => Some("copy_url_markdown"),
                 (false, 0x4D) => Some("mute_tab"),
+                (false, 0x52) => Some("hard_reload"),
                 (false, 0x54) => Some("toggle_always_on_top"),
                 (_, 0xBB) | (_, 0x6B) => Some("ui_zoom_in"),
                 (_, 0xBD) | (_, 0x6D) => Some("ui_zoom_out"),
@@ -1461,4 +1570,146 @@ pub fn open_external_url(url: &str) -> bool {
         .args(["url.dll,FileProtocolHandler", url])
         .spawn()
         .is_ok()
+}
+
+fn reg_read_sz(
+    root: windows::Win32::System::Registry::HKEY,
+    subkey: &str,
+    value_name: &str,
+) -> Option<String> {
+    use windows::Win32::System::Registry::{
+        HKEY, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW, RegOpenKeyExW,
+    };
+    use windows_core::HSTRING;
+    let mut hkey = HKEY::default();
+    let sk = HSTRING::from(subkey);
+    let open = unsafe { RegOpenKeyExW(root, &sk, None, KEY_READ, &mut hkey) };
+    if open.is_err() {
+        return None;
+    }
+    let vn = HSTRING::from(value_name);
+    let mut buf = [0u16; 512];
+    let mut size = (buf.len() * std::mem::size_of::<u16>()) as u32;
+    let st = unsafe {
+        RegGetValueW(
+            hkey,
+            None,
+            &vn,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    if st.is_err() || size == 0 {
+        return None;
+    }
+    let units = (size as usize / std::mem::size_of::<u16>()).min(buf.len());
+    let s = String::from_utf16_lossy(&buf[..units]);
+    let trimmed = s.trim_end_matches('\0').trim().to_string();
+    if trimmed.is_empty() { None } else { Some(trimmed) }
+}
+
+/// Probes the registered EdgeWebView2 runtime before creating any WebView.
+/// If the registered version folder is missing or damaged (e.g. interrupted Edge auto-update),
+/// automatically falls back to the highest healthy sibling folder via
+/// `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` (must be called single-threaded at startup).
+pub fn ensure_healthy_webview2_runtime() -> Result<Option<std::path::PathBuf>, String> {
+    use std::path::{Path, PathBuf};
+    use vela_core::{is_healthy_webview2_dir, select_healthy_webview2_folder};
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    if let Ok(explicit) = std::env::var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") {
+        let p = PathBuf::from(explicit.trim());
+        if !p.as_os_str().is_empty() && is_healthy_webview2_dir(&p) {
+            return Ok(Some(p));
+        }
+    }
+
+    const CLIENT_SUBKEY_WOW64: &str =
+        r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+    const CLIENT_SUBKEY_USER: &str =
+        r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+
+    let pv = reg_read_sz(HKEY_LOCAL_MACHINE, CLIENT_SUBKEY_WOW64, "pv")
+        .or_else(|| reg_read_sz(HKEY_CURRENT_USER, CLIENT_SUBKEY_USER, "pv"));
+    let reg_loc = reg_read_sz(HKEY_LOCAL_MACHINE, CLIENT_SUBKEY_WOW64, "location")
+        .or_else(|| reg_read_sz(HKEY_CURRENT_USER, CLIENT_SUBKEY_USER, "location"));
+
+    let mut base_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(loc) = reg_loc {
+        base_dirs.push(PathBuf::from(loc));
+    }
+    base_dirs.push(PathBuf::from(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application"));
+    base_dirs.push(PathBuf::from(r"C:\Program Files\Microsoft\EdgeWebView\Application"));
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        base_dirs.push(Path::new(&local).join(r"Microsoft\EdgeWebView\Application"));
+    }
+
+    // Deduplicate while preserving priority order.
+    let mut seen = std::collections::HashSet::new();
+    base_dirs.retain(|d| seen.insert(d.to_string_lossy().to_ascii_lowercase()));
+
+    if let Some(ref ver) = pv {
+        if base_dirs.iter().any(|d| is_healthy_webview2_dir(&d.join(ver))) {
+            return Ok(None);
+        }
+    }
+
+    for base in &base_dirs {
+        if let Some(healthy) = select_healthy_webview2_folder(base, pv.as_deref()) {
+            eprintln!(
+                "WebView2 registered version {:?} is missing or incomplete; using healthy sibling: {}",
+                pv,
+                healthy.display()
+            );
+            unsafe {
+                std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &healthy);
+            }
+            return Ok(Some(healthy));
+        }
+    }
+
+    Err(format!(
+        "Microsoft Edge WebView2 Runtime is missing or damaged (registered version: {}).",
+        pv.unwrap_or_else(|| "not found".to_string())
+    ))
+}
+
+/// Shows a native Win32 error dialog offering to open the official WebView2 download/repair page.
+pub fn show_webview2_fatal_error(detail: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONERROR, MB_YESNO, MessageBoxW};
+    use windows_core::HSTRING;
+    const DOWNLOAD_URL: &str =
+        "https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section";
+    let body = format!(
+        "Vela Browser could not start its Windows WebView2 engine.\n\n\
+         Details: {detail}\n\n\
+         Repair or install Microsoft Edge WebView2 Runtime from:\n{DOWNLOAD_URL}\n\n\
+         Open the download page in your browser now?"
+    );
+    let title = HSTRING::from("Vela Browser - WebView2 Runtime Error");
+    let text = HSTRING::from(body);
+    let res = unsafe { MessageBoxW(None, &text, &title, MB_YESNO | MB_ICONERROR) };
+    if res == IDYES {
+        let _ = open_external_url(DOWNLOAD_URL);
+    }
+}
+
+pub fn vault_os_auth_capability() -> (bool, &'static str) {
+    (false, "unavailable")
+}
+
+pub fn prompt_vault_os_auth(
+    _reason: &str,
+    on_done: impl FnOnce(Result<(), String>) + Send + 'static,
+) {
+    on_done(Err("OS biometric prompt is not configured on Windows.".to_string()));
+}
+
+pub fn run_macos_api_probe() {
+    println!("{{\"platform\":\"windows\",\"note\":\"macOS API probe only runs on macOS\"}}");
 }
