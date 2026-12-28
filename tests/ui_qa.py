@@ -1732,12 +1732,12 @@ def main():
             assert must_match.lower() in vis_text.lower(), f"Settings search {term!r} missed {must_match!r}"
         page.fill("#set-search", "")
 
-        # Narrow window (640x820): rail becomes horizontal top row with active item scrolled into view
-        page.set_viewport_size({"width": 640, "height": 820})
-        page.wait_for_timeout(30)
+        # Narrow window (640x820): select Memory at desktop width FIRST, then resize down
+        page.set_viewport_size({"width": 1120, "height": 820})
         page.click("[data-set-cat='ram']")
         page.wait_for_selector("#ram-trim-all")
-        page.wait_for_timeout(30)
+        page.set_viewport_size({"width": 640, "height": 820})
+        page.wait_for_timeout(80)
         narrow_chk = page.evaluate("""() => {
           const r = document.querySelector('.settings-rail');
           const b = r.querySelector("[data-set-cat='ram']");

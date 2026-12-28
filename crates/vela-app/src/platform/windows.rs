@@ -658,12 +658,33 @@ pub fn sync_network_adblock_rules(
 pub fn apply_wk_content_rules_to_webview(_webview: &wry::WebView, _enabled: bool) {}
 
 /// Attaches a navigation error listener on WebView2 `NavigationCompleted`.
-/// Ignores benign cancellations (`OPERATION_CANCELED = 14`).
+/// Ignores benign cancellations (`OPERATION_CANCELED`, `CONNECTION_ABORTED`), HTTP error pages (`UNKNOWN`),
+/// and internal schemes (`about:`, `data:`, `vela:`, `blob:`).
 pub fn webview_attach_navigation_error_handler(
     webview: &wry::WebView,
     on_fail: impl Fn(String, String) + 'static,
 ) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET,
+        COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE,
+        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE,
+        COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT,
+        COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR,
+        COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED,
+        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED,
+    };
     use webview2_com::{NavigationCompletedEventHandler, take_pwstr};
     use windows_core::PWSTR;
     use wry::WebViewExtWindows;
@@ -680,7 +701,10 @@ pub fn webview_attach_navigation_error_handler(
         }
         let mut status = COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
         let _ = unsafe { args.WebErrorStatus(&mut status) };
-        if status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+        if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
+            || status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+            || status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+        {
             return Ok(());
         }
         let mut src_ptr = PWSTR::null();
@@ -689,50 +713,53 @@ pub fn webview_attach_navigation_error_handler(
         } else {
             String::new()
         };
-        let lower = src.to_ascii_lowercase();
-        if !src.is_empty()
-            && !lower.starts_with("about:")
-            && !lower.starts_with("data:")
-            && !lower.starts_with("vela:")
+        let lower = src.trim().to_ascii_lowercase();
+        if lower.is_empty()
+            || lower.starts_with("about:")
+            || lower.starts_with("data:")
+            || lower.starts_with("vela:")
+            || lower.starts_with("blob:")
         {
-            let reason = match status.0 {
-                1 => "SSL certificate common name is invalid.",
-                2 => "SSL certificate has expired.",
-                3 => "SSL client certificate contains errors.",
-                4 => "SSL certificate has been revoked.",
-                5 => "SSL certificate is invalid.",
-                6 => "The server could not be reached.",
-                7 => "Request timed out.",
-                8 => "The server returned an invalid response.",
-                9 => "The connection was aborted.",
-                10 => "The connection was reset.",
-                11 => "No internet connection.",
-                12 => "The server address could not be found (DNS).",
-                13 => "The URL is not valid.",
-                15 => "Too many redirects occurred.",
-                16 => "Unexpected network error.",
-                _ => "The page could not be loaded.",
-            };
-            let esc_html = |s: &str| {
-                s.replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;")
-                    .replace('"', "&quot;")
-            };
-            let safe_url = esc_html(&src);
-            let safe_reason = esc_html(&format!("{reason} (code {})", status.0));
-            let html = format!(
-                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unable to load page</title>\
+            return Ok(());
+        }
+        let reason = match status {
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT => "SSL certificate common name is invalid.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED => "SSL certificate has expired.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS => "SSL client certificate contains errors.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => "SSL certificate has been revoked.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "SSL certificate is invalid.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The server could not be reached.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "Request timed out.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE => "The server returned an invalid response.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => "The connection was reset.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "No internet connection.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT => "Could not connect to the server.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "The server address could not be found (DNS).",
+            COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED => "Too many redirects occurred.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR => "Unexpected network error.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => "Authentication is required.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => "Proxy authentication is required.",
+            _ => "The page could not be loaded.",
+        };
+        let esc_html = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        let safe_url = esc_html(&src);
+        let safe_reason = esc_html(&format!("{reason} (code {})", status.0));
+        let html = format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unable to load page</title>\
 <style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#171614;color:#f6f1e7;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}}\
 main{{max-width:520px;padding:32px;border:1px solid rgba(246,241,231,0.16);border-radius:14px;background:#1f1d1a;}}\
 h1{{margin:0 0 8px;font-size:22px;}}p{{margin:6px 0;color:#c9c1b4;word-break:break-word;}}\
 a{{display:inline-block;margin-top:16px;padding:9px 16px;border-radius:8px;background:#ff4b0a;color:#fff;text-decoration:none;font-weight:700;}}</style></head>\
 <body><main><h1>Can't open this page</h1><p>{safe_url}</p><p>{safe_reason}</p>\
 <a href=\"{safe_url}\">Try Again</a></main></body></html>"
-            );
-            let html_hs = windows_core::HSTRING::from(html);
-            let _ = unsafe { wv.NavigateToString(&html_hs) };
-        }
+        );
+        let html_hs = windows_core::HSTRING::from(html);
+        let _ = unsafe { wv.NavigateToString(&html_hs) };
         on_fail(src, format!("WebView2 navigation error ({})", status.0));
         Ok(())
     }));

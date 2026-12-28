@@ -669,19 +669,27 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::TabNavFailed { tab_id, failed_url, .. }) => {
-                state.failed_tab_ids.insert(tab_id.clone());
-                if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
-                    if !failed_url.is_empty() {
+                let low = failed_url.trim().to_ascii_lowercase();
+                if low.is_empty()
+                    || low.starts_with("about:")
+                    || low.starts_with("data:")
+                    || low.starts_with("vela:")
+                    || low.starts_with("blob:")
+                {
+                    // Ignore internal/blank/download-interrupt URLs so we never clobber real tabs.
+                } else {
+                    state.failed_tab_ids.insert(tab_id.clone());
+                    if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
                         t.url = failed_url.clone();
+                        let h = normalize_host(&t.url);
+                        t.title = if h.is_empty() {
+                            "Unable to load page".to_string()
+                        } else {
+                            format!("Unable to load {h}")
+                        };
                     }
-                    let h = normalize_host(&t.url);
-                    t.title = if h.is_empty() {
-                        "Unable to load page".to_string()
-                    } else {
-                        format!("Unable to load {h}")
-                    };
+                    state.broadcast_state(&window);
                 }
-                state.broadcast_state(&window);
             }
             Event::UserEvent(UserEvent::AdblockRulesReady) => {
                 for (tid, wv) in &state.chrome_tabs {

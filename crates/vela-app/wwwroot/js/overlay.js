@@ -37,6 +37,7 @@ let activeSettingsCat = "set-sec-general";
 let settingsHistory = [];
 let settingsScrollBySection = Object.create(null);
 let extDataLoaded = false;
+let settingsRailResizeObs = null;
 let shortcutConflictMsg = "";
 let homeOmniItems = [];
 let homeOmniIdx = -1;
@@ -2609,6 +2610,20 @@ function mountSettingsShell(scrollMode = "section") {
     };
   }
   renderSettingsPane(scrollMode);
+  const railEl = ov.querySelector(".settings-rail");
+  if (settingsRailResizeObs) {
+    settingsRailResizeObs.disconnect();
+    settingsRailResizeObs = null;
+  }
+  if (railEl && typeof ResizeObserver !== "undefined") {
+    settingsRailResizeObs = new ResizeObserver(() => {
+      const act = railEl.querySelector(".settings-cat-btn.active");
+      if (act && typeof act.scrollIntoView === "function") {
+        act.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    });
+    settingsRailResizeObs.observe(railEl);
+  }
   lastRenderedView = currentView;
 }
 
