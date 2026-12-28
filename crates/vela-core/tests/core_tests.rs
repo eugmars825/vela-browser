@@ -1700,3 +1700,108 @@ fn test_p0_3_migrate_firefox_tabs_clears_stale_firefox_tags() {
     let after_spaces = db.list_spaces().unwrap();
     assert!(after_spaces.iter().all(|s| s.default_engine != CoreEngine::Firefox));
 }
+
+#[test]
+fn test_adblock_parser_rejects_path_rules_for_wikipedia_github_google() {
+    use vela_core::adblock::parse_abp_filter_domains;
+
+    let sample = "\
+! EasyPrivacy sample
+||wikipedia.org/beacon/
+||github.com/_private/browser/stats
+||google.com/gen_204?
+||example.com^$domain=~allow.example.com
+||doubleclick.net^
+||adservice.google.com^$third-party
+0.0.0.0 tracker.evil.example
+";
+    let parsed = parse_abp_filter_domains(sample);
+    assert!(!parsed.contains(&"wikipedia.org".to_string()));
+    assert!(!parsed.contains(&"github.com".to_string()));
+    assert!(!parsed.contains(&"google.com".to_string()));
+    assert!(!parsed.contains(&"example.com".to_string()));
+    assert!(parsed.contains(&"doubleclick.net".to_string()));
+    assert!(parsed.contains(&"adservice.google.com".to_string()));
+    assert!(parsed.contains(&"tracker.evil.example".to_string()));
+
+    // Poisoned v0.3.3 easylist_domains.txt without ! vela-filters-v2 header is skipped & deleted
+    let dir = TempDir::new("poisoned-filters");
+    let poisoned = dir.path().join("easylist_domains.txt");
+    std::fs::write(&poisoned, "||wikipedia.org^\n||github.com^\n").unwrap();
+    let blocker = TrackerBlocker::new(true);
+    let _ = blocker.load_filter_dir(dir.path());
+    assert!(!poisoned.exists(), "stale poisoned easylist_domains.txt should be deleted");
+    assert!(!blocker.should_block("https://en.wikipedia.org/wiki/Main_Page", None));
+    assert!(!blocker.should_block("https://github.com/eugmars825/vela-browser/archive/v0.3.3.zip", None));
+}
+
+#[test]
+fn test_wk_content_rule_list_chunks_third_party_and_valid_json() {
+    let blocker = TrackerBlocker::new(true);
+    let chunks = blocker.export_wk_content_rule_list_chunks(120, true);
+    assert!(chunks.len() >= 2, "expected chunked output for >120 domains");
+    let mut total = 0usize;
+    for (json_str, cnt) in &chunks {
+        let val: serde_json::Value = serde_json::from_str(json_str).expect("valid WebKit JSON");
+        let arr = val.as_array().expect("array of rules");
+        assert_eq!(arr.len(), *cnt);
+        assert_eq!(arr[0]["action"]["type"], "block");
+        assert_eq!(arr[0]["trigger"]["load-type"][0], "third-party");
+        total += *cnt;
+    }
+    assert!(total >= 120);
+}
+
+#[test]
+fn test_main_frame_commit_url_guard_ignores_subframe_about_blank() {
+    use vela_core::is_committable_main_frame_url;
+
+    assert!(!is_committable_main_frame_url("https://www.cnn.com/", "about:blank"));
+    assert!(!is_committable_main_frame_url("https://www.cnn.com/", "about:srcdoc"));
+    assert!(!is_committable_main_frame_url("https://www.cnn.com/", "javascript:void(0)"));
+    assert!(!is_committable_main_frame_url("https://www.cnn.com/", ""));
+    assert!(is_committable_main_frame_url("", "about:blank"));
+    assert!(is_committable_main_frame_url("https://www.cnn.com/", "https://en.wikipedia.org/wiki/Main_Page"));
+}
+
+#[test]
+fn test_ram_governor_evicts_multiple_background_tabs_over_target() {
+    let now = chrono::Utc::now().timestamp_millis();
+    let mk_tab = |id: &str, age_ms: i64| Tab {
+        id: id.to_string(),
+        space_id: "space-personal".to_string(),
+        folder_id: None,
+        group_kind: TabGroupKind::Today,
+        title: id.to_string(),
+        url: format!("https://{id}.example.com/"),
+        favicon_url: None,
+        engine: CoreEngine::Chrome,
+        sleep_state: TabSleepState::Active,
+        is_playing_audio: false,
+        is_pinned_audio: false,
+        scroll_y: 0.0,
+        last_active_ms: now - age_ms,
+        sort_order: 0,
+    };
+    let tabs = vec![mk_tab("fg", 0), mk_tab("bg1", 5000), mk_tab("bg2", 4000), mk_tab("bg3", 3000)];
+    let mut active = std::collections::HashSet::new();
+    active.insert("fg".to_string());
+    let settings = RamSettings {
+        max_total_ram_mb: 550,
+        max_awake_tabs: 10,
+        soft_sleep_sec: 300,
+        deep_hibernate_sec: 600,
+        ..Default::default()
+    };
+    let ram = RamSnapshot { total_ram_mb: 1200.0, awake_tabs: 4, ..Default::default() };
+    let actions = RamGovernor::evaluate(&tabs, &active, &settings, &ram, None, now);
+    let evicted: Vec<&str> = actions
+        .iter()
+        .filter_map(|a| match a {
+            RamGovernorAction::DeepHibernate { tab_id } => Some(tab_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(evicted.len(), 3, "expected all 3 idle background tabs evicted over target: {evicted:?}");
+    assert!(!evicted.contains(&"fg"));
+}

@@ -86,9 +86,13 @@ impl RamGovernor {
             }
         }
 
-        // Tier 2b: Over total RAM budget -> deep hibernate oldest non-active silent tab
+        // Tier 2b: Over total RAM target -> deep hibernate up to 4 oldest non-active silent tabs per tick
         if ram.total_ram_mb > settings.max_total_ram_mb as f64 {
+            let mut evicted = 0usize;
             for tab in &awake_candidates {
+                if evicted >= 4 {
+                    break;
+                }
                 if hibernated_set.contains(tab.id.as_str()) {
                     continue;
                 }
@@ -99,7 +103,7 @@ impl RamGovernor {
                 actions.push(RamGovernorAction::DeepHibernate {
                     tab_id: tab.id.clone(),
                 });
-                break; // Evict one per tick to avoid thrashing
+                evicted += 1;
             }
         }
 

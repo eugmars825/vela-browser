@@ -309,10 +309,15 @@ function updateSiteIcon(isEditing) {
     siteBtn.innerHTML = icon("search");
     return;
   }
+  const isFailed = (state?.failed_tab_ids || []).includes(state?.active_tab_id);
   if (ov) {
     siteBtn.className = "tb-site-btn";
     siteBtn.title = "Internal Vela view";
     siteBtn.innerHTML = icon("vela");
+  } else if (isFailed) {
+    siteBtn.className = "tb-site-btn";
+    siteBtn.title = "Page failed to load";
+    siteBtn.innerHTML = icon("globe");
   } else {
     const isHttps = lastUrl.startsWith("https://");
     siteBtn.className = isHttps ? "tb-site-btn tb-https-ok" : "tb-site-btn";

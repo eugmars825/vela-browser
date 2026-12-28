@@ -12,7 +12,7 @@ pub mod ram;
 pub mod updater;
 pub mod webview2_probe;
 
-pub use adblock::TrackerBlocker;
+pub use adblock::{TrackerBlocker, is_committable_main_frame_url};
 pub use bidi::FirefoxBiDiClient;
 pub use cdp::CdpChromeClient;
 pub use db::VelaDatabase;

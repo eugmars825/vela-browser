@@ -762,6 +762,8 @@ pub struct BrowserSnapshot {
     pub vault_os_auth_available: bool,
     #[serde(default)]
     pub vault_os_auth_biometry: String,
+    #[serde(default)]
+    pub failed_tab_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

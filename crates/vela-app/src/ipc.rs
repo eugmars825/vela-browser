@@ -1306,21 +1306,16 @@ impl VelaState {
                 self.mark_onboarding_completed();
                 self.active_tab_id = Some(tid.clone());
                 if let Some(idx) = self.tabs.iter().position(|t| t.id == tid) {
-                    let prev_url = self.tabs[idx].url.clone();
-                    if prev_url != resolved {
-                        let host = normalize_host(&resolved);
-                        self.tabs[idx].title = if host.is_empty() { resolved.clone() } else { host };
-                    }
-                    self.tabs[idx].url = resolved.clone();
-                    self.tabs[idx].sleep_state = TabSleepState::Active;
-                    self.tabs[idx].last_active_ms = Utc::now().timestamp_millis();
                     let cur_eng = self.tabs[idx].engine;
-                    if self.tabs[idx].space_id != PRIVATE_SPACE_ID {
-                        let _ = self.db.upsert_tab(&self.tabs[idx]);
-                    }
                     if let Some(rule) = match_domain_route(&resolved, &self.domain_routes).cloned()
                         && rule.engine != cur_eng
                     {
+                        let prev_url = self.tabs[idx].url.clone();
+                        if prev_url != resolved {
+                            let host = normalize_host(&resolved);
+                            self.tabs[idx].title = if host.is_empty() { resolved.clone() } else { host };
+                        }
+                        self.tabs[idx].url = resolved.clone();
                         if let Some(ref sp_id) = rule.space_id
                             && self.spaces.iter().any(|s| &s.id == sp_id)
                         {
@@ -1337,13 +1332,35 @@ impl VelaState {
                     let eng = cur_eng;
                     if eng == CoreEngine::Chrome {
                         if let Some(wv) = self.chrome_tabs.get(&tid) {
+                            // Do NOT overwrite URL, title, or history before the main page commits
+                            // so failed navigations never spoof the address bar or HTTPS lock.
                             platform::webview_resume(wv);
                             platform::webview_set_low_memory(wv, false);
                             let _ = wv.load_url(&resolved);
-                        } else if let Err(e) = self.ensure_tab_loaded(&tid, window, #[cfg(target_os = "linux")] gtk_fixed) {
-                            return json!({ "ok": false, "error": e });
+                        } else {
+                            self.tabs[idx].url = resolved.clone();
+                            let host = normalize_host(&resolved);
+                            if !host.is_empty() {
+                                self.tabs[idx].title = host;
+                            }
+                            self.tabs[idx].sleep_state = TabSleepState::Active;
+                            self.tabs[idx].last_active_ms = Utc::now().timestamp_millis();
+                            if self.tabs[idx].space_id != PRIVATE_SPACE_ID {
+                                let _ = self.db.upsert_tab(&self.tabs[idx]);
+                            }
+                            if let Err(e) = self.ensure_tab_loaded(&tid, window, #[cfg(target_os = "linux")] gtk_fixed) {
+                                return json!({ "ok": false, "error": e });
+                            }
                         }
                     } else {
+                        let prev_url = self.tabs[idx].url.clone();
+                        if prev_url != resolved {
+                            let host = normalize_host(&resolved);
+                            self.tabs[idx].title = if host.is_empty() { resolved.clone() } else { host };
+                        }
+                        self.tabs[idx].url = resolved.clone();
+                        self.tabs[idx].sleep_state = TabSleepState::Active;
+                        self.tabs[idx].last_active_ms = Utc::now().timestamp_millis();
                         let sp_id = self.tabs[idx].space_id.clone();
                         let dock_ctx = Some(self.firefox_dock_ctx(window));
                         if let Err(e) = self.firefox.open_or_navigate(&tid, &resolved, &sp_id, dock_ctx) {
@@ -1353,9 +1370,10 @@ impl VelaState {
                         self.apply_live_site_prefs(&tid, &prefs);
                         self.firefox.activate_tab(&tid);
                         self.schedule_firefox_dock_retries();
-                    }
-                    if self.tabs[idx].space_id != PRIVATE_SPACE_ID {
-                        let _ = self.db.record_visit(&resolved, &self.tabs[idx].title, None, None);
+                        if self.tabs[idx].space_id != PRIVATE_SPACE_ID {
+                            let _ = self.db.upsert_tab(&self.tabs[idx]);
+                            let _ = self.db.record_visit(&resolved, &self.tabs[idx].title, None, None);
+                        }
                     }
                 }
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
@@ -1676,12 +1694,22 @@ impl VelaState {
                 };
                 match res {
                     Ok(ext) => {
-                        let _ = self.db.upsert_extension(&ext);
                         if ext.kind == "chrome_unpacked"
                             && let Some(ref p) = ext.install_path
                         {
-                            let _ = platform::webview_add_extension(&self.sidebar_wv, p);
-                        } else if ext.kind == "firefox_xpi"
+                            let p_ext = self.proxy.clone();
+                            let ext_cb = ext.clone();
+                            platform::webview_add_extension_with_cb(&self.sidebar_wv, p, move |res| {
+                                let _ = p_ext.send_event(UserEvent::ExtensionInstallCompleted {
+                                    ext: ext_cb,
+                                    ok: res.is_ok(),
+                                    error: res.err(),
+                                });
+                            });
+                            return json!({ "ok": true, "installing": true });
+                        }
+                        let _ = self.db.upsert_extension(&ext);
+                        if ext.kind == "firefox_xpi"
                             && let Some(ref p) = ext.install_path
                             && self.firefox.is_running()
                         {
@@ -1702,14 +1730,20 @@ impl VelaState {
                 let path = msg.get("path").and_then(|v| v.as_str()).unwrap_or("");
                 match install_chrome_unpacked(Path::new(path), &self.data_dir) {
                     Ok(ext) => {
-                        let _ = self.db.upsert_extension(&ext);
                         if let Some(ref p) = ext.install_path {
-                            let _ = platform::webview_add_extension(&self.sidebar_wv, p);
+                            let p_ext = self.proxy.clone();
+                            let ext_cb = ext.clone();
+                            platform::webview_add_extension_with_cb(&self.sidebar_wv, p, move |res| {
+                                let _ = p_ext.send_event(UserEvent::ExtensionInstallCompleted {
+                                    ext: ext_cb,
+                                    ok: res.is_ok(),
+                                    error: res.err(),
+                                });
+                            });
+                            return json!({ "ok": true, "installing": true });
                         }
-                        let items = self.db.list_extensions().unwrap_or_default();
-                        self.push_overlay_js( "extensions_data", json!({ "items": items }));
-                        self.push_overlay_js( "toast", json!({ "message": format!("Installed Chrome extension: {}", ext.name) }));
-                        json!({ "ok": true, "extension": ext })
+                        self.push_overlay_js("ext_error", json!({ "message": "Missing extension install path" }));
+                        json!({ "ok": false, "error": "Missing extension install path" })
                     }
                     Err(e) => {
                         self.push_overlay_js( "toast", json!({ "message": e }));
@@ -1976,7 +2010,11 @@ impl VelaState {
                 let removed_ids: HashSet<String> = removed.iter().map(|t| t.id.clone()).collect();
                 let _ = self.db.archive_tabs_now(&removed, "cleared");
                 for t in &removed {
-                    if t.engine == CoreEngine::Chrome { self.chrome_tabs.remove(&t.id); }
+                    if t.engine == CoreEngine::Chrome
+                        && let Some(wv) = self.chrome_tabs.remove(&t.id)
+                    {
+                        platform::unregister_navigation_error_handler(&wv);
+                    }
                     else { self.firefox.close_tab(&t.id); }
                 }
                 self.tabs.retain(|t| !(t.space_id == self.active_space_id && t.group_kind == TabGroupKind::Today));
@@ -2233,6 +2271,10 @@ impl VelaState {
                 if let Some(v) = msg.get("strict_tracking_protection").and_then(|v| v.as_bool()) {
                     self.settings.strict_tracking_protection = v;
                     self.blocker.set_strict(v);
+                    let p_ab = self.proxy.clone();
+                    platform::sync_network_adblock_rules(&self.blocker, move |_| {
+                        let _ = p_ab.send_event(UserEvent::AdblockRulesReady);
+                    });
                 }
                 if let Some(arr) = msg.get("custom_filter_urls").and_then(|v| v.as_array()) {
                     self.settings.custom_filter_urls = arr
@@ -2251,6 +2293,10 @@ impl VelaState {
                 if let Some(v) = msg.get("custom_filter_rules").and_then(|v| v.as_str()) {
                     self.settings.custom_filter_rules = v.to_string();
                     let _ = self.blocker.load_custom_rules(v);
+                    let p_ab = self.proxy.clone();
+                    platform::sync_network_adblock_rules(&self.blocker, move |_| {
+                        let _ = p_ab.send_event(UserEvent::AdblockRulesReady);
+                    });
                 }
                 if let Some(v) = msg.get("password_offer_save").and_then(|v| v.as_bool()) {
                     self.settings.password_offer_save = v;
@@ -2504,6 +2550,9 @@ impl VelaState {
                     let flag = if allowlisted || !self.blocker.is_enabled() { "true" } else { "false" };
                     for t in &self.tabs {
                         if normalize_host(&t.url) == host {
+                            if let Some(wv) = self.chrome_tabs.get(&t.id) {
+                                platform::apply_wk_content_rules_to_webview(wv, flag == "false");
+                            }
                             self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag}; location.reload();"));
                         }
                     }
@@ -3471,10 +3520,16 @@ impl VelaState {
                 match TrackerBlocker::update_filter_lists_with_extras(&filters_dir, &self.settings.custom_filter_urls) {
                     Ok(added) => {
                         let _ = self.blocker.load_custom_rules(&self.settings.custom_filter_rules);
-                        let total = self.blocker.load_filter_dir(&filters_dir);
-                        self.push_overlay_js( "toast", json!({ "message": format!("Updated filter lists: {added} domains ({total} active)") }));
+                        let _ = self.blocker.load_filter_dir(&filters_dir);
+                        let p_ab = self.proxy.clone();
+                        platform::sync_network_adblock_rules(&self.blocker, move |compiled| {
+                            let _ = p_ab.send_event(UserEvent::AdblockRulesReady);
+                            let _ = compiled;
+                        });
+                        let active = platform::active_network_adblock_rule_count(&self.blocker);
+                        self.push_overlay_js( "toast", json!({ "message": format!("Updated filter lists: {added} pure domains ({active} active network rules)") }));
                         self.broadcast_state(window);
-                        json!({ "ok": true, "added": added, "filter_rule_count": total })
+                        json!({ "ok": true, "added": added, "filter_rule_count": active })
                     }
                     Err(e) => {
                         self.push_overlay_js( "toast", json!({ "message": e }));
@@ -3495,6 +3550,10 @@ impl VelaState {
                 self.blocker.set_enabled(self.settings.adblock_enabled);
                 let _ = self.db.save_settings(&self.settings);
                 let flag = if self.settings.adblock_enabled { "false" } else { "true" };
+                let p_ab = self.proxy.clone();
+                platform::sync_network_adblock_rules(&self.blocker, move |_| {
+                    let _ = p_ab.send_event(UserEvent::AdblockRulesReady);
+                });
                 for t in &self.tabs {
                     self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
                 }

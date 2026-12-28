@@ -576,32 +576,129 @@ pub fn webview_browser_pid(webview: &wry::WebView) -> Option<u32> {
     }
 }
 
-/// Hot-loads an unpacked Chrome extension folder into the active WebView2 profile.
-pub fn webview_add_extension(webview: &wry::WebView, folder_path: &str) -> Result<(), String> {
+/// Hot-loads an unpacked Chrome extension folder into the active WebView2 profile
+/// and invokes `on_done` only after WebView2 reports completion.
+pub fn webview_add_extension_with_cb(
+    webview: &wry::WebView,
+    folder_path: &str,
+    on_done: impl FnOnce(Result<(), String>) + 'static,
+) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_13, ICoreWebView2Profile7};
     use webview2_com::ProfileAddBrowserExtensionCompletedHandler;
     use windows_core::{HSTRING, Interface};
     use wry::WebViewExtWindows;
+
     let core = webview.webview();
     let path_log = folder_path.to_string();
-    unsafe {
-        let wv13 = core.cast::<ICoreWebView2_13>().map_err(|e| e.to_string())?;
-        let profile = wv13.Profile().map_err(|e| e.to_string())?;
-        let p7 = profile
-            .cast::<ICoreWebView2Profile7>()
-            .map_err(|e| e.to_string())?;
-        let hs = HSTRING::from(folder_path);
-        let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |hr, _ext| {
-            if let Err(e) = hr {
-                eprintln!("WebView2 AddBrowserExtension failed for '{path_log}': {e}");
-            }
-            Ok(())
-        }));
-        p7.AddBrowserExtension(&hs, &handler)
-            .map_err(|e| e.to_string())?;
+    let cb_slot = Rc::new(RefCell::new(Some(on_done)));
+    let cb_slot_err = Rc::clone(&cb_slot);
+    let sync_res: Result<(), String> = unsafe {
+        let res: Result<(), String> = (|| {
+            let wv13 = core.cast::<ICoreWebView2_13>().map_err(|e| e.to_string())?;
+            let profile = wv13.Profile().map_err(|e| e.to_string())?;
+            let p7 = profile
+                .cast::<ICoreWebView2Profile7>()
+                .map_err(|e| e.to_string())?;
+            let hs = HSTRING::from(folder_path);
+            let handler =
+                ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |hr, _ext| {
+                    if let Some(cb) = cb_slot.borrow_mut().take() {
+                        match hr {
+                            Ok(()) => cb(Ok(())),
+                            Err(e) => {
+                                eprintln!(
+                                    "WebView2 AddBrowserExtension failed for '{path_log}': {e}"
+                                );
+                                cb(Err(format!("WebView2 rejected extension: {e}")));
+                            }
+                        }
+                    }
+                    Ok(())
+                }));
+            p7.AddBrowserExtension(&hs, &handler)
+                .map_err(|e| e.to_string())
+        })();
+        res
+    };
+    if let Err(err) = sync_res
+        && let Some(cb) = cb_slot_err.borrow_mut().take()
+    {
+        cb(Err(err));
     }
+}
+
+/// Hot-loads an unpacked Chrome extension folder into the active WebView2 profile.
+pub fn webview_add_extension(webview: &wry::WebView, folder_path: &str) -> Result<(), String> {
+    let path_log = folder_path.to_string();
+    webview_add_extension_with_cb(webview, folder_path, move |res| {
+        if let Err(e) = res {
+            eprintln!("Startup extension load failed for '{path_log}': {e}");
+        }
+    });
     Ok(())
 }
+
+pub fn active_network_adblock_rule_count(blocker: &vela_core::TrackerBlocker) -> usize {
+    if blocker.is_enabled() {
+        blocker.domain_count()
+    } else {
+        0
+    }
+}
+
+pub fn sync_network_adblock_rules(
+    blocker: &vela_core::TrackerBlocker,
+    on_ready: impl Fn(usize) + Send + Sync + 'static,
+) {
+    on_ready(active_network_adblock_rule_count(blocker));
+}
+
+pub fn apply_wk_content_rules_to_webview(_webview: &wry::WebView, _enabled: bool) {}
+
+/// Attaches a navigation error listener on WebView2 `NavigationCompleted`.
+/// Ignores benign cancellations (`OPERATION_CANCELED = 14`).
+pub fn webview_attach_navigation_error_handler(
+    webview: &wry::WebView,
+    on_fail: impl Fn(String, String) + 'static,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+    use webview2_com::{NavigationCompletedEventHandler, take_pwstr};
+    use windows_core::PWSTR;
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+        let (Some(wv), Some(args)) = (sender, args) else {
+            return Ok(());
+        };
+        let mut ok = BOOL(1);
+        let _ = unsafe { args.IsSuccess(&mut ok) };
+        if ok.as_bool() {
+            return Ok(());
+        }
+        let mut status = COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+        let _ = unsafe { args.WebErrorStatus(&mut status) };
+        if status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+            return Ok(());
+        }
+        let mut src_ptr = PWSTR::null();
+        let src = if unsafe { wv.Source(&mut src_ptr) }.is_ok() && !src_ptr.is_null() {
+            take_pwstr(src_ptr)
+        } else {
+            String::new()
+        };
+        on_fail(src, format!("WebView2 navigation error ({})", status.0));
+        Ok(())
+    }));
+    unsafe {
+        let mut token = 0i64;
+        let _ = core.add_NavigationCompleted(&handler, &mut token);
+    }
+}
+
+pub fn unregister_navigation_error_handler(_webview: &wry::WebView) {}
 
 /// Attaches a native WebView2 `WebResourceRequested` tracker/ad blocker.
 pub fn webview_attach_adblock_handler(

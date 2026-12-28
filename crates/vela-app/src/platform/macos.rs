@@ -107,6 +107,340 @@ pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Res
     Err("Unpacked Chrome extensions are not yet supported on macOS (WKWebView).".to_string())
 }
 
+pub fn webview_add_extension_with_cb(
+    webview: &wry::WebView,
+    folder_path: &str,
+    on_done: impl FnOnce(Result<(), String>) + 'static,
+) {
+    on_done(webview_add_extension(webview, folder_path));
+}
+
+static WK_RULE_LISTS: std::sync::OnceLock<std::sync::Mutex<Vec<usize>>> = std::sync::OnceLock::new();
+static WK_COMPILED_RULES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WK_RULES_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn wk_rule_lists() -> &'static std::sync::Mutex<Vec<usize>> {
+    WK_RULE_LISTS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+pub fn active_network_adblock_rule_count(blocker: &vela_core::TrackerBlocker) -> usize {
+    if !blocker.is_enabled() {
+        return 0;
+    }
+    WK_COMPILED_RULES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn clear_wk_rule_lists() {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    if let Ok(mut g) = wk_rule_lists().lock() {
+        for addr in g.drain(..) {
+            if addr != 0 {
+                unsafe {
+                    let _: () = msg_send![addr as *mut AnyObject, release];
+                }
+            }
+        }
+    }
+    WK_COMPILED_RULES.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Compiles active pure-domain filter lists into native WebKit `WKContentRuleList` objects.
+/// Updates `active_network_adblock_rule_count` strictly with rules actually accepted by WebKit.
+pub fn sync_network_adblock_rules(
+    blocker: &vela_core::TrackerBlocker,
+    on_ready: impl Fn(usize) + Send + Sync + 'static,
+) {
+    use block2::RcBlock;
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSError, NSString};
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex};
+
+    if !blocker.is_enabled() {
+        clear_wk_rule_lists();
+        on_ready(0);
+        return;
+    }
+    let Some(store_cls) = AnyClass::get(c"WKContentRuleListStore") else {
+        clear_wk_rule_lists();
+        on_ready(0);
+        return;
+    };
+    let chunks = blocker.export_wk_content_rule_list_chunks(35_000, blocker.is_strict());
+    if chunks.is_empty() {
+        clear_wk_rule_lists();
+        on_ready(0);
+        return;
+    }
+
+    let gen = WK_RULES_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    let total_chunks = chunks.len();
+    let results: Arc<Mutex<Vec<(usize, usize, usize)>>> = Arc::new(Mutex::new(Vec::new()));
+    let cb = Arc::new(on_ready);
+
+    let store: *mut AnyObject = unsafe { msg_send![store_cls, defaultStore] };
+    if store.is_null() {
+        clear_wk_rule_lists();
+        cb(0);
+        return;
+    }
+
+    for (idx, (json_str, rule_count)) in chunks.into_iter().enumerate() {
+        let ident = NSString::from_str(&format!("vela-adblock-v2-g{gen}-c{idx}"));
+        let rules_ns = NSString::from_str(&json_str);
+        let results_cb = Arc::clone(&results);
+        let cb_done = Arc::clone(&cb);
+        let block = RcBlock::new(move |list: *mut AnyObject, err: *mut NSError| {
+            let mut ptr_addr = 0usize;
+            let mut accepted_count = 0usize;
+            if err.is_null() && !list.is_null() {
+                unsafe {
+                    let _: () = msg_send![list, retain];
+                }
+                ptr_addr = list as usize;
+                accepted_count = rule_count;
+            } else if !err.is_null() {
+                let desc = unsafe { (&*err).localizedDescription().to_string() };
+                eprintln!("WKContentRuleList chunk {idx} compile failed: {desc}");
+            }
+            let finished = {
+                let Ok(mut g) = results_cb.lock() else {
+                    return;
+                };
+                g.push((idx, ptr_addr, accepted_count));
+                if g.len() < total_chunks {
+                    None
+                } else {
+                    g.sort_by_key(|x| x.0);
+                    Some(g.clone())
+                }
+            };
+            if let Some(done_list) = finished {
+                if WK_RULES_GENERATION.load(Ordering::Relaxed) != gen {
+                    for (_, addr, _) in done_list {
+                        if addr != 0 {
+                            unsafe {
+                                let _: () = msg_send![addr as *mut AnyObject, release];
+                            }
+                        }
+                    }
+                    return;
+                }
+                let mut total_rules = 0usize;
+                let mut new_ptrs = Vec::new();
+                for (_, addr, cnt) in done_list {
+                    if addr != 0 {
+                        new_ptrs.push(addr);
+                        total_rules += cnt;
+                    }
+                }
+                if let Ok(mut slot) = wk_rule_lists().lock() {
+                    for old in slot.drain(..) {
+                        if old != 0 {
+                            unsafe {
+                                let _: () = msg_send![old as *mut AnyObject, release];
+                            }
+                        }
+                    }
+                    *slot = new_ptrs;
+                }
+                WK_COMPILED_RULES.store(total_rules, Ordering::Relaxed);
+                cb_done(total_rules);
+            }
+        });
+        unsafe {
+            let _: () = msg_send![
+                store,
+                compileContentRuleListForIdentifier: &*ident,
+                encodedContentRuleList: &*rules_ns,
+                completionHandler: &*block
+            ];
+        }
+    }
+}
+
+/// Applies or removes compiled `WKContentRuleList` objects on a `WKWebView`'s user content controller.
+pub fn apply_wk_content_rules_to_webview(webview: &wry::WebView, enabled: bool) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use wry::WebViewExtMacOS;
+
+    let mgr = webview.manager();
+    unsafe {
+        let _: () = msg_send![&*mgr, removeAllContentRuleLists];
+    }
+    if !enabled {
+        return;
+    }
+    if let Ok(g) = wk_rule_lists().lock() {
+        for &addr in g.iter() {
+            if addr != 0 {
+                unsafe {
+                    let _: () = msg_send![&*mgr, addContentRuleList: addr as *mut AnyObject];
+                }
+            }
+        }
+    }
+}
+
+type NavFailCallback = Box<dyn Fn(String, String) + 'static>;
+static NAV_FAIL_MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<usize, NavFailCallback>>> =
+    std::sync::OnceLock::new();
+static NAV_FAIL_HOOKED: std::sync::Once = std::sync::Once::new();
+
+fn nav_fail_map() -> &'static std::sync::Mutex<std::collections::HashMap<usize, NavFailCallback>> {
+    NAV_FAIL_MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+unsafe fn handle_wk_nav_failure(
+    webview: *mut objc2::runtime::AnyObject,
+    error: *mut objc2_foundation::NSError,
+) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSString;
+
+    if webview.is_null() || error.is_null() {
+        return;
+    }
+    let code: isize = unsafe { msg_send![error, code] };
+    // -999 = NSURLErrorCancelled; 102 = WebKitErrorFrameLoadInterruptedByPolicyChange (downloads).
+    if code == -999 || code == 102 {
+        return;
+    }
+    let desc = unsafe { (&*error).localizedDescription().to_string() };
+    let failing_url = unsafe {
+        let info: *mut AnyObject = msg_send![error, userInfo];
+        let key = NSString::from_str("NSErrorFailingURLStringErrorKey");
+        let val: *mut AnyObject = if !info.is_null() {
+            msg_send![info, objectForKey: &*key]
+        } else {
+            std::ptr::null_mut()
+        };
+        if !val.is_null() {
+            (&*(val as *mut NSString)).to_string()
+        } else {
+            String::new()
+        }
+    };
+    let esc_html = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let safe_url = esc_html(&failing_url);
+    let safe_desc = esc_html(&desc);
+    let html = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unable to load page</title>\
+<style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#171614;color:#f6f1e7;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;}}\
+main{{max-width:520px;padding:32px;border:1px solid rgba(246,241,231,0.16);border-radius:14px;background:#1f1d1a;}}\
+h1{{margin:0 0 8px;font-size:22px;}}p{{margin:6px 0;color:#c9c1b4;word-break:break-word;}}\
+a{{display:inline-block;margin-top:16px;padding:9px 16px;border-radius:8px;background:#ff4b0a;color:#fff;text-decoration:none;font-weight:700;}}</style></head>\
+<body><main><h1>Can't open this page</h1><p>{safe_url}</p><p>{safe_desc}</p>\
+<a href=\"{safe_url}\">Try Again</a></main></body></html>"
+    );
+    let html_ns = NSString::from_str(&html);
+    let nil_url: *const AnyObject = std::ptr::null();
+    unsafe {
+        let _: *mut AnyObject = msg_send![webview, loadHTMLString: &*html_ns, baseURL: nil_url];
+    }
+    if let Ok(g) = nav_fail_map().lock()
+        && let Some(cb) = g.get(&(webview as usize))
+    {
+        cb(failing_url, desc);
+    }
+}
+
+extern "C" fn wk_did_fail_provisional(
+    _this: *mut objc2::runtime::AnyObject,
+    _cmd: objc2::runtime::Sel,
+    webview: *mut objc2::runtime::AnyObject,
+    _navigation: *mut objc2::runtime::AnyObject,
+    error: *mut objc2_foundation::NSError,
+) {
+    unsafe {
+        handle_wk_nav_failure(webview, error);
+    }
+}
+
+extern "C" fn wk_did_fail_nav(
+    _this: *mut objc2::runtime::AnyObject,
+    _cmd: objc2::runtime::Sel,
+    webview: *mut objc2::runtime::AnyObject,
+    _navigation: *mut objc2::runtime::AnyObject,
+    error: *mut objc2_foundation::NSError,
+) {
+    unsafe {
+        handle_wk_nav_failure(webview, error);
+    }
+}
+
+/// Hooks `WKNavigationDelegate` failure callbacks (`didFailProvisionalNavigation` / `didFailNavigation`)
+/// on wry's delegate class so failed loads show a real error page instead of spoofing the old page.
+pub fn webview_attach_navigation_error_handler(
+    webview: &wry::WebView,
+    on_fail: impl Fn(String, String) + 'static,
+) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use wry::WebViewExtMacOS;
+
+    let wk = webview.webview();
+    let wk_addr = (&*wk) as *const _ as usize;
+    if let Ok(mut g) = nav_fail_map().lock() {
+        g.insert(wk_addr, Box::new(on_fail));
+    }
+    NAV_FAIL_HOOKED.call_once(|| unsafe {
+        let delegate: *mut AnyObject = msg_send![&*wk, navigationDelegate];
+        if delegate.is_null() {
+            return;
+        }
+        let cls: *const objc2::runtime::AnyClass = msg_send![delegate, class];
+        if cls.is_null() {
+            return;
+        }
+        let raw_cls = cls as *mut objc2::ffi::objc_class;
+        let types = c"v@:@@@".as_ptr();
+        let sel1 = objc2::sel!(webView:didFailProvisionalNavigation:withError:);
+        let imp1: objc2::ffi::IMP = Some(std::mem::transmute::<
+            extern "C" fn(
+                *mut AnyObject,
+                objc2::runtime::Sel,
+                *mut AnyObject,
+                *mut AnyObject,
+                *mut objc2_foundation::NSError,
+            ),
+            unsafe extern "C" fn(),
+        >(wk_did_fail_provisional));
+        let _ = objc2::ffi::class_addMethod(raw_cls, sel1, imp1, types);
+
+        let sel2 = objc2::sel!(webView:didFailNavigation:withError:);
+        let imp2: objc2::ffi::IMP = Some(std::mem::transmute::<
+            extern "C" fn(
+                *mut AnyObject,
+                objc2::runtime::Sel,
+                *mut AnyObject,
+                *mut AnyObject,
+                *mut objc2_foundation::NSError,
+            ),
+            unsafe extern "C" fn(),
+        >(wk_did_fail_nav));
+        let _ = objc2::ffi::class_addMethod(raw_cls, sel2, imp2, types);
+    });
+}
+
+pub fn unregister_navigation_error_handler(webview: &wry::WebView) {
+    use wry::WebViewExtMacOS;
+    let wk = webview.webview();
+    let wk_addr = (&*wk) as *const _ as usize;
+    if let Ok(mut g) = nav_fail_map().lock() {
+        g.remove(&wk_addr);
+    }
+}
+
 pub fn webview_attach_adblock_handler(
     _webview: &wry::WebView,
     _blocker: std::sync::Arc<vela_core::TrackerBlocker>,
@@ -804,10 +1138,67 @@ pub fn run_macos_api_probe() {
         let _ = std::fs::remove_dir_all(&probe_dir);
     }
 
+    // --- WKContentRuleListStore compile probe (P0 #5) ---
+    let wk_rulelist_report = unsafe {
+        if let Some(store_cls) = AnyClass::get(c"WKContentRuleListStore") {
+            let store: *mut AnyObject = msg_send![store_cls, defaultStore];
+            if store.is_null() {
+                json!({ "class_present": true, "default_store": false })
+            } else {
+                let ident = NSString::from_str("vela-probe-rulelist-v1");
+                let sample = NSString::from_str(
+                    r#"[{"trigger":{"url-filter":"^https?://([^/]+\\.)?doubleclick\\.net[:/]","load-type":["third-party"]},"action":{"type":"block"}}]"#,
+                );
+                let slot: Arc<Mutex<Option<(bool, Option<String>)>>> = Arc::new(Mutex::new(None));
+                let slot_cb = Arc::clone(&slot);
+                let block = RcBlock::new(move |list: *mut AnyObject, err: *mut NSError| {
+                    let err_s = if !err.is_null() {
+                        Some((&*err).localizedDescription().to_string())
+                    } else {
+                        None
+                    };
+                    if let Ok(mut g) = slot_cb.lock() {
+                        *g = Some((!list.is_null() && err.is_null(), err_s));
+                    }
+                });
+                let start = std::time::Instant::now();
+                let _: () = msg_send![
+                    store,
+                    compileContentRuleListForIdentifier: &*ident,
+                    encodedContentRuleList: &*sample,
+                    completionHandler: &*block
+                ];
+                let rl = NSRunLoop::currentRunLoop();
+                while start.elapsed() < std::time::Duration::from_secs(5) {
+                    if slot.lock().ok().is_some_and(|g| g.is_some()) {
+                        break;
+                    }
+                    let next = NSDate::dateWithTimeIntervalSinceNow(0.05);
+                    rl.runUntilDate(&next);
+                }
+                let elapsed_ms = start.elapsed().as_millis() as u64;
+                let (ok, err_s) = slot
+                    .lock()
+                    .ok()
+                    .and_then(|mut g| g.take())
+                    .unwrap_or((false, Some("Timed out compiling WKContentRuleList".to_string())));
+                json!({
+                    "class_present": true,
+                    "compile_ok": ok,
+                    "compile_ms": elapsed_ms,
+                    "compile_error": err_s
+                })
+            }
+        } else {
+            json!({ "class_present": false })
+        }
+    };
+
     let report = json!({
         "platform": "macos",
         "os_version": os_version,
         "lacontext": lacontext_report,
+        "wkcontentrulelist": wk_rulelist_report,
         "wkwebextension": {
             "WKWebExtension_class": cls_ext.is_some(),
             "WKWebExtensionContext_class": cls_ctx.is_some(),

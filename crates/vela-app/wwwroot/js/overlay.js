@@ -499,8 +499,15 @@ function renderSiteControls() {
           <strong class="card-title mb-0">${icon("lock")} Site Permissions</strong>
           <button class="btn-secondary btn-sm" id="site-reset-perms" type="button">Reset Site Permissions</button>
         </div>
-        <p class="muted-copy mb-8">${isMacHost() ? "Saved per-origin rules enforced via WebKit permission guards in Vela. macOS System Settings also govern hardware access." : isWinHost() ? "Saved per-origin rules enforced live on WebView2 Chrome Core." : "Saved per-origin rules enforced via WebKitGTK permission guards in Vela."}</p>
+        <p class="muted-copy mb-8">${isMacHost() ? "Camera and Microphone use macOS WebKit native Ask prompts. Location and Notifications are not exposed inside macOS WKWebView." : isWinHost() ? "Saved per-origin rules enforced live on WebView2 Chrome Core." : "Saved per-origin rules enforced via WebKitGTK permission guards in Vela."}</p>
         ${[["camera", "Camera"], ["microphone", "Microphone"], ["geolocation", "Location"], ["notifications", "Notifications"], ["clipboard", "Clipboard"]].map(([pk, plabel]) => {
+          if (isMacHost() && (pk === "geolocation" || pk === "notifications" || pk === "clipboard")) {
+            return `
+            <div class="data-row">
+              <div><strong>${plabel}</strong><div class="muted-copy">Not supported on macOS WebKit</div></div>
+              <span class="pill-tag">Not supported</span>
+            </div>`;
+          }
           const cur = (state?.site_permissions || []).find((p) => p.origin === host && p.permission === pk)?.setting || "ask";
           return `
             <div class="data-row">
@@ -1180,7 +1187,7 @@ function renderRam() {
         <div class="row-between">
           <div>
             <strong>Memory Preset</strong>
-            <div class="text-sub">Active: ${esc(s.preset || "ultra-low")}, cap ${s.max_total_ram_mb || 550} MB, sleep after ${s.soft_sleep_sec || 30}s, hibernate after ${s.deep_hibernate_sec || 120}s</div>
+            <div class="text-sub">Active: ${esc(s.preset || "ultra-low")}, target ${s.max_total_ram_mb || 550} MB (evicts idle background tabs), sleep after ${s.soft_sleep_sec || 30}s, hibernate after ${s.deep_hibernate_sec || 120}s</div>
           </div>
           <div class="slant-pair" role="group" aria-label="Memory preset">
             <button class="slant-chip ${s.preset === "ultra-low" ? "active" : ""}" data-preset="ultra-low" type="button">Ultra-Low</button>
@@ -1549,7 +1556,7 @@ function renderSettings() {
             ${switchHtml("set-strict-tracking", Boolean(s.strict_tracking_protection), "Strict cross-site tracking protection")}
           </div>
           <div class="data-row">
-            <div><strong>Ad &amp; Tracker Blocker</strong><div class="muted-copy">${state?.filter_rule_count || 0} active blocking rules (EasyList + EasyPrivacy + Peter Lowe), ${state?.ram?.blocked_requests || 0} blocked.</div></div>
+            <div><strong>Ad &amp; Tracker Blocker</strong><div class="muted-copy">${state?.filter_rule_count || 0} active ${isMac ? "network rules (WKContentRuleList)" : isWin ? "network rules (WebResourceRequested)" : "rules (JS blocker)"}, ${state?.ram?.blocked_requests || 0} blocked.</div></div>
             <div class="row-gap">
               <button class="btn-secondary" id="set-update-filters" type="button">Update Lists</button>
               ${switchHtml("set-adblock", s.adblock_enabled, "Ad and tracker blocker")}
@@ -1598,13 +1605,18 @@ function renderSettings() {
                 ${glassSelectHtml({
                   id: "set-perm-kind",
                   value: "camera",
-                  options: [
-                    { value: "camera", label: "Camera" },
-                    { value: "microphone", label: "Microphone" },
-                    { value: "geolocation", label: "Location" },
-                    { value: "notifications", label: "Notifications" },
-                    { value: "clipboard", label: "Clipboard" },
-                  ],
+                  options: isMac
+                    ? [
+                        { value: "camera", label: "Camera" },
+                        { value: "microphone", label: "Microphone" },
+                      ]
+                    : [
+                        { value: "camera", label: "Camera" },
+                        { value: "microphone", label: "Microphone" },
+                        { value: "geolocation", label: "Location" },
+                        { value: "notifications", label: "Notifications" },
+                        { value: "clipboard", label: "Clipboard" },
+                      ],
                   ariaLabel: "Permission type",
                   className: "field-w-sm",
                 })}
@@ -1621,6 +1633,7 @@ function renderSettings() {
                 })}
                 <button class="btn-secondary" id="set-perm-add" type="button">Save Rule</button>
               </div>
+              ${isMac ? `<div class="muted-copy mb-8">Location, Notifications, and Clipboard prompts are not supported on macOS WKWebView.</div>` : ""}
               ${sitePerms.length === 0
                 ? `<div class="muted-copy">No per-site permission overrides yet.</div>`
                 : sitePerms.map((p) => `

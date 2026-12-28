@@ -190,6 +190,16 @@ impl TrackerBlocker {
                         .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
                     && let Ok(text) = std::fs::read_to_string(&p)
                 {
+                    let is_easylist_file = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case("easylist_domains.txt"));
+                    if is_easylist_file && !text.starts_with("! vela-filters-v2") {
+                        // Drop poisoned v0.3.3 filter file that converted path rules
+                        // (e.g. ||wikipedia.org/beacon/) into whole-domain blocks.
+                        let _ = std::fs::remove_file(&p);
+                        continue;
+                    }
                     for d in parse_abp_filter_domains(&text) {
                         parsed_all.insert(d);
                     }
@@ -259,7 +269,13 @@ impl TrackerBlocker {
         if merged.len() > 100 {
             let mut sorted: Vec<String> = merged.into_iter().collect();
             sorted.sort();
-            let normalized: String = sorted.iter().map(|d| format!("||{d}^\n")).collect();
+            let mut normalized = String::with_capacity(sorted.len() * 20 + 24);
+            normalized.push_str("! vela-filters-v2\n");
+            for d in &sorted {
+                normalized.push_str("||");
+                normalized.push_str(d);
+                normalized.push_str("^\n");
+            }
             std::fs::write(&dst_path, normalized).map_err(|e| e.to_string())?;
             return Ok(sorted.len());
         }
@@ -696,6 +712,75 @@ impl TrackerBlocker {
         let cosmetic = self.custom_cosmetic.read().map(|g| g.len()).unwrap_or(0);
         self.domains.len() + extra + custom + cosmetic
     }
+
+    /// Exports deduplicated pure-domain blocking rules as WebKit Content Blocker JSON chunks
+    /// (`WKContentRuleListStore`). Built-in and custom domains are placed first so chunk 0
+    /// always covers major ad and tracker networks.
+    pub fn export_wk_content_rule_list_chunks(
+        &self,
+        chunk_size: usize,
+        strict: bool,
+    ) -> Vec<(String, usize)> {
+        let cap = chunk_size.max(100);
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut ordered: Vec<String> = Vec::new();
+        for &d in BLOCKED_DOMAINS {
+            let norm = normalize_host(d);
+            if is_valid_filter_domain(&norm) && seen.insert(norm.clone()) {
+                ordered.push(norm);
+            }
+        }
+        if let Ok(g) = self.custom_domains.read() {
+            let mut cust: Vec<&String> = g.iter().collect();
+            cust.sort();
+            for d in cust {
+                if is_valid_filter_domain(d) && seen.insert(d.clone()) {
+                    ordered.push(d.clone());
+                }
+            }
+        }
+        if let Ok(g) = self.dynamic_domains.read() {
+            let mut dyns: Vec<&String> = g.iter().collect();
+            dyns.sort();
+            for d in dyns {
+                if is_valid_filter_domain(d) && seen.insert(d.clone()) {
+                    ordered.push(d.clone());
+                }
+            }
+        }
+
+        let mut chunks = Vec::new();
+        let mut i = 0usize;
+        while i < ordered.len() {
+            let end = (i + cap).min(ordered.len());
+            let mut arr = String::with_capacity((end - i) * 110 + 512);
+            arr.push('[');
+            let mut count = 0usize;
+            for dom in &ordered[i..end] {
+                if count > 0 {
+                    arr.push(',');
+                }
+                let esc = dom.replace('.', "\\\\.");
+                arr.push_str("{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?");
+                arr.push_str(&esc);
+                arr.push_str("[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}");
+                count += 1;
+            }
+            if i == 0 && strict {
+                if count > 0 {
+                    arr.push(',');
+                }
+                arr.push_str("{\"trigger\":{\"url-filter\":\"^https?://(analytics|metrics|telemetry|pixel|track|tracker|beacon|events|stats|collect|ads)\\\\.\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}");
+                arr.push(',');
+                arr.push_str("{\"trigger\":{\"url-filter\":\"/(collect|beacon|pixel|telemetry|analytics\\\\.js|gtag/)\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}");
+                count += 2;
+            }
+            arr.push(']');
+            chunks.push((arr, count));
+            i = end;
+        }
+        chunks
+    }
 }
 
 /// Converts a `mailto:` URI into a webmail compose URL for supported providers.
@@ -755,9 +840,45 @@ pub fn build_mailto_web_url(handler: &str, mailto_url: &str) -> Option<String> {
     }
 }
 
-/// Parses Adblock Plus / EasyList domain rules (`||example.com^`) and hosts-file entries
+/// Returns `true` only when a navigation URL represents a committable main-frame document.
+/// Rejects blank/subframe pseudo-URLs (`about:srcdoc`, `javascript:`, or `about:blank` over HTTP/HTTPS).
+pub fn is_committable_main_frame_url(prev_url: &str, next_url: &str) -> bool {
+    let next = next_url.trim();
+    if next.is_empty() {
+        return false;
+    }
+    let next_lower = next.to_ascii_lowercase();
+    if next_lower.starts_with("about:srcdoc") || next_lower.starts_with("javascript:") {
+        return false;
+    }
+    let prev_is_http = {
+        let p = prev_url.trim().to_ascii_lowercase();
+        p.starts_with("http://") || p.starts_with("https://")
+    };
+    if prev_is_http && next_lower == "about:blank" {
+        return false;
+    }
+    true
+}
+
+/// Parses Adblock Plus / EasyList PURE whole-domain rules (`||example.com^`) and hosts-file entries
 /// (`0.0.0.0 ads.example.com`) into clean lowercase hostnames.
+///
+/// Path-scoped, wildcard, query, or modifier-restricted rules such as `||wikipedia.org/beacon/`
+/// or `||github.com/_private/browser/stats` are intentionally rejected so they can never be
+/// widened into whole-domain blocks.
 pub fn parse_abp_filter_domains(text: &str) -> Vec<String> {
+    const REJECT_OPTS: &[&str] = &[
+        "domain=",
+        "csp=",
+        "redirect=",
+        "removeparam=",
+        "badfilter",
+        "popup",
+        "document",
+        "generichide",
+        "elemhide",
+    ];
     let mut out = HashSet::new();
     for raw in text.lines() {
         let line = raw.trim();
@@ -765,7 +886,18 @@ pub fn parse_abp_filter_domains(text: &str) -> Vec<String> {
             continue;
         }
         let candidate = if let Some(rest) = line.strip_prefix("||") {
-            rest.split(&['^', '/', '$', '*', '?'][..]).next().unwrap_or("")
+            let (rule_part, opts_part) = rest.split_once('$').unwrap_or((rest, ""));
+            let opts_lower = opts_part.to_ascii_lowercase();
+            if REJECT_OPTS.iter().any(|bad| opts_lower.contains(bad)) {
+                continue;
+            }
+            if rule_part.contains(['/', '*', '?', '=', ':']) {
+                continue;
+            }
+            let Some(domain_only) = rule_part.strip_suffix('^') else {
+                continue;
+            };
+            domain_only
         } else if let Some(rest) = line.strip_prefix("0.0.0.0 ").or_else(|| line.strip_prefix("127.0.0.1 ")) {
             rest.split('#').next().unwrap_or("").split_whitespace().next().unwrap_or("")
         } else {

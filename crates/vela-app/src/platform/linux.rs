@@ -107,6 +107,39 @@ pub fn webview_add_extension(_webview: &wry::WebView, _folder_path: &str) -> Res
     Err("Unpacked Chrome extensions are not yet supported on Linux (WebKitGTK).".to_string())
 }
 
+pub fn webview_add_extension_with_cb(
+    webview: &wry::WebView,
+    folder_path: &str,
+    on_done: impl FnOnce(Result<(), String>) + 'static,
+) {
+    on_done(webview_add_extension(webview, folder_path));
+}
+
+pub fn active_network_adblock_rule_count(blocker: &vela_core::TrackerBlocker) -> usize {
+    if blocker.is_enabled() {
+        blocker.domain_count().min(4300)
+    } else {
+        0
+    }
+}
+
+pub fn sync_network_adblock_rules(
+    blocker: &vela_core::TrackerBlocker,
+    on_ready: impl Fn(usize) + Send + Sync + 'static,
+) {
+    on_ready(active_network_adblock_rule_count(blocker));
+}
+
+pub fn apply_wk_content_rules_to_webview(_webview: &wry::WebView, _enabled: bool) {}
+
+pub fn webview_attach_navigation_error_handler(
+    _webview: &wry::WebView,
+    _on_fail: impl Fn(String, String) + 'static,
+) {
+}
+
+pub fn unregister_navigation_error_handler(_webview: &wry::WebView) {}
+
 pub fn webview_attach_adblock_handler(
     _webview: &wry::WebView,
     _blocker: std::sync::Arc<vela_core::TrackerBlocker>,

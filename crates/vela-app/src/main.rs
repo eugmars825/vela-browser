@@ -33,7 +33,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
-use vela_core::adblock::normalize_host;
+use vela_core::adblock::{is_committable_main_frame_url, normalize_host};
 use vela_core::models::*;
 use vela_core::{
     LoginOutcomeObservation, LoginOutcomeVerdict, ProcessMemoryInspector, TrackerBlocker,
@@ -406,7 +406,15 @@ fn main() {
         download_config,
         custom_tab_titles: HashSet::new(),
         save_page_armed_tab_id: None,
+        failed_tab_ids: HashSet::new(),
     };
+
+    {
+        let p_ab_ready = state.proxy.clone();
+        platform::sync_network_adblock_rules(&state.blocker, move |_count| {
+            let _ = p_ab_ready.send_event(UserEvent::AdblockRulesReady);
+        });
+    }
 
     if auto_update_enabled {
         let p_upd = state.proxy.clone();
@@ -573,11 +581,17 @@ fn main() {
             Event::UserEvent(UserEvent::TabTitle { tab_id, title }) => {
                 if state.custom_tab_titles.contains(&tab_id) {
                     // Preserve user-renamed title until the tab navigates elsewhere.
+                } else if state.failed_tab_ids.contains(&tab_id) {
+                    // Preserve explicit failure title while error page is shown.
                 } else if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
                     let trimmed = title.trim();
                     let next_title = if trimmed.is_empty() {
-                        let h = normalize_host(&t.url);
-                        if h.is_empty() { t.url.clone() } else { h }
+                        if t.url.starts_with("http://") || t.url.starts_with("https://") {
+                            let h = normalize_host(&t.url);
+                            if h.is_empty() { t.url.clone() } else { h }
+                        } else {
+                            t.title.clone()
+                        }
                     } else {
                         trimmed.to_string()
                     };
@@ -589,6 +603,117 @@ fn main() {
                         }
                         state.broadcast_state(&window);
                     }
+                }
+            }
+            Event::UserEvent(UserEvent::TabCommitted { tab_id, url, .. }) => {
+                let is_failed_err_doc =
+                    state.failed_tab_ids.contains(&tab_id) && url.trim().eq_ignore_ascii_case("about:blank");
+                if is_failed_err_doc {
+                    // Ignore loadHTMLString's about:blank commit for our native error page.
+                } else if let Some(idx) = state.tabs.iter().position(|x| x.id == tab_id) {
+                    let prev_url = state.tabs[idx].url.clone();
+                    if is_committable_main_frame_url(&prev_url, &url) {
+                        state.failed_tab_ids.remove(&tab_id);
+                        let is_priv = state.tabs[idx].space_id == PRIVATE_SPACE_ID;
+                        let url_changed = prev_url != url;
+                        if url_changed {
+                            state.custom_tab_titles.remove(&tab_id);
+                        }
+                        let old_host = normalize_host(&prev_url);
+                        let new_host = normalize_host(&url);
+                        state.tabs[idx].url = url.clone();
+                        let title_is_raw_url = state.tabs[idx].title.starts_with("http://")
+                            || state.tabs[idx].title.starts_with("https://");
+                        let title_is_error = state.tabs[idx].title.starts_with("Unable to load ");
+                        if (url.starts_with("http://") || url.starts_with("https://"))
+                            && !new_host.is_empty()
+                            && ((url_changed && !old_host.is_empty() && new_host != old_host)
+                                || state.tabs[idx].title.trim().is_empty()
+                                || state.tabs[idx].title == "New Tab"
+                                || title_is_raw_url
+                                || title_is_error)
+                        {
+                            state.tabs[idx].title = new_host.clone();
+                        }
+                        state.tabs[idx].last_active_ms = Utc::now().timestamp_millis();
+                        if !is_priv && (url.starts_with("http://") || url.starts_with("https://")) {
+                            let _ = state.db.upsert_tab(&state.tabs[idx]);
+                            let hist_title = if url_changed { new_host.clone() } else { state.tabs[idx].title.clone() };
+                            let _ = state.db.record_visit(&url, &hist_title, None, None);
+                        }
+                        let shield_on = {
+                            let compat = state.site_prefs.iter().find(|p| p.host == new_host).is_some_and(|p| p.compat_mode);
+                            !compat && state.blocker.is_enabled() && !state.blocker.is_host_allowlisted(&new_host)
+                        };
+                        if let Some(wv) = state.chrome_tabs.get(&tab_id) {
+                            platform::apply_wk_content_rules_to_webview(wv, shield_on);
+                        }
+                        if url_changed
+                            && let Some(ref cand) = state.pending_login_candidate
+                            && cand.tab_id == tab_id
+                            && cand.submitted_at.elapsed() < Duration::from_secs(20)
+                        {
+                            let p_chk = state.proxy.clone();
+                            let t_chk = tab_id.clone();
+                            let g_chk = cand.generation;
+                            std::thread::spawn(move || {
+                                std::thread::sleep(Duration::from_millis(700));
+                                let _ = p_chk.send_event(UserEvent::LoginOutcomeCheck {
+                                    tab_id: t_chk,
+                                    generation: g_chk,
+                                });
+                            });
+                        }
+                        state.broadcast_state(&window);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::TabNavFailed { tab_id, failed_url, .. }) => {
+                state.failed_tab_ids.insert(tab_id.clone());
+                if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
+                    if !failed_url.is_empty() {
+                        t.url = failed_url.clone();
+                    }
+                    let h = normalize_host(&t.url);
+                    t.title = if h.is_empty() {
+                        "Unable to load page".to_string()
+                    } else {
+                        format!("Unable to load {h}")
+                    };
+                }
+                state.broadcast_state(&window);
+            }
+            Event::UserEvent(UserEvent::AdblockRulesReady) => {
+                for (tid, wv) in &state.chrome_tabs {
+                    let h = state
+                        .tabs
+                        .iter()
+                        .find(|t| &t.id == tid)
+                        .map(|t| normalize_host(&t.url))
+                        .unwrap_or_default();
+                    let compat = state.site_prefs.iter().find(|p| p.host == h).is_some_and(|p| p.compat_mode);
+                    let shield_on = !compat && state.blocker.is_enabled() && !state.blocker.is_host_allowlisted(&h);
+                    platform::apply_wk_content_rules_to_webview(wv, shield_on);
+                }
+                state.broadcast_state(&window);
+            }
+            Event::UserEvent(UserEvent::ExtensionInstallCompleted { ext, ok, error }) => {
+                if ok {
+                    let _ = state.db.upsert_extension(&ext);
+                    let items = state.db.list_extensions().unwrap_or_default();
+                    state.push_overlay_js("extensions_data", json!({ "items": items }));
+                    state.push_overlay_js("toast", json!({ "message": format!("Installed {}", ext.name) }));
+                    state.broadcast_state(&window);
+                } else {
+                    if let Some(ref p) = ext.install_path {
+                        let pb = std::path::Path::new(p);
+                        if pb.is_dir() {
+                            let _ = std::fs::remove_dir_all(pb);
+                        }
+                    }
+                    let msg = error.unwrap_or_else(|| "Extension install failed".to_string());
+                    state.push_overlay_js("ext_error", json!({ "message": msg }));
+                    state.push_overlay_js("toast", json!({ "message": msg }));
                 }
             }
             Event::UserEvent(UserEvent::TabNavigated { tab_id, url }) => {
@@ -1264,11 +1389,6 @@ fn main() {
                 state.broadcast_state(&window);
             }
             Event::UserEvent(UserEvent::DownloadCompleted { url, path, success }) => {
-                let mut toast_msg = if success {
-                    "Download complete".to_string()
-                } else {
-                    "Download failed (partial file kept as .download)".to_string()
-                };
                 let mut final_path = path.clone();
                 if success && let Some(ref raw_p) = path && raw_p.ends_with(".download") {
                     let src = std::path::PathBuf::from(raw_p);
@@ -1286,17 +1406,49 @@ fn main() {
                         }
                     }
                     if std::fs::rename(&src, &dst).is_ok() {
-                        if let Some(name) = dst.file_name().and_then(|n| n.to_str()) {
-                            toast_msg = format!("Downloaded {name}");
-                        }
                         final_path = Some(dst.to_string_lossy().to_string());
                     }
                 }
-                if let Some(d) = state.downloads.iter_mut().find(|x| x.url == url && x.status == "downloading") {
-                    d.status = if success { "completed".to_string() } else { "failed".to_string() };
+                // Match by exact URL first, then fall back to the active downloading entry
+                // so HTTP redirects (e.g. github.com -> codeload.github.com) still update cleanly.
+                let entry_idx = state
+                    .downloads
+                    .iter()
+                    .position(|x| x.url == url && x.status == "downloading")
+                    .or_else(|| state.downloads.iter().position(|x| x.status == "downloading"));
+
+                let mut toast_msg = if success {
+                    "Download complete".to_string()
+                } else {
+                    "Download failed".to_string()
+                };
+                if let Some(i) = entry_idx {
                     if let Some(p) = final_path {
-                        d.path = p;
+                        state.downloads[i].path = p;
+                    } else if success && state.downloads[i].path.ends_with(".download") {
+                        let src = std::path::PathBuf::from(&state.downloads[i].path);
+                        let dst = std::path::PathBuf::from(
+                            &state.downloads[i].path[..state.downloads[i].path.len() - ".download".len()],
+                        );
+                        if src.exists() && std::fs::rename(&src, &dst).is_ok() {
+                            state.downloads[i].path = dst.to_string_lossy().to_string();
+                        }
                     }
+                    let disk_ok = std::fs::metadata(&state.downloads[i].path)
+                        .map(|m| m.is_file() && m.len() > 0)
+                        .unwrap_or(false);
+                    let effective_ok = success && disk_ok;
+                    state.downloads[i].status = if effective_ok {
+                        "completed".to_string()
+                    } else {
+                        "failed".to_string()
+                    };
+                    let fname = state.downloads[i].filename.clone();
+                    toast_msg = if effective_ok {
+                        format!("Downloaded {fname}")
+                    } else {
+                        format!("Download failed: {fname}")
+                    };
                 }
                 state.push_js(
                     &state.sidebar_wv,

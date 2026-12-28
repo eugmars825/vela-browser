@@ -20,7 +20,7 @@ use std::time::Duration;
 use tao::event_loop::EventLoopProxy;
 use tao::window::{Window, WindowBuilder};
 use uuid::Uuid;
-use vela_core::adblock::normalize_host;
+use vela_core::adblock::{is_committable_main_frame_url, normalize_host};
 use vela_core::db::match_domain_route;
 use vela_core::extensions::build_userscript_injection;
 use vela_core::models::*;
@@ -123,6 +123,7 @@ pub(crate) struct VelaState {
     pub(crate) download_config: Arc<Mutex<(PathBuf, bool)>>,
     pub(crate) custom_tab_titles: HashSet<String>,
     pub(crate) save_page_armed_tab_id: Option<String>,
+    pub(crate) failed_tab_ids: HashSet<String>,
 }
 
 pub(crate) fn primary_core_label() -> &'static str {
@@ -497,7 +498,9 @@ impl VelaState {
             .map(|t| t.id.clone())
             .collect();
         for tid in &priv_ids {
-            self.chrome_tabs.remove(tid);
+            if let Some(wv) = self.chrome_tabs.remove(tid) {
+                platform::unregister_navigation_error_handler(&wv);
+            }
             self.firefox.close_tab(tid);
         }
         self.tabs.retain(|t| t.space_id != PRIVATE_SPACE_ID);
@@ -871,7 +874,7 @@ impl VelaState {
             active_custom_theme: self.active_custom_theme(),
             domain_routes: self.domain_routes.clone(),
             site_prefs: self.site_prefs.clone(),
-            filter_rule_count: self.blocker.domain_count(),
+            filter_rule_count: platform::active_network_adblock_rule_count(&self.blocker),
             mcp_running: self.mcp_handle.is_some(),
             muted_tab_ids: self.muted_tab_ids.iter().cloned().collect(),
             downloads: self.downloads.clone(),
@@ -915,6 +918,7 @@ impl VelaState {
             blocked_by_site: self.blocker.blocked_hosts_snapshot(),
             vault_os_auth_available: platform::vault_os_auth_capability().0,
             vault_os_auth_biometry: platform::vault_os_auth_capability().1.to_string(),
+            failed_tab_ids: self.failed_tab_ids.iter().cloned().collect(),
         }
     }
 
@@ -1352,7 +1356,9 @@ impl VelaState {
         };
         let removed = self.tabs.remove(idx);
         if removed.engine == CoreEngine::Chrome {
-            self.chrome_tabs.remove(tid);
+            if let Some(wv) = self.chrome_tabs.remove(tid) {
+                platform::unregister_navigation_error_handler(&wv);
+            }
         } else {
             self.firefox.close_tab(tid);
         }
@@ -1839,19 +1845,30 @@ impl VelaState {
                     return Ok(());
                 }
                 let tid_title = tab_id.to_string();
-                let tid_nav = tab_id.to_string();
+                let tid_load = tab_id.to_string();
+                let tid_fail = tab_id.to_string();
                 let tid_ipc = tab_id.to_string();
                 let proxy_t = self.proxy.clone();
                 let proxy_n = self.proxy.clone();
+                let proxy_load = self.proxy.clone();
+                let proxy_fail = self.proxy.clone();
                 let proxy_nw = self.proxy.clone();
                 let proxy_dl_s = self.proxy.clone();
                 let proxy_dl_c = self.proxy.clone();
                 let proxy_ipc = self.proxy.clone();
                 let dl_cfg = Arc::clone(&self.download_config);
-                let blocker = Arc::clone(&self.blocker);
                 let cur_page_url = Arc::new(Mutex::new(url.clone()));
-                let cur_page_nav = Arc::clone(&cur_page_url);
+                let cur_page_load = Arc::clone(&cur_page_url);
+                #[cfg(not(target_os = "windows"))]
+                let cur_page_perm = Arc::clone(&cur_page_url);
+                #[cfg(not(target_os = "windows"))]
+                let perm_cache_wk = Arc::clone(&self.perm_cache);
                 let init_js = self.build_combined_init_script(&url);
+                let shield_active_init = {
+                    let h = normalize_host(&url);
+                    let compat = self.site_prefs.iter().find(|p| p.host == h).is_some_and(|p| p.compat_mode);
+                    !compat && self.blocker.is_enabled() && !self.blocker.is_host_allowlisted(&h)
+                };
                 let target = if url.is_empty() { "about:blank".to_string() } else { url.clone() };
                 let autoplay_on = self.settings.autoplay_policy == "allow";
 
@@ -1867,15 +1884,24 @@ impl VelaState {
                             let _ = proxy_n.send_event(UserEvent::MailtoLink { url: next_url });
                             return false;
                         }
-                        let page_ref = cur_page_nav.lock().ok().map(|g| g.clone());
-                        if blocker.should_block(&next_url, page_ref.as_deref()) {
-                            return false;
-                        }
-                        if let Ok(mut g) = cur_page_nav.lock() {
-                            *g = next_url.clone();
-                        }
-                        let _ = proxy_n.send_event(UserEvent::TabNavigated { tab_id: tid_nav.clone(), url: next_url });
+                        // Never mutate URL/title/history here: subframes and failed navigations
+                        // must not spoof the address bar or block main-frame sites.
                         true
+                    })
+                    .with_on_page_load_handler(move |ev, loaded_url| {
+                        let prev = cur_page_load.lock().ok().map(|g| g.clone()).unwrap_or_default();
+                        if !is_committable_main_frame_url(&prev, &loaded_url) {
+                            return;
+                        }
+                        if let Ok(mut g) = cur_page_load.lock() {
+                            *g = loaded_url.clone();
+                        }
+                        let finished = matches!(ev, wry::PageLoadEvent::Finished);
+                        let _ = proxy_load.send_event(UserEvent::TabCommitted {
+                            tab_id: tid_load.clone(),
+                            url: loaded_url,
+                            finished,
+                        });
                     })
                     .with_new_window_req_handler(move |new_url, _features| {
                         if !new_url.is_empty() && new_url != "about:blank" {
@@ -1900,7 +1926,7 @@ impl VelaState {
                                     .filter(|s| !s.is_empty())
                             })
                             .unwrap_or_else(|| format!("download-{}", Utc::now().timestamp()));
-                        let final_dest = if ask_each {
+                        let mut final_dest = if ask_each {
                             let Some(chosen) = platform::save_path_native(&fname, Some(&dl_base), "Save Download As") else {
                                 return false;
                             };
@@ -1908,12 +1934,27 @@ impl VelaState {
                         } else {
                             dl_base.join(&fname)
                         };
+                        if cfg!(target_os = "macos") && !ask_each && final_dest.exists() {
+                            let stem = final_dest.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "download".to_string());
+                            let ext = final_dest.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+                            for n in 1..=99 {
+                                let cand = dl_base.join(format!("{stem} ({n}){ext}"));
+                                if !cand.exists() {
+                                    final_dest = cand;
+                                    break;
+                                }
+                            }
+                        }
                         let final_name = final_dest
                             .file_name()
                             .map(|f| f.to_string_lossy().to_string())
                             .unwrap_or(fname);
-                        let part_dest = PathBuf::from(format!("{}.download", final_dest.to_string_lossy()));
-                        *dl_path = part_dest;
+                        if cfg!(target_os = "macos") {
+                            // WKDownload manages its own temp staging and passes path=None on finish.
+                            *dl_path = final_dest.clone();
+                        } else {
+                            *dl_path = PathBuf::from(format!("{}.download", final_dest.to_string_lossy()));
+                        }
                         let _ = proxy_dl_s.send_event(UserEvent::DownloadStarted {
                             url: dl_url,
                             filename: final_name,
@@ -2079,6 +2120,29 @@ impl VelaState {
                     builder = builder.with_user_agent(SAFARI_UA);
                 }
 
+                #[cfg(not(target_os = "windows"))]
+                {
+                    builder = builder.with_permission_handler(move |kind| {
+                        let perm_name = match kind {
+                            wry::PermissionKind::Camera => "camera",
+                            wry::PermissionKind::Microphone => "microphone",
+                            _ => return wry::PermissionResponse::Default,
+                        };
+                        let cur = cur_page_perm.lock().ok().map(|g| g.clone()).unwrap_or_default();
+                        let host = normalize_host(&cur);
+                        if let Ok(map) = perm_cache_wk.lock()
+                            && let Some(setting) = map.get(&(host, perm_name.to_string()))
+                        {
+                            return match setting.as_str() {
+                                "allow" => wry::PermissionResponse::Allow,
+                                "deny" => wry::PermissionResponse::Deny,
+                                _ => wry::PermissionResponse::Default,
+                            };
+                        }
+                        wry::PermissionResponse::Default
+                    });
+                }
+
                 // Per-Space Session Containers + ephemeral InPrivate Space (same WebContext, 0 extra browser processes)
                 if is_private {
                     builder = builder.with_incognito(true);
@@ -2113,6 +2177,14 @@ impl VelaState {
                     },
                 );
                 platform::webview_attach_permission_handler(&wv, self.perm_cache.clone());
+                platform::apply_wk_content_rules_to_webview(&wv, shield_active_init);
+                platform::webview_attach_navigation_error_handler(&wv, move |failed_url, error| {
+                    let _ = proxy_fail.send_event(UserEvent::TabNavFailed {
+                        tab_id: tid_fail.clone(),
+                        failed_url,
+                        error,
+                    });
+                });
                 let p_ab = self.proxy.clone();
                 platform::webview_attach_adblock_handler(
                     &wv,
@@ -2404,7 +2476,11 @@ impl VelaState {
         }
 
         match old_engine {
-            CoreEngine::Chrome => { self.chrome_tabs.remove(tab_id); }
+            CoreEngine::Chrome => {
+                if let Some(wv) = self.chrome_tabs.remove(tab_id) {
+                    platform::unregister_navigation_error_handler(&wv);
+                }
+            }
             CoreEngine::Firefox => { self.firefox.close_tab(tab_id); }
         }
         self.tabs[idx].engine = target_engine;
@@ -2428,7 +2504,11 @@ impl VelaState {
             return;
         };
         match self.tabs[idx].engine {
-            CoreEngine::Chrome => { self.chrome_tabs.remove(tab_id); }
+            CoreEngine::Chrome => {
+                if let Some(wv) = self.chrome_tabs.remove(tab_id) {
+                    platform::unregister_navigation_error_handler(&wv);
+                }
+            }
             CoreEngine::Firefox => { self.firefox.close_tab(tab_id); }
         }
         self.tabs[idx].sleep_state = TabSleepState::Hibernated;
@@ -2818,7 +2898,9 @@ impl VelaState {
                 let urls: HashSet<String> = archived.iter().map(|a| a.url.clone()).collect();
                 for t in &self.tabs {
                     if t.group_kind == TabGroupKind::Today && urls.contains(&t.url) {
-                        self.chrome_tabs.remove(&t.id);
+                        if let Some(wv) = self.chrome_tabs.remove(&t.id) {
+                            platform::unregister_navigation_error_handler(&wv);
+                        }
                         self.firefox.close_tab(&t.id);
                     }
                 }
