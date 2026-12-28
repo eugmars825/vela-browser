@@ -151,7 +151,7 @@ pub fn webview_export_pdf(
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&dest_for_cb, &bytes) {
-            Ok(()) => cb(Ok(dest_for_cb)),
+            Ok(()) => cb(Ok(dest_for_cb.clone())),
             Err(e) => cb(Err(format!("Failed writing PDF: {e}"))),
         }
     });
