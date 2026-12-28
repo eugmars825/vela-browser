@@ -1074,9 +1074,7 @@ fn main() {
                         if !already_same {
                             state.login_candidate_gen = state.login_candidate_gen.wrapping_add(1);
                             let cand_gen = state.login_candidate_gen;
-                            if state.pending_save_login.as_ref().is_some_and(|(m, _, _)| m.tab_id == tab_id) {
-                                state.pending_save_login = None;
-                            }
+                            state.pending_save_login = None;
                             state.pending_login_candidate = Some(state::PendingLoginCandidate {
                                 tab_id: tab_id.clone(),
                                 host,
@@ -1088,11 +1086,20 @@ fn main() {
                                 submitted_at: std::time::Instant::now(),
                             });
                             let p_chk = state.proxy.clone();
-                            let t_chk = tab_id;
+                            let t_chk = tab_id.clone();
                             std::thread::spawn(move || {
-                                std::thread::sleep(Duration::from_millis(1800));
+                                std::thread::sleep(Duration::from_millis(1200));
                                 let _ = p_chk.send_event(UserEvent::LoginOutcomeCheck {
                                     tab_id: t_chk,
+                                    generation: cand_gen,
+                                });
+                            });
+                            let p_chk2 = state.proxy.clone();
+                            let t_chk2 = tab_id;
+                            std::thread::spawn(move || {
+                                std::thread::sleep(Duration::from_millis(2800));
+                                let _ = p_chk2.send_event(UserEvent::LoginOutcomeCheck {
+                                    tab_id: t_chk2,
                                     generation: cand_gen,
                                 });
                             });
@@ -1108,6 +1115,7 @@ fn main() {
                     .is_some_and(|c| c.tab_id == tab_id && c.generation == generation);
                 if matches {
                     let js = r#"(function(){
+  if (document.readyState !== 'complete') return;
   const hasVisiblePw = Array.from(document.querySelectorAll('input[type="password"]')).some(el => {
     const st = getComputedStyle(el);
     const r = el.getBoundingClientRect();

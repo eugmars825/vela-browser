@@ -1650,10 +1650,27 @@ fn test_p0_2_password_save_rejects_failed_login_and_accepts_success() {
     };
     assert_eq!(evaluate_login_outcome(&success_redir), LoginOutcomeVerdict::Success);
 
-    // Successful SPA login (same URL, password input removed, no error text)
+    // In-flight auth endpoints (e.g. POST /authenticate or parsing /login) must never trigger save.
+    let mid_auth_post = LoginOutcomeObservation {
+        submitted_url: "https://the-internet.herokuapp.com/login".to_string(),
+        current_url: "https://the-internet.herokuapp.com/authenticate".to_string(),
+        has_visible_password_input: false,
+        visible_error_text: String::new(),
+    };
+    assert_eq!(evaluate_login_outcome(&mid_auth_post), LoginOutcomeVerdict::Uncertain);
+
+    let mid_login_reload = LoginOutcomeObservation {
+        submitted_url: "https://the-internet.herokuapp.com/login".to_string(),
+        current_url: "https://the-internet.herokuapp.com/login".to_string(),
+        has_visible_password_input: false,
+        visible_error_text: String::new(),
+    };
+    assert_eq!(evaluate_login_outcome(&mid_login_reload), LoginOutcomeVerdict::Uncertain);
+
+    // Successful SPA transition to non-auth path with password input removed and no error text
     let success_spa = LoginOutcomeObservation {
         submitted_url: "https://app.example.com/login".to_string(),
-        current_url: "https://app.example.com/login".to_string(),
+        current_url: "https://app.example.com/dashboard".to_string(),
         has_visible_password_input: false,
         visible_error_text: String::new(),
     };

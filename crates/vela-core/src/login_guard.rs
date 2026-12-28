@@ -72,5 +72,9 @@ pub fn evaluate_login_outcome(obs: &LoginOutcomeObservation) -> LoginOutcomeVerd
         return LoginOutcomeVerdict::Uncertain;
     }
 
+    if path_looks_like_auth(&cur_path) {
+        return LoginOutcomeVerdict::Uncertain;
+    }
+
     LoginOutcomeVerdict::Success
 }
