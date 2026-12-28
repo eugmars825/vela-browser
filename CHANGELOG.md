@@ -2,6 +2,14 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.3.3] - 2026-12-28
+
+### macOS & Cross-Platform Gap-Review Polish (22 Items)
+- **Toolbar, Find, Context Menus & Shield Popover:** Moved Find on Page into a dedicated row below the toolbar (`#find-bar`), added a rich macOS page right-click context menu, wired the Shield button to `#shield-popover` with tracker stats and per-site controls, and added empty-title domain fallback plus a 204 fetch guard for history hygiene.
+- **Platform-Honest Engines, Materials & Extensions:** Added macOS WebKit RAM reporting (or honest `N/A`), WebKit engine labels on macOS, disabled Firefox Core controls when Firefox is not installed (with Rescan), limited Window Material choices to `Frosted` and `Solid` on macOS, hid unsupported Chrome extension controls on non-Windows platforms, and added Boost presets alongside honest `WKWebExtension` notes.
+- **Settings, Privacy, Permissions & Data Controls:** Added per-site permissions with host/global reset, startup behavior choices, download folder selection and ask-before-download toggle, password save/autofill toggles with honest Touch ID/Passkeys notes, HTTPS-first mode, strict tracking protection, per-site exceptions, custom filter rule lists (ABP/cosmetic), and time-range history/cache clearing.
+- **Menus, Tab Commands, Media & Shortcuts:** Expanded native File and View menus, added Tab commands with inline Rename, added auto-update check toggle and What's New dialog, added autoplay policy, default page zoom, auto-PiP toggle, honest Translation note, Link Peek, external Mini Window toggle, webmail `mailto:` handler (`system`/`gmail`), 37 searchable and rebindable keyboard shortcuts, and an honest iCloud Sync/Handoff note.
+
 ## [0.3.2] - 2026-12-28
 
 ### Start Page on New Tab, Unified Settings Rail, Standalone Pages & Cross-Platform Actions

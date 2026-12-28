@@ -282,6 +282,18 @@ fn main() {
     };
 
     let prev_non_private_space_id = active_space_id.clone();
+    let dl_init_dir = if !settings.download_dir.trim().is_empty() {
+        std::path::PathBuf::from(settings.download_dir.trim())
+    } else {
+        dirs::download_dir().unwrap_or_else(|| cli.data_dir.join("downloads"))
+    };
+    let download_config = Arc::new(Mutex::new((dl_init_dir, settings.ask_download_location)));
+    blocker.set_strict(settings.strict_tracking_protection);
+    if !settings.custom_filter_rules.trim().is_empty() {
+        let _ = blocker.load_custom_rules(&settings.custom_filter_rules);
+    }
+    let last_active_tab_saved = db.get_setting_raw("last_active_tab_id").ok().flatten();
+    let auto_update_enabled = settings.auto_update_check;
 
     let mut state = VelaState {
         data_dir: cli.data_dir.clone(),
@@ -351,7 +363,22 @@ fn main() {
         prev_non_private_space_id,
         mcp_handle,
         appearance,
+        find_open: false,
+        download_config,
+        custom_tab_titles: HashSet::new(),
+        save_page_armed_tab_id: None,
     };
+
+    if auto_update_enabled {
+        let p_upd = state.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(4));
+            let res = vela_core::updater::check_latest_release(env!("CARGO_PKG_VERSION"));
+            if res.status == "update_available" {
+                let _ = p_upd.send_event(UserEvent::UpdateCheckFinished(res));
+            }
+        });
+    }
 
     state.apply_theme_to_window(&window);
     state.apply_ui_zoom(&window, #[cfg(target_os = "linux")] &gtk_fixed);
@@ -362,11 +389,33 @@ fn main() {
     let pending_open_urls = cli.open_urls;
     let mut mini_opened = false;
     let mut startup_urls_opened = false;
+    let mut startup_restore_done = false;
 
     event_loop.run(move |event, elwt, control_flow| {
         #[cfg(target_os = "macos")]
         let _ = &_macos_menu;
         *control_flow = ControlFlow::Wait;
+        if !startup_restore_done {
+            startup_restore_done = true;
+            if state.onboarding_completed
+                && state.settings.startup_behavior == "restore"
+                && pending_open_urls.is_empty()
+                && pending_mini.is_none()
+            {
+                let restore_tid = last_active_tab_saved
+                    .as_deref()
+                    .filter(|id| state.tabs.iter().any(|t| t.id == *id && !t.url.is_empty() && t.url != "about:blank" && t.url != "vela://home"))
+                    .map(str::to_string)
+                    .or_else(|| {
+                        state.tabs.iter()
+                            .find(|t| t.space_id == state.active_space_id && !t.url.is_empty() && t.url != "about:blank" && t.url != "vela://home")
+                            .map(|t| t.id.clone())
+                    });
+                if let Some(tid) = restore_tid {
+                    let _ = state.activate_tab(&tid, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                }
+            }
+        }
         if !mini_opened && let Some(ref u) = pending_mini {
             mini_opened = true;
             let _ = state.open_float_window(false, u, state.settings.default_engine, elwt, &window);
@@ -374,7 +423,11 @@ fn main() {
         if !startup_urls_opened && !pending_open_urls.is_empty() {
             startup_urls_opened = true;
             for u in &pending_open_urls {
-                let _ = state.create_tab(u, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                if state.settings.external_links_mini {
+                    let _ = state.open_float_window(false, u, state.settings.default_engine, elwt, &window);
+                } else {
+                    let _ = state.create_tab(u, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                }
             }
         }
         match event {
@@ -479,26 +532,40 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::TabTitle { tab_id, title }) => {
-                if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) && !title.is_empty() && t.title != title {
-                    t.title = title;
-                    if t.space_id != PRIVATE_SPACE_ID {
-                        let _ = state.db.upsert_tab(t);
-                        let _ = state.db.update_history_title(&t.url, &t.title);
+                if state.custom_tab_titles.contains(&tab_id) {
+                    // Preserve user-renamed title until the tab navigates elsewhere.
+                } else if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
+                    let trimmed = title.trim();
+                    let next_title = if trimmed.is_empty() {
+                        let h = normalize_host(&t.url);
+                        if h.is_empty() { t.url.clone() } else { h }
+                    } else {
+                        trimmed.to_string()
+                    };
+                    if !next_title.is_empty() && t.title != next_title {
+                        t.title = next_title;
+                        if t.space_id != PRIVATE_SPACE_ID {
+                            let _ = state.db.upsert_tab(t);
+                            let _ = state.db.update_history_title(&t.url, &t.title);
+                        }
+                        state.broadcast_state(&window);
                     }
-                    state.broadcast_state(&window);
                 }
             }
             Event::UserEvent(UserEvent::TabNavigated { tab_id, url }) => {
                 if let Some(t) = state.tabs.iter_mut().find(|x| x.id == tab_id) {
                     let is_priv = t.space_id == PRIVATE_SPACE_ID;
                     let url_changed = t.url != url;
+                    if url_changed {
+                        state.custom_tab_titles.remove(&tab_id);
+                    }
                     let old_host = normalize_host(&t.url);
                     let new_host = normalize_host(&url);
                     t.url = url.clone();
                     let title_is_raw_url = t.title.starts_with("http://") || t.title.starts_with("https://");
                     if url_changed
                         && ((!new_host.is_empty() && !old_host.is_empty() && new_host != old_host)
-                            || t.title.is_empty()
+                            || t.title.trim().is_empty()
                             || t.title == "New Tab"
                             || title_is_raw_url)
                         && !new_host.is_empty()
@@ -599,7 +666,184 @@ fn main() {
                     let _ = state.open_float_window(false, &mu, state.settings.default_engine, elwt, &window);
                 }
                 for u in urls {
-                    let _ = state.create_tab(&u, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                    if state.settings.external_links_mini {
+                        let _ = state.open_float_window(false, &u, state.settings.default_engine, elwt, &window);
+                    } else {
+                        let _ = state.create_tab(&u, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::MailtoLink { url }) => {
+                if let Some(web_url) = vela_core::adblock::build_mailto_web_url(&state.settings.mailto_handler, &url) {
+                    let _ = state.create_tab(&web_url, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                } else {
+                    let _ = platform::open_external_url(&url);
+                }
+            }
+            Event::UserEvent(UserEvent::SavePageHtml { tab_id, title, html }) => {
+                if state.save_page_armed_tab_id.as_deref() == Some(tab_id.as_str()) {
+                    state.save_page_armed_tab_id = None;
+                    let safe: String = title
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+                        .collect::<String>()
+                        .trim()
+                        .chars()
+                        .take(64)
+                        .collect();
+                    let fname = format!("{}.html", if safe.is_empty() { "page" } else { &safe });
+                    let dl_base = state.download_config.lock().ok().map(|g| g.0.clone())
+                        .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| state.data_dir.join("downloads")));
+                    let _ = std::fs::create_dir_all(&dl_base);
+                    if let Some(dest_str) = platform::save_path_native(&fname, Some(&dl_base), "Save Page As") {
+                        let dest = std::path::PathBuf::from(&dest_str);
+                        if std::fs::write(&dest, html.as_bytes()).is_ok() {
+                            let saved_name = dest.file_name().and_then(|n| n.to_str()).unwrap_or(&fname).to_string();
+                            state.downloads.insert(0, DownloadEntry {
+                                id: format!("save-{}", Uuid::new_v4().simple()),
+                                url: state.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone()).unwrap_or_default(),
+                                filename: saved_name.clone(),
+                                path: dest_str,
+                                status: "completed".to_string(),
+                                started_ms: Utc::now().timestamp_millis(),
+                            });
+                            state.push_js(&state.sidebar_wv, "toast", json!({ "message": format!("Saved {saved_name}") }));
+                            state.broadcast_state(&window);
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::PageContextAction { tab_id, cmd, url, img_url, selection, page_url }) => {
+                match cmd.as_str() {
+                    "back" => { let _ = state.handle_action("nav_back", &json!({}), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed); }
+                    "forward" => { let _ = state.handle_action("nav_forward", &json!({}), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed); }
+                    "reload" => { let _ = state.handle_action("nav_reload", &json!({}), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed); }
+                    "open_link_tab" => {
+                        if !url.is_empty() {
+                            let _ = state.create_tab(&url, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                        }
+                    }
+                    "open_link_split" => {
+                        if !url.is_empty() {
+                            let primary = state.active_tab_id.clone();
+                            if let Ok(new_id) = state.create_tab(&url, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed)
+                                && let Some(pid) = primary
+                            {
+                                state.split.active = true;
+                                state.split.primary_tab_id = Some(pid);
+                                state.split.secondary_tab_id = Some(new_id);
+                                state.layout_viewports(&window, #[cfg(target_os = "linux")] &gtk_fixed);
+                                state.broadcast_state(&window);
+                            }
+                        }
+                    }
+                    "peek_link" => {
+                        if !url.is_empty() {
+                            state.peek_win = None;
+                            let eng = state.settings.default_engine;
+                            let _ = state.open_float_window(true, &url, eng, elwt, &window);
+                        }
+                    }
+                    "copy_link" => {
+                        if !url.is_empty() {
+                            let _ = state.handle_action("copy_active_url", &json!({ "url": url }), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed);
+                        }
+                    }
+                    "copy_clean_link" => {
+                        if !url.is_empty() {
+                            let _ = state.handle_action("copy_clean_url", &json!({ "url": url }), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed);
+                        }
+                    }
+                    "copy_text" => {
+                        if !selection.is_empty() {
+                            assets::copy_to_clipboard(&selection);
+                            state.push_js(&state.sidebar_wv, "toast", json!({ "message": "Copied selection" }));
+                        }
+                    }
+                    "search_selection" => {
+                        if !selection.is_empty() {
+                            let engines = state.db.list_search_engines().unwrap_or_default();
+                            let resolved = vela_core::db::resolve_omnibox_input(&selection, &engines);
+                            let _ = state.create_tab(&resolved, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed);
+                        }
+                    }
+                    "clip_selection" => {
+                        if !selection.is_empty() {
+                            let sp = if state.active_space_id == PRIVATE_SPACE_ID {
+                                state.prev_non_private_space_id.clone()
+                            } else {
+                                state.active_space_id.clone()
+                            };
+                            let host = normalize_host(&page_url);
+                            let title = if host.is_empty() { "Clipped Selection".to_string() } else { format!("Clip from {host}") };
+                            let _ = state.proxy.send_event(UserEvent::DistilledNoteReady {
+                                space_id: sp,
+                                tab_id: Some(tab_id),
+                                title,
+                                content: format!("Source: {page_url}\n\n{selection}\n"),
+                            });
+                        }
+                    }
+                    "save_image" => {
+                        if img_url.starts_with("http://") || img_url.starts_with("https://") {
+                            let fname = url::Url::parse(&img_url)
+                                .ok()
+                                .and_then(|u| u.path_segments()?.next_back().map(|s| s.to_string()))
+                                .filter(|s| !s.is_empty() && s.contains('.'))
+                                .unwrap_or_else(|| format!("image-{}.png", Utc::now().timestamp()));
+                            let dl_base = state.download_config.lock().ok().map(|g| g.0.clone())
+                                .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| state.data_dir.join("downloads")));
+                            let _ = std::fs::create_dir_all(&dl_base);
+                            if let Some(dest_str) = platform::save_path_native(&fname, Some(&dl_base), "Save Image As") {
+                                let p_dl = state.proxy.clone();
+                                let img_u = img_url.clone();
+                                let d_clone = dest_str.clone();
+                                let _ = p_dl.send_event(UserEvent::DownloadStarted {
+                                    url: img_u.clone(),
+                                    filename: std::path::Path::new(&dest_str).file_name().and_then(|n| n.to_str()).unwrap_or(&fname).to_string(),
+                                    path: dest_str,
+                                });
+                                std::thread::spawn(move || {
+                                    let ok = std::process::Command::new("curl")
+                                        .args(["-fsSL", "--max-time", "20", "-o", &d_clone, &img_u])
+                                        .status()
+                                        .is_ok_and(|s| s.success());
+                                    let _ = p_dl.send_event(UserEvent::DownloadCompleted {
+                                        url: img_u,
+                                        path: Some(d_clone),
+                                        success: ok,
+                                    });
+                                });
+                            }
+                        }
+                    }
+                    "copy_image" => {
+                        if img_url.starts_with("http://") || img_url.starts_with("https://") {
+                            let tmp = std::env::temp_dir().join(format!("vela-img-{}.png", Uuid::new_v4().simple()));
+                            let p_dl = state.proxy.clone();
+                            let img_u = img_url.clone();
+                            std::thread::spawn(move || {
+                                let ok = std::process::Command::new("curl")
+                                    .args(["-fsSL", "--max-time", "15", "-o", &tmp.to_string_lossy(), &img_u])
+                                    .status()
+                                    .is_ok_and(|s| s.success())
+                                    && platform::copy_image_file_native(&tmp);
+                                let _ = std::fs::remove_file(&tmp);
+                                let _ = p_dl.send_event(UserEvent::PageCaptured {
+                                    path: String::new(),
+                                    title: String::new(),
+                                    url: img_u,
+                                    attach_to_note: false,
+                                    ok: false,
+                                    error: Some(if ok { "Copied image to clipboard".to_string() } else { "Could not copy image".to_string() }),
+                                });
+                            });
+                        }
+                    }
+                    "save_page" => { let _ = state.handle_action("save_page_as", &json!({}), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed); }
+                    "print" => { let _ = state.handle_action("print_page", &json!({}), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed); }
+                    "inspect" => { let _ = state.handle_action("open_devtools", &json!({ "inspect": true }), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed); }
+                    _ => {}
                 }
             }
             Event::UserEvent(UserEvent::HtmlFullscreenChanged { fullscreen, .. }) => {
@@ -709,6 +953,21 @@ fn main() {
                         state.peek_win = None;
                         let eng = state.settings.default_engine;
                         let _ = state.open_float_window(true, &u, eng, elwt, &window);
+                    }
+                    platform::ContextMenuAction::OpenLinkInSplit(u) => {
+                        let primary = state.active_tab_id.clone();
+                        if let Ok(new_id) = state.create_tab(&u, None, TabGroupKind::Today, &window, #[cfg(target_os = "linux")] &gtk_fixed)
+                            && let Some(pid) = primary
+                        {
+                            state.split.active = true;
+                            state.split.primary_tab_id = Some(pid);
+                            state.split.secondary_tab_id = Some(new_id);
+                            state.layout_viewports(&window, #[cfg(target_os = "linux")] &gtk_fixed);
+                            state.broadcast_state(&window);
+                        }
+                    }
+                    platform::ContextMenuAction::CopyCleanLink(u) => {
+                        let _ = state.handle_action("copy_clean_url", &json!({ "url": u }), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed);
                     }
                     platform::ContextMenuAction::OpenLinkInSpace { url, space_id } => {
                         let _ = state.handle_action("switch_space", &json!({ "space_id": space_id }), &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed);

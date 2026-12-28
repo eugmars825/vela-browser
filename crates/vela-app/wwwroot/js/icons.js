@@ -87,8 +87,10 @@ export function faviconHtml(url, engine, defaultEngine = "chrome", title = "") {
     ? ""
     : `<img class="tab-favicon" width="16" height="16" alt="" loading="lazy" src="https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(safeHost)}" onload="if(this.naturalWidth>=16)this.classList.add('loaded')" onerror="this.remove()" />`;
   const showBar = engine && (engine === "firefox" || engine !== defaultEngine);
+  const osAttr = typeof document !== "undefined" ? (document.documentElement.getAttribute("data-os") || "") : "";
+  const primaryTitle = osAttr === "macos" ? "WebKit" : (osAttr === "linux" ? "WebKitGTK" : "Chrome Core");
   const bar = showBar
-    ? `<span class="tab-core-bar ${engine === "firefox" ? "firefox" : "chrome"}" title="${engine === "firefox" ? "Firefox Core" : "Chrome Core"}"></span>`
+    ? `<span class="tab-core-bar ${engine === "firefox" ? "firefox" : "chrome"}" title="${engine === "firefox" ? "Firefox Core" : primaryTitle}"></span>`
     : "";
   return `<span class="tab-fav-wrap"><span class="tab-letter" aria-hidden="true">${initial}</span>${img}${bar}</span>`;
 }

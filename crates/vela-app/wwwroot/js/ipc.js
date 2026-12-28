@@ -105,8 +105,13 @@ export function applyTheme(settings, customTheme, supportsNativeGlass) {
   armMotionReady();
 }
 
+window.__velaCustomShortcuts = {};
+
 window.__velaReceive = function (envelope) {
   if (!envelope || !envelope.event) return;
+  if (envelope.event === "state" && envelope.data && envelope.data.settings && envelope.data.settings.shortcuts) {
+    window.__velaCustomShortcuts = envelope.data.settings.shortcuts;
+  }
   const arr = listeners.get(envelope.event) || [];
   for (const fn of arr) {
     try {
@@ -117,15 +122,61 @@ window.__velaReceive = function (envelope) {
   }
 };
 
+function matchesCustomCombo(e, combo) {
+  if (!combo || typeof combo !== "string") return false;
+  const parts = combo.toLowerCase().split("+").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  let needMod = false, needAlt = false, needShift = false, key = "";
+  for (const p of parts) {
+    if (p === "ctrl" || p === "cmd" || p === "meta" || p === "⌘" || p === "mod") needMod = true;
+    else if (p === "alt" || p === "opt" || p === "option" || p === "⌥") needAlt = true;
+    else if (p === "shift" || p === "⇧") needShift = true;
+    else key = p;
+  }
+  if (!key) return false;
+  const hasMod = e.ctrlKey || e.metaKey;
+  if (hasMod !== needMod || e.altKey !== needAlt || e.shiftKey !== needShift) return false;
+  return e.key.toLowerCase() === key;
+}
+
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   const code = e.code || "";
   const tag = (document.activeElement && document.activeElement.tagName) || "";
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
+  if (!typing && window.__velaCustomShortcuts) {
+    for (const [act, combo] of Object.entries(window.__velaCustomShortcuts)) {
+      if (combo && matchesCustomCombo(e, combo)) {
+        e.preventDefault();
+        if (act === "focus_url") post("focus_url_bar");
+        else if (act === "command_bar") post("open_command_bar");
+        else if (act === "new_tab") post("new_tab_focus");
+        else if (act === "reopen_closed") post("reopen_closed_tab");
+        else if (act === "close_tab") post("close_active_tab");
+        else if (act === "all_tabs") post("open_overlay", { view: "tabs" });
+        else if (act === "copy_url") post("copy_active_url");
+        else if (act === "toggle_bookmark") post("toggle_bookmark");
+        else if (act === "toggle_private_space") post("toggle_private_space");
+        else if (act === "toggle_pin_tab") post("toggle_pin_tab");
+        else if (act === "rename_active_tab") post("rename_active_tab");
+        else if (act === "sleep_active_tab") post("sleep_active_tab");
+        else if (act === "focus_mode") post("toggle_focus_mode");
+        else if (act === "reader_mode") post("toggle_reader_mode");
+        else if (act === "open_shortcuts") post("open_overlay", { view: "settings", filter: "shortcuts" });
+        else if (act === "open_whats_new") post("open_overlay", { view: "whatsnew" });
+        else if (act === "reload") post("nav_reload");
+        else if (act === "hard_reload") post("nav_hard_reload");
+        else if (act === "open_console" || act === "inspect_element") post("open_devtools");
+        else post(act);
+        return;
+      }
+    }
+  }
+
   if (e.key === "F5") {
     e.preventDefault();
-    post("nav_reload");
+    post(e.ctrlKey || e.metaKey ? "nav_hard_reload" : "nav_reload");
     return;
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -156,6 +207,12 @@ window.addEventListener("keydown", (e) => {
     } else if (k === "0" || code === "Digit0" || code === "Numpad0") {
       e.preventDefault();
       post("set_ui_zoom", { reset: true });
+    } else if (k === "j") {
+      e.preventDefault();
+      post("open_devtools");
+    } else if (k === "r") {
+      e.preventDefault();
+      post("nav_hard_reload");
     }
     return;
   }
@@ -204,9 +261,18 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === "\\" && e.shiftKey) {
     e.preventDefault();
     post("open_overlay", { view: "tabs" });
-  } else if ((k === "s" || k === "b") && !e.shiftKey && !typing) {
+  } else if (k === "b" && !e.shiftKey && !typing) {
     e.preventDefault();
     post("toggle_sidebar");
+  } else if (k === "o" && !e.shiftKey) {
+    e.preventDefault();
+    post("open_file");
+  } else if (k === "s" && !e.shiftKey) {
+    e.preventDefault();
+    post("save_page_as");
+  } else if (k === "j" && e.shiftKey) {
+    e.preventDefault();
+    post("open_devtools");
   } else if (k === "e" && e.shiftKey) {
     e.preventDefault();
     post("switch_engine");

@@ -166,8 +166,16 @@ impl ProcessMemoryInspector {
         blocked_requests: u64,
         firefox_running: bool,
     ) -> RamSnapshot {
-        let host_bytes = process_private_bytes(host_pid);
-        let (chrome_bytes, chrome_count) = tree_memory_bytes(host_pid, chrome_root_pids, "msedgewebview2");
+        #[cfg(target_os = "macos")]
+        let (host_bytes, chrome_bytes, chrome_count) = macos_host_and_webkit_memory(host_pid);
+        #[cfg(not(target_os = "macos"))]
+        let (host_bytes, chrome_bytes, chrome_count) = {
+            let hb = process_private_bytes(host_pid);
+            let (cb, cc) = tree_memory_bytes(host_pid, chrome_root_pids, "msedgewebview2");
+            (hb, cb, cc)
+        };
+        #[cfg(target_os = "macos")]
+        let _ = chrome_root_pids;
         let (ff_bytes, ff_count) = if firefox_running && !firefox_root_pids.is_empty() {
             tree_memory_bytes(0, firefox_root_pids, "firefox")
         } else {
@@ -189,6 +197,11 @@ impl ProcessMemoryInspector {
             }
         }
 
+        #[cfg(target_os = "macos")]
+        let primary_ram_available = chrome_count > 0 || awake == 0;
+        #[cfg(not(target_os = "macos"))]
+        let primary_ram_available = true;
+
         RamSnapshot {
             host_ram_mb: round2(host_mb),
             chrome_ram_mb: round2(chrome_mb),
@@ -202,6 +215,7 @@ impl ProcessMemoryInspector {
             firefox_running: firefox_running && ff_count > 0,
             blocked_requests,
             timestamp_ms: chrono::Utc::now().timestamp_millis(),
+            primary_ram_available,
         }
     }
 
@@ -410,6 +424,71 @@ fn process_private_bytes(pid: u32) -> u64 {
         }
     }
     0
+}
+
+#[cfg(target_os = "macos")]
+fn macos_responsible_pid_fn() -> Option<unsafe extern "C" fn(libc::pid_t) -> libc::pid_t> {
+    let sym = unsafe {
+        libc::dlsym(
+            libc::RTLD_NEXT,
+            b"responsibility_get_pid_responsible_for_pid\0".as_ptr() as *const libc::c_char,
+        )
+    };
+    if sym.is_null() {
+        None
+    } else {
+        Some(unsafe {
+            std::mem::transmute::<
+                *mut libc::c_void,
+                unsafe extern "C" fn(libc::pid_t) -> libc::pid_t,
+            >(sym)
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_host_and_webkit_memory(host_pid: u32) -> (u64, u64, usize) {
+    let get_rpid = macos_responsible_pid_fn();
+    let mut host_bytes = 0u64;
+    let mut wk_bytes = 0u64;
+    let mut wk_count = 0usize;
+    if let Ok(output) = std::process::Command::new("ps")
+        .args(["-axo", "pid=,ppid=,rss=,comm="])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let mut parts = line.split_whitespace();
+            let (Some(p), Some(pp), Some(rss_s), Some(comm)) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let (Ok(pid), Ok(ppid), Ok(rss_kb)) =
+                (p.parse::<u32>(), pp.parse::<u32>(), rss_s.parse::<u64>())
+            else {
+                continue;
+            };
+            if pid == host_pid {
+                host_bytes = rss_kb * 1024;
+                continue;
+            }
+            if !comm.to_ascii_lowercase().contains("webkit") {
+                continue;
+            }
+            let responsible_matches = get_rpid
+                .map(|f| unsafe { f(pid as libc::pid_t) } == host_pid as libc::pid_t)
+                .unwrap_or(false);
+            if responsible_matches || ppid == host_pid {
+                wk_bytes += rss_kb * 1024;
+                wk_count += 1;
+            }
+        }
+    }
+    if host_bytes == 0 {
+        host_bytes = process_private_bytes(host_pid);
+    }
+    (host_bytes, wk_bytes, wk_count)
 }
 
 #[cfg(target_os = "macos")]

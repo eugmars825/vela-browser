@@ -24,8 +24,10 @@ function render() {
   }
   applyOs(peekData.os_name);
   applyTheme({ theme: peekData.theme, window_material: peekData.window_material, ui_zoom_pct: peekData.ui_zoom_pct || 100 }, peekData.custom_theme, peekData.supports_native_glass);
+  const osNorm = String(peekData.os_name || "").toLowerCase();
+  const engLbl = peekData.engine === "firefox" ? "firefox" : (osNorm.includes("mac") ? "webkit" : (osNorm.includes("linux") ? "webkitgtk" : "chrome"));
   bar.innerHTML = `
-    <span class="pill-tag ${esc(peekData.engine)}">${esc(peekData.engine)}</span>
+    <span class="pill-tag ${esc(peekData.engine)}">${esc(engLbl)}</span>
     <span class="float-url" title="${esc(peekData.url)}">${esc(peekData.url)}</span>
     <button class="btn-secondary btn-sm" id="pk-split" type="button" title="Expand into Split View" aria-label="Expand into Split View">${icon("split")}<span>Split</span></button>
     <button class="slant-chip active" id="pk-keep" type="button">Keep in Space</button>

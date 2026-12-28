@@ -2,7 +2,7 @@
   <img src="./assets/vela-icon.svg" alt="Vela Browser icon" width="84" height="84" />
 </p>
 
-<h1 align="center">Vela Browser (<code>v0.3.2</code>)</h1>
+<h1 align="center">Vela Browser (<code>v0.3.3</code>)</h1>
 
 <p align="center">
   An Arc-style, ultra-low-RAM, cross-platform desktop browser (<strong>Windows 10/11, macOS, Linux</strong>) written in Rust with live <strong>Chrome Core / Firefox Core</strong> engine switching, the <strong>Dust Slant</strong> default design system (with optional <strong>Sheer Achromatic Glass</strong> &amp; Win11 DWM materials), and full old-browser data migration.
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://eugmars825.github.io/vela-browser/">Website</a> &middot;
-  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.2</a> &middot;
+  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.3</a> &middot;
   <a href="./SCREENSHOTS.md">Screenshots</a> &middot;
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
@@ -57,7 +57,7 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 
 Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-27`). Vela metrics reflect measured `v0.3.0` baseline figures on Windows 11.
 
-## Measured Performance (`v0.3.2`)
+## Measured Performance (`v0.3.3`)
 
 Measured on `dist/VelaBrowser/vela-browser.exe` (`3.57 MB`, `3,741,184` bytes, thin LTO, stripped):
 

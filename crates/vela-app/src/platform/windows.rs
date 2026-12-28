@@ -786,7 +786,9 @@ pub fn webview_attach_accelerators(
             return Ok(());
         }
 
-        let mapped: Option<&str> = if vk == 0x74 && !is_alt {
+        let mapped: Option<&str> = if vk == 0x74 && is_ctrl {
+            Some("hard_reload") // Ctrl+F5
+        } else if vk == 0x74 && !is_alt {
             Some("reload") // F5
         } else if vk == 0x7A && !is_alt {
             Some("toggle_fullscreen") // F11
@@ -814,6 +816,8 @@ pub fn webview_attach_accelerators(
         } else if is_ctrl && !is_alt {
             match (is_shift, vk) {
                 (false, 0x4C) => Some("focus_url"),            // Ctrl+L
+                (false, 0x4F) => Some("open_file"),            // Ctrl+O
+                (false, 0x53) => Some("save_page_as"),         // Ctrl+S
                 (false, 0x4E) => Some("new_window"),           // Ctrl+N
                 (false, 0x54) => Some("new_tab"),              // Ctrl+T
                 (true, 0x54) => Some("reopen_closed"),         // Ctrl+Shift+T
@@ -830,6 +834,7 @@ pub fn webview_attach_accelerators(
                 (true, 0x53) => Some("capture_page"),          // Ctrl+Shift+S
                 (true, 0x45) => Some("switch_engine"),         // Ctrl+Shift+E
                 (true, 0x49) => Some("devtools"),              // Ctrl+Shift+I
+                (true, 0x4A) => Some("open_console"),          // Ctrl+Shift+J
                 (true, 0x4E) => Some("toggle_notes"),          // Ctrl+Shift+N
                 (true, 0x50) => Some("toggle_private_space"),  // Ctrl+Shift+P
                 (true, 0x43) => Some("copy_url"),              // Ctrl+Shift+C
@@ -927,6 +932,7 @@ pub fn webview_print(webview: &wry::WebView) {
 pub fn webview_attach_context_menu(
     webview: &wry::WebView,
     spaces: Vec<(String, String)>,
+    firefox_available: bool,
     on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
 ) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -1024,16 +1030,30 @@ pub fn webview_attach_context_menu(
 
         if is_http_link {
             let noop = |_a: super::ContextMenuAction| {};
+            if firefox_available {
+                push_cmd(
+                    &mut insert_idx,
+                    "Vela: Open Link in Firefox Core",
+                    super::ContextMenuAction::OpenLinkInFirefox(link_uri.clone()),
+                    &noop,
+                );
+            }
             push_cmd(
                 &mut insert_idx,
-                "Vela: Open Link in Firefox Core",
-                super::ContextMenuAction::OpenLinkInFirefox(link_uri.clone()),
+                "Vela: Open Link in Split View",
+                super::ContextMenuAction::OpenLinkInSplit(link_uri.clone()),
                 &noop,
             );
             push_cmd(
                 &mut insert_idx,
                 "Vela: Peek Preview",
                 super::ContextMenuAction::OpenLinkInPeek(link_uri.clone()),
+                &noop,
+            );
+            push_cmd(
+                &mut insert_idx,
+                "Vela: Copy Clean Link",
+                super::ContextMenuAction::CopyCleanLink(link_uri.clone()),
                 &noop,
             );
             for (sp_id, sp_name) in spaces.iter().take(2) {
@@ -1396,4 +1416,49 @@ pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {
     }
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn save_path_native(
+    default_name: &str,
+    default_dir: Option<&std::path::Path>,
+    title: &str,
+) -> Option<String> {
+    let esc_title = title.replace('\'', "''");
+    let esc_name = default_name.replace('\'', "''");
+    let dir_clause = if let Some(d) = default_dir {
+        let esc_dir = d.to_string_lossy().replace('\'', "''");
+        format!("$d.InitialDirectory = '{esc_dir}'; ")
+    } else {
+        String::new()
+    };
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.Title = '{esc_title}'; $d.FileName = '{esc_name}'; {dir_clause}if ($d.ShowDialog() -eq 'OK') {{ Write-Output $d.FileName }}"
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn copy_image_file_native(path: &std::path::Path) -> bool {
+    let esc = path.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $img = [System.Drawing.Image]::FromFile('{esc}'); [System.Windows.Forms.Clipboard]::SetImage($img); $img.Dispose()"
+    );
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+pub fn open_external_url(url: &str) -> bool {
+    std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn()
+        .is_ok()
 }

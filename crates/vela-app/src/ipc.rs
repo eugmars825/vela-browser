@@ -5,7 +5,7 @@ use crate::assets::{
 use crate::automation::start_mcp_server;
 use crate::cli::UserEvent;
 use crate::platform;
-use crate::state::{VelaState, apply_chrome_webview_appearance};
+use crate::state::{VelaState, apply_chrome_webview_appearance, primary_core_label};
 use chrono::Utc;
 use dpi::{LogicalPosition, LogicalSize};
 use serde_json::{Value, json};
@@ -417,7 +417,7 @@ impl VelaState {
                     };
                     let content = format!(
                         "{}\n{}\n## Follow-Up\n- [ ] Compare broken images or layout height delta\n",
-                        fmt(&rep.chrome, "Chrome Core"),
+                        fmt(&rep.chrome, primary_core_label()),
                         fmt(&rep.firefox, "Firefox Core")
                     );
                     let note = NoteEntry {
@@ -1259,7 +1259,13 @@ impl VelaState {
                     return json!({ "ok": false, "error": "empty url" });
                 }
                 let engines = self.db.list_search_engines().unwrap_or_default();
-                let resolved = vela_core::db::resolve_omnibox_input(url_in, &engines);
+                let mut resolved = vela_core::db::resolve_omnibox_input(url_in, &engines);
+                if self.settings.https_first && resolved.starts_with("http://") {
+                    let h = normalize_host(&resolved);
+                    if !matches!(h.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]") && !h.ends_with(".local") {
+                        resolved = format!("https://{}", &resolved[7..]);
+                    }
+                }
                 if self.is_focus_blocked(&resolved) {
                     let h = normalize_host(&resolved);
                     self.push_js(
@@ -1310,7 +1316,7 @@ impl VelaState {
                         if let Err(e) = self.switch_tab_engine(&tid, rule.engine, true, window, #[cfg(target_os = "linux")] gtk_fixed) {
                             return json!({ "ok": false, "error": e });
                         }
-                        let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { "Chrome Core" };
+                        let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { primary_core_label() };
                         self.push_js(&self.sidebar_wv, "toast", json!({ "message": format!("Routed to {label} ({})", rule.pattern) }));
                         return json!({ "ok": true, "url": resolved, "routed_engine": rule.engine.as_str() });
                     }
@@ -2169,6 +2175,7 @@ impl VelaState {
                 }
             }
             "update_settings" => {
+                let mut dl_changed = false;
                 if let Some(p) = msg.get("preset").and_then(|v| v.as_str()) {
                     self.settings.apply_preset(match p {
                         "balanced" => RamPreset::Balanced,
@@ -2176,11 +2183,100 @@ impl VelaState {
                         _ => RamPreset::UltraLow,
                     });
                 }
-                if let Some(v) = msg.get("adblock_enabled").and_then(|v| v.as_bool()) { self.settings.adblock_enabled = v; self.blocker.set_enabled(v); }
+                if let Some(v) = msg.get("adblock_enabled").and_then(|v| v.as_bool()) {
+                    self.settings.adblock_enabled = v;
+                    self.blocker.set_enabled(v);
+                    let flag = if v { "false" } else { "true" };
+                    for t in &self.tabs {
+                        self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
+                    }
+                }
                 if let Some(v) = msg.get("protect_audio_tabs").and_then(|v| v.as_bool()) { self.settings.protect_audio_tabs = v; }
                 if let Some(v) = msg.get("max_total_ram_mb").and_then(|v| v.as_u64()) { self.settings.max_total_ram_mb = v.clamp(256, 8192); }
                 if let Some(v) = msg.get("auto_archive_hours").and_then(|v| v.as_u64()) { self.settings.auto_archive_hours = v; }
-                if let Some(v) = msg.get("default_engine").and_then(|v| v.as_str()) { self.settings.default_engine = CoreEngine::from_str_lossy(v); }
+                if let Some(v) = msg.get("default_engine").and_then(|v| v.as_str()) {
+                    let next = CoreEngine::from_str_lossy(v);
+                    if next == CoreEngine::Firefox && !self.firefox_available {
+                        self.push_overlay_js("toast", json!({ "message": "Install Mozilla Firefox first to enable Firefox Core." }));
+                    } else {
+                        self.settings.default_engine = next;
+                    }
+                }
+                if let Some(v) = msg.get("startup_behavior").and_then(|v| v.as_str()) {
+                    self.settings.startup_behavior = if v == "restore" { "restore".to_string() } else { "home".to_string() };
+                }
+                if let Some(v) = msg.get("download_dir").and_then(|v| v.as_str()) {
+                    self.settings.download_dir = v.trim().to_string();
+                    dl_changed = true;
+                }
+                if let Some(v) = msg.get("ask_download_location").and_then(|v| v.as_bool()) {
+                    self.settings.ask_download_location = v;
+                    dl_changed = true;
+                }
+                if let Some(v) = msg.get("https_first").and_then(|v| v.as_bool()) {
+                    self.settings.https_first = v;
+                }
+                if let Some(v) = msg.get("strict_tracking_protection").and_then(|v| v.as_bool()) {
+                    self.settings.strict_tracking_protection = v;
+                    self.blocker.set_strict(v);
+                }
+                if let Some(arr) = msg.get("custom_filter_urls").and_then(|v| v.as_array()) {
+                    self.settings.custom_filter_urls = arr
+                        .iter()
+                        .filter_map(|x| x.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| s.starts_with("https://"))
+                        .collect();
+                } else if let Some(raw) = msg.get("custom_filter_urls").and_then(|v| v.as_str()) {
+                    self.settings.custom_filter_urls = raw
+                        .lines()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| s.starts_with("https://"))
+                        .collect();
+                }
+                if let Some(v) = msg.get("custom_filter_rules").and_then(|v| v.as_str()) {
+                    self.settings.custom_filter_rules = v.to_string();
+                    let _ = self.blocker.load_custom_rules(v);
+                }
+                if let Some(v) = msg.get("password_offer_save").and_then(|v| v.as_bool()) {
+                    self.settings.password_offer_save = v;
+                }
+                if let Some(v) = msg.get("password_autofill").and_then(|v| v.as_bool()) {
+                    self.settings.password_autofill = v;
+                }
+                if let Some(v) = msg.get("auto_update_check").and_then(|v| v.as_bool()) {
+                    self.settings.auto_update_check = v;
+                }
+                if let Some(v) = msg.get("default_page_zoom_pct").and_then(|v| v.as_u64()) {
+                    self.settings.default_page_zoom_pct = (v as u32).clamp(50, 200);
+                }
+                if let Some(v) = msg.get("autoplay_policy").and_then(|v| v.as_str()) {
+                    self.settings.autoplay_policy = match v {
+                        "muted" => "muted".to_string(),
+                        "block" => "block".to_string(),
+                        _ => "allow".to_string(),
+                    };
+                }
+                if let Some(v) = msg.get("auto_pip_on_tab_switch").and_then(|v| v.as_bool()) {
+                    self.settings.auto_pip_on_tab_switch = v;
+                }
+                if let Some(v) = msg.get("external_links_mini").and_then(|v| v.as_bool()) {
+                    self.settings.external_links_mini = v;
+                }
+                if let Some(v) = msg.get("mailto_handler").and_then(|v| v.as_str()) {
+                    self.settings.mailto_handler = match v {
+                        "gmail" | "outlook" | "fastmail" | "proton" => v.to_string(),
+                        _ => "system".to_string(),
+                    };
+                }
+                if dl_changed && let Ok(mut g) = self.download_config.lock() {
+                    let dir = if !self.settings.download_dir.is_empty() {
+                        PathBuf::from(&self.settings.download_dir)
+                    } else {
+                        dirs::download_dir().unwrap_or_else(|| self.data_dir.join("downloads"))
+                    };
+                    *g = (dir, self.settings.ask_download_location);
+                }
                 if let Some(v) = msg.get("ui_zoom_pct").and_then(|v| v.as_u64()) {
                     self.settings.ui_zoom_pct = clamp_ui_zoom_pct(v as u32);
                     self.apply_ui_zoom(window, #[cfg(target_os = "linux")] gtk_fixed);
@@ -2388,10 +2484,182 @@ impl VelaState {
                 if !host.is_empty() {
                     let allowlisted = self.blocker.toggle_allowlist(&host);
                     let _ = self.db.save_allowlist(&self.blocker.allowlist());
+                    let flag = if allowlisted || !self.blocker.is_enabled() { "true" } else { "false" };
+                    for t in &self.tabs {
+                        if normalize_host(&t.url) == host {
+                            self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
+                        }
+                    }
                     self.broadcast_state(window);
                     return json!({ "ok": true, "host": host, "allowlisted": allowlisted });
                 }
                 json!({ "ok": false, "error": "host required" })
+            }
+            "reset_site_permissions" => {
+                let host_opt = msg.get("host").and_then(|v| v.as_str()).map(normalize_host).filter(|s| !s.is_empty());
+                let removed = self.db.clear_permissions(host_opt.as_deref()).unwrap_or(0);
+                if let Ok(mut cache) = self.perm_cache.lock() {
+                    if let Some(ref h) = host_opt {
+                        cache.retain(|(origin, _), _| origin != h);
+                    } else {
+                        cache.clear();
+                    }
+                }
+                let msg_txt = if let Some(h) = host_opt {
+                    format!("Reset permissions for {h}")
+                } else {
+                    format!("Reset all site permissions ({removed})")
+                };
+                self.push_js(&self.sidebar_wv, "toast", json!({ "message": msg_txt }));
+                self.push_overlay_js("toast", json!({ "message": msg_txt }));
+                self.broadcast_state(window);
+                json!({ "ok": true, "removed": removed })
+            }
+            "rescan_firefox" => {
+                let ff_bin = vela_core::detect_firefox_binary();
+                self.firefox_available = ff_bin.is_some();
+                self.firefox_path = ff_bin.map(|p| p.to_string_lossy().to_string());
+                let msg_txt = if self.firefox_available {
+                    "Firefox Core detected and ready."
+                } else {
+                    "Firefox is not installed yet. Install from mozilla.org/firefox."
+                };
+                self.push_overlay_js("toast", json!({ "message": msg_txt }));
+                self.broadcast_state(window);
+                json!({ "ok": true, "firefox_available": self.firefox_available })
+            }
+            "rename_tab" => {
+                let Some(tid) = msg.get("tab_id").and_then(|v| v.as_str()) else {
+                    return json!({ "ok": false, "error": "missing tab_id" });
+                };
+                let new_title = msg.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                if let Some(t) = self.tabs.iter_mut().find(|x| x.id == tid) {
+                    if new_title.is_empty() {
+                        self.custom_tab_titles.remove(tid);
+                        let h = normalize_host(&t.url);
+                        t.title = if h.is_empty() { "New Tab".to_string() } else { h };
+                    } else {
+                        self.custom_tab_titles.insert(tid.to_string());
+                        t.title = new_title;
+                    }
+                    let t_clone = t.clone();
+                    self.persist_tab(&t_clone);
+                    self.broadcast_state(window);
+                    return json!({ "ok": true, "title": t_clone.title });
+                }
+                json!({ "ok": false })
+            }
+            "rename_active_tab" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    self.push_js(&self.sidebar_wv, "rename_active_tab", json!({ "tab_id": tid }));
+                    return json!({ "ok": true, "tab_id": tid });
+                }
+                json!({ "ok": false })
+            }
+            "toggle_pin_tab" => {
+                if let Some(tid) = self.active_tab_id.clone()
+                    && let Some(t) = self.tabs.iter().find(|x| x.id == tid)
+                {
+                    let next_g = if t.group_kind == TabGroupKind::Pinned { "today" } else { "pinned" };
+                    return self.handle_action("move_tab", &json!({ "tab_id": tid, "group": next_g }), window, event_loop, #[cfg(target_os = "linux")] gtk_fixed);
+                }
+                json!({ "ok": false })
+            }
+            "sleep_active_tab" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    return self.handle_action("sleep_tab", &json!({ "tab_id": tid }), window, event_loop, #[cfg(target_os = "linux")] gtk_fixed);
+                }
+                json!({ "ok": false })
+            }
+            "open_file" => {
+                if let Some(path) = platform::pick_path_native(false, "Open File")
+                    && let Ok(url) = url::Url::from_file_path(&path)
+                {
+                    return match self.create_tab(url.as_str(), None, TabGroupKind::Today, window, #[cfg(target_os = "linux")] gtk_fixed) {
+                        Ok(id) => json!({ "ok": true, "tab_id": id }),
+                        Err(e) => json!({ "ok": false, "error": e }),
+                    };
+                }
+                json!({ "ok": false, "cancelled": true })
+            }
+            "save_page_as" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    self.save_page_armed_tab_id = Some(tid.clone());
+                    self.eval_on_tab(
+                        &tid,
+                        "try{const html='<!doctype html>\\n'+document.documentElement.outerHTML;window.ipc.postMessage(JSON.stringify({vela_internal:'save_page_html',title:document.title||location.hostname||'page',html}));}catch{}",
+                    );
+                    return json!({ "ok": true });
+                }
+                json!({ "ok": false, "error": "no active tab" })
+            }
+            "export_pdf" => {
+                self.handle_action("print_page", &json!({}), window, event_loop, #[cfg(target_os = "linux")] gtk_fixed)
+            }
+            "share_email" => {
+                let tab = self.active_tab_id.as_ref().and_then(|id| self.tabs.iter().find(|t| &t.id == id));
+                if let Some(t) = tab {
+                    let enc = |s: &str| -> String {
+                        s.bytes().flat_map(|b| match b {
+                            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => vec![b as char],
+                            b' ' => vec!['+'],
+                            _ => format!("%{b:02X}").chars().collect(),
+                        }).collect()
+                    };
+                    let mailto = format!("mailto:?subject={}&body={}", enc(&t.title), enc(&t.url));
+                    let _ = self.proxy.send_event(UserEvent::MailtoLink { url: mailto });
+                    return json!({ "ok": true });
+                }
+                json!({ "ok": false })
+            }
+            "export_bookmarks" => {
+                let dl_base = self.download_config.lock().ok().map(|g| g.0.clone())
+                    .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| self.data_dir.clone()));
+                if let Some(dest) = platform::save_path_native("vela-bookmarks.html", Some(&dl_base), "Export Bookmarks") {
+                    match self.db.export_bookmarks_html(Path::new(&dest)) {
+                        Ok(n) => {
+                            let m = format!("Exported {n} bookmark(s) to {dest}");
+                            self.push_js(&self.sidebar_wv, "toast", json!({ "message": m }));
+                            self.push_overlay_js("toast", json!({ "message": m }));
+                            return json!({ "ok": true, "count": n, "path": dest });
+                        }
+                        Err(e) => return json!({ "ok": false, "error": e.to_string() }),
+                    }
+                }
+                json!({ "ok": false, "cancelled": true })
+            }
+            "export_history" => {
+                let dl_base = self.download_config.lock().ok().map(|g| g.0.clone())
+                    .unwrap_or_else(|| dirs::download_dir().unwrap_or_else(|| self.data_dir.clone()));
+                if let Some(dest) = platform::save_path_native("vela-history.csv", Some(&dl_base), "Export History") {
+                    match self.db.export_history_csv(Path::new(&dest)) {
+                        Ok(n) => {
+                            let m = format!("Exported {n} history entries to {dest}");
+                            self.push_js(&self.sidebar_wv, "toast", json!({ "message": m }));
+                            self.push_overlay_js("toast", json!({ "message": m }));
+                            return json!({ "ok": true, "count": n, "path": dest });
+                        }
+                        Err(e) => return json!({ "ok": false, "error": e.to_string() }),
+                    }
+                }
+                json!({ "ok": false, "cancelled": true })
+            }
+            "nav_hard_reload" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    self.eval_on_tab(&tid, "try { location.reload(true); } catch { location.reload(); }");
+                    return json!({ "ok": true });
+                }
+                json!({ "ok": false })
+            }
+            "toggle_pip" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    self.eval_on_tab(
+                        &tid,
+                        "try{const v=Array.from(document.querySelectorAll('video')).find(x=>!x.ended);if(v){if(typeof v.webkitSetPresentationMode==='function'){v.webkitSetPresentationMode(v.webkitPresentationMode==='picture-in-picture'?'inline':'picture-in-picture');}else if(document.pictureInPictureElement){document.exitPictureInPicture().catch(()=>{});}else if(typeof v.requestPictureInPicture==='function'){v.requestPictureInPicture().catch(()=>{});}}}catch{}",
+                    );
+                    return json!({ "ok": true });
+                }
+                json!({ "ok": false })
             }
             "toggle_bookmark" => {
                 let target_tab = self
@@ -2582,7 +2850,7 @@ impl VelaState {
                         platform::webview_open_devtools(wv);
                         return json!({ "ok": true });
                     } else {
-                        self.push_js(&self.sidebar_wv, "toast", json!({ "message": "DevTools shortcut works on Chrome Core tabs" }));
+                        self.push_js(&self.sidebar_wv, "toast", json!({ "message": format!("DevTools shortcut works on {} tabs", primary_core_label()) }));
                         return json!({ "ok": false, "error": "chrome core tab required" });
                     }
                 }
@@ -2837,9 +3105,26 @@ impl VelaState {
                 let c_arch = msg.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
                 let c_prefs = msg.get("site_prefs").and_then(|v| v.as_bool()).unwrap_or(false);
                 let c_ck = msg.get("cookies").and_then(|v| v.as_bool()).unwrap_or(false);
-                let _ = self.db.clear_browsing_data(c_hist, c_arch, c_prefs, c_ck);
+                let c_cache = msg.get("cache").and_then(|v| v.as_bool()).unwrap_or(false);
+                let range = msg.get("time_range").and_then(|v| v.as_str()).unwrap_or("all");
+                let now_ms = Utc::now().timestamp_millis();
+                let since_ms = match range {
+                    "1h" => Some(now_ms - 3_600_000),
+                    "24h" => Some(now_ms - 86_400_000),
+                    "7d" => Some(now_ms - 604_800_000),
+                    _ => None,
+                };
+                let _ = self.db.clear_browsing_data_since(since_ms, c_hist, c_arch, c_prefs, c_ck);
                 if c_prefs {
                     self.site_prefs = self.db.list_site_prefs().unwrap_or_default();
+                }
+                if c_cache || c_ck {
+                    for wv in self.chrome_tabs.values() {
+                        let _ = wv.clear_all_browsing_data();
+                    }
+                    if let Some(ref ov) = self.overlay_wv {
+                        let _ = ov.clear_all_browsing_data();
+                    }
                 }
                 self.closed_tabs_stack.clear();
                 self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Selected browsing data cleared" }));
@@ -2965,6 +3250,8 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "open_find" => {
+                self.find_open = true;
+                self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 let _ = self.topbar_wv.focus();
                 self.push_js(&self.topbar_wv, "open_find", json!({}));
                 json!({ "ok": true })
@@ -3011,6 +3298,8 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "close_find" => {
+                self.find_open = false;
+                self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 if let Some(tid) = self.active_tab_id.clone() {
                     self.eval_on_tab(&tid, "try { window.__velaLastFindQ=''; window.getSelection()?.removeAllRanges(); } catch {}");
                 }
@@ -3107,8 +3396,9 @@ impl VelaState {
             }
             "update_filter_lists" => {
                 let filters_dir = self.data_dir.join("filters");
-                match TrackerBlocker::update_filter_lists(&filters_dir) {
+                match TrackerBlocker::update_filter_lists_with_extras(&filters_dir, &self.settings.custom_filter_urls) {
                     Ok(added) => {
+                        let _ = self.blocker.load_custom_rules(&self.settings.custom_filter_rules);
                         let total = self.blocker.load_filter_dir(&filters_dir);
                         self.push_overlay_js( "toast", json!({ "message": format!("Updated filter lists: {added} domains ({total} active)") }));
                         self.broadcast_state(window);
@@ -3132,6 +3422,10 @@ impl VelaState {
                 self.settings.adblock_enabled = !self.settings.adblock_enabled;
                 self.blocker.set_enabled(self.settings.adblock_enabled);
                 let _ = self.db.save_settings(&self.settings);
+                let flag = if self.settings.adblock_enabled { "false" } else { "true" };
+                for t in &self.tabs {
+                    self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
+                }
                 self.broadcast_state(window);
                 json!({ "ok": true, "enabled": self.settings.adblock_enabled })
             }

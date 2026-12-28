@@ -24,8 +24,10 @@ function render() {
   }
   applyOs(miniData.os_name);
   applyTheme({ theme: miniData.theme, window_material: miniData.window_material, ui_zoom_pct: miniData.ui_zoom_pct || 100 }, miniData.custom_theme, miniData.supports_native_glass);
+  const osNorm = String(miniData.os_name || "").toLowerCase();
+  const engLbl = miniData.engine === "firefox" ? "firefox" : (osNorm.includes("mac") ? "webkit" : (osNorm.includes("linux") ? "webkitgtk" : "chrome"));
   bar.innerHTML = `
-    <span class="pill-tag ${esc(miniData.engine)}">${esc(miniData.engine)}</span>
+    <span class="pill-tag ${esc(miniData.engine)}">${esc(engLbl)}</span>
     <input class="float-url" id="mini-url" type="text" value="${esc(miniData.url)}" aria-label="Mini window URL" />
     <button class="slant-chip active" id="mini-promote" type="button">Open in ${esc(miniData.space_name || "Space")}</button>
     <button class="icon-btn" id="mini-close" type="button" title="Close Mini Window (Esc)" aria-label="Close Mini Window">${icon("close")}</button>

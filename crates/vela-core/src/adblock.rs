@@ -76,9 +76,12 @@ pub const BLOCKED_DOMAINS: &[&str] = &[
 pub struct TrackerBlocker {
     domains: HashSet<&'static str>,
     dynamic_domains: RwLock<HashSet<String>>,
+    custom_domains: RwLock<HashSet<String>>,
+    custom_cosmetic: RwLock<Vec<(String, String)>>,
     allowlist: RwLock<HashSet<String>>,
     blocked_by_site: RwLock<HashMap<String, Vec<String>>>,
     enabled: AtomicBool,
+    strict: AtomicBool,
     blocked_count: AtomicU64,
 }
 
@@ -97,11 +100,75 @@ impl TrackerBlocker {
         Self {
             domains,
             dynamic_domains: RwLock::new(HashSet::new()),
+            custom_domains: RwLock::new(HashSet::new()),
+            custom_cosmetic: RwLock::new(Vec::new()),
             allowlist: RwLock::new(HashSet::new()),
             blocked_by_site: RwLock::new(HashMap::new()),
             enabled: AtomicBool::new(enabled),
+            strict: AtomicBool::new(false),
             blocked_count: AtomicU64::new(0),
         }
+    }
+
+    pub fn load_custom_rules(&self, raw: &str) -> usize {
+        let mut doms = HashSet::new();
+        let mut cosmetics = Vec::new();
+        for raw_line in raw.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('!') || line.starts_with('#') && !line.starts_with("##") || line.starts_with("@@") {
+                continue;
+            }
+            if let Some((domains_part, sel)) = line.split_once("##") {
+                let selector = sel.trim();
+                if !selector.is_empty() && selector.len() <= 240 && !selector.contains('{') && !selector.contains('}') {
+                    let dom_list = domains_part.trim();
+                    if dom_list.is_empty() {
+                        cosmetics.push((String::new(), selector.to_string()));
+                    } else {
+                        for d in dom_list.split(',') {
+                            let norm = normalize_host(d);
+                            if !norm.is_empty() {
+                                cosmetics.push((norm, selector.to_string()));
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            let parsed = parse_abp_filter_domains(line);
+            if !parsed.is_empty() {
+                for d in parsed {
+                    doms.insert(d);
+                }
+                continue;
+            }
+            let plain = normalize_host(line);
+            if is_valid_filter_domain(&plain) {
+                doms.insert(plain);
+            }
+        }
+        let count = doms.len() + cosmetics.len();
+        if let Ok(mut g) = self.custom_domains.write() {
+            *g = doms;
+        }
+        if let Ok(mut g) = self.custom_cosmetic.write() {
+            *g = cosmetics;
+        }
+        count
+    }
+
+    pub fn cosmetic_css_for_host(&self, host: &str) -> String {
+        let norm = normalize_host(host);
+        let Ok(g) = self.custom_cosmetic.read() else {
+            return String::new();
+        };
+        let mut rules = Vec::new();
+        for (dom, sel) in g.iter() {
+            if dom.is_empty() || norm == *dom || norm.ends_with(&format!(".{dom}")) {
+                rules.push(format!("{sel} {{ display: none !important; }}"));
+            }
+        }
+        rules.join("\n")
     }
 
     pub fn load_filter_dir(&self, filters_dir: &Path) -> usize {
@@ -131,22 +198,34 @@ impl TrackerBlocker {
     }
 
     pub fn update_filter_lists(filters_dir: &Path) -> Result<usize, String> {
+        Self::update_filter_lists_with_extras(filters_dir, &[])
+    }
+
+    pub fn update_filter_lists_with_extras(filters_dir: &Path, extra_urls: &[String]) -> Result<usize, String> {
         std::fs::create_dir_all(filters_dir).map_err(|e| e.to_string())?;
         let tmp_path = filters_dir.join("easylist_domains.tmp");
         let dst_path = filters_dir.join("easylist_domains.txt");
-        let urls = [
-            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-            "https://easylist.to/easylist/easylist.txt",
+        let mut urls: Vec<String> = vec![
+            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext".to_string(),
+            "https://easylist.to/easylist/easylist.txt".to_string(),
+            "https://easylist.to/easylist/easyprivacy.txt".to_string(),
         ];
+        for extra in extra_urls {
+            let trimmed = extra.trim();
+            if trimmed.starts_with("https://") && !urls.iter().any(|u| u == trimmed) {
+                urls.push(trimmed.to_string());
+            }
+        }
+        let mut merged = HashSet::new();
         let mut last_err = "Failed downloading filter lists".to_string();
-        for u in urls {
+        for u in &urls {
             let status = Command::new("curl")
                 .args([
                     "-fsSL",
                     "--max-time",
-                    "15",
+                    "20",
                     "--max-filesize",
-                    "8000000",
+                    "12000000",
                     "-o",
                     &tmp_path.to_string_lossy(),
                     u,
@@ -157,18 +236,25 @@ impl TrackerBlocker {
                 && let Ok(text) = std::fs::read_to_string(&tmp_path)
             {
                 let domains = parse_abp_filter_domains(&text);
-                if domains.len() > 100 {
-                    let normalized: String = domains.iter().map(|d| format!("||{d}^\n")).collect();
-                    std::fs::write(&dst_path, normalized).map_err(|e| e.to_string())?;
-                    let _ = std::fs::remove_file(&tmp_path);
-                    return Ok(domains.len());
+                if !domains.is_empty() {
+                    for d in domains {
+                        merged.insert(d);
+                    }
+                } else {
+                    last_err = format!("Filter list from {u} contained no valid domains");
                 }
-                last_err = format!("Filter list from {u} contained too few valid domains");
             } else {
                 last_err = format!("curl failed for {u}");
             }
         }
         let _ = std::fs::remove_file(&tmp_path);
+        if merged.len() > 100 {
+            let mut sorted: Vec<String> = merged.into_iter().collect();
+            sorted.sort();
+            let normalized: String = sorted.iter().map(|d| format!("||{d}^\n")).collect();
+            std::fs::write(&dst_path, normalized).map_err(|e| e.to_string())?;
+            return Ok(sorted.len());
+        }
         Err(last_err)
     }
 
@@ -178,6 +264,14 @@ impl TrackerBlocker {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_strict(&self) -> bool {
+        self.strict.load(Ordering::Relaxed)
+    }
+
+    pub fn set_strict(&self, strict: bool) {
+        self.strict.store(strict, Ordering::Relaxed);
     }
 
     pub fn blocked_count(&self) -> u64 {
@@ -289,9 +383,13 @@ impl TrackerBlocker {
             return false;
         }
         let dyn_guard = self.dynamic_domains.read().ok();
+        let cust_guard = self.custom_domains.read().ok();
         let mut cur = norm.as_str();
         loop {
-            if self.domains.contains(cur) || dyn_guard.as_ref().is_some_and(|g| g.contains(cur)) {
+            if self.domains.contains(cur)
+                || cust_guard.as_ref().is_some_and(|g| g.contains(cur))
+                || dyn_guard.as_ref().is_some_and(|g| g.contains(cur))
+            {
                 self.blocked_count.fetch_add(1, Ordering::Relaxed);
                 if let Some(pu) = page_url {
                     self.record_blocked_for_site(pu, cur);
@@ -303,22 +401,41 @@ impl TrackerBlocker {
                 None => break,
             }
         }
+        if self.is_strict()
+            && let Some(pu) = page_url
+            && is_third_party_tracker(&parsed, &norm, pu)
+        {
+            self.blocked_count.fetch_add(1, Ordering::Relaxed);
+            self.record_blocked_for_site(pu, &norm);
+            return true;
+        }
         false
     }
 
     pub fn block_script_snippet(&self) -> String {
-        let mut seen: HashSet<String> = HashSet::with_capacity(BLOCKED_DOMAINS.len() + 400);
-        let mut list: Vec<String> = Vec::with_capacity(BLOCKED_DOMAINS.len() + 400);
+        let mut seen: HashSet<String> = HashSet::with_capacity(BLOCKED_DOMAINS.len() + 4000);
+        let mut list: Vec<String> = Vec::with_capacity(BLOCKED_DOMAINS.len() + 4000);
         for &d in BLOCKED_DOMAINS {
             let owned = d.to_string();
             if seen.insert(owned.clone()) {
                 list.push(owned);
             }
         }
+        if let Ok(g) = self.custom_domains.read() {
+            let mut cust: Vec<&String> = g.iter().collect();
+            cust.sort();
+            for d in cust {
+                if seen.insert(d.clone()) {
+                    list.push(d.clone());
+                }
+            }
+        }
         if let Ok(g) = self.dynamic_domains.read() {
+            let mut dyns: Vec<&String> = g.iter().collect();
+            dyns.sort();
             let mut dyn_added = 0usize;
-            for d in g.iter() {
-                if dyn_added >= 400 {
+            for d in dyns {
+                if dyn_added >= 4000 {
                     break;
                 }
                 if seen.insert(d.clone()) {
@@ -328,19 +445,33 @@ impl TrackerBlocker {
             }
         }
         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+        let strict_js = if self.is_strict() { "true" } else { "false" };
         format!(
             r#"(function(){{
   if (window.__velaCompatMode) return;
   const blocked = new Set({json});
+  const strict = {strict_js};
+  const strictSub = /^(analytics|metrics|telemetry|pixel|track|tracker|beacon|events|stats|collect|ads)\./;
+  const strictPath = /\/(collect|beacon|pixel|telemetry|analytics\.js|gtag\/)/i;
+  const rootOf = (h) => {{
+    const p = h.split('.');
+    return p.length >= 2 ? p.slice(-2).join('.') : h;
+  }};
   const match = (u) => {{
     try {{
-      let cur = new URL(u, location.href).hostname.toLowerCase();
+      const parsed = new URL(u, location.href);
+      const host = parsed.hostname.toLowerCase();
+      let cur = host;
       while (true) {{
         if (blocked.has(cur)) return true;
         const dot = cur.indexOf('.');
-        if (dot < 0) return false;
+        if (dot < 0) break;
         cur = cur.slice(dot + 1);
       }}
+      if (strict && host && location.hostname && rootOf(host) !== rootOf(location.hostname.toLowerCase())) {{
+        if (strictSub.test(host) || strictPath.test(parsed.pathname)) return true;
+      }}
+      return false;
     }} catch {{ return false; }}
   }};
   const report = (u) => {{
@@ -355,7 +486,7 @@ impl TrackerBlocker {
   if (origFetch) {{
     window.fetch = function(input, init) {{
       const url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (!window.__velaCompatMode && match(url)) {{ report(url); return Promise.reject(new TypeError('Blocked by Vela Shield')); }}
+      if (!window.__velaCompatMode && !window.__velaShieldOff && match(url)) {{ report(url); return Promise.resolve(new Response('', {{ status: 204, statusText: 'No Content' }})); }}
       return origFetch.call(this, input, init);
     }};
   }}
@@ -363,7 +494,7 @@ impl TrackerBlocker {
     const origOpen = XMLHttpRequest.prototype.open;
     const origSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function(method, url, ...rest) {{
-      if (!window.__velaCompatMode && match(String(url))) {{
+      if (!window.__velaCompatMode && !window.__velaShieldOff && match(String(url))) {{
         report(String(url));
         this.__velaBlocked = true;
         return origOpen.call(this, method, 'about:blank', ...rest);
@@ -382,7 +513,7 @@ impl TrackerBlocker {
   if (navigator.sendBeacon) {{
     const origBeacon = navigator.sendBeacon.bind(navigator);
     navigator.sendBeacon = (url, data) => {{
-      if (!window.__velaCompatMode && match(String(url))) {{ report(String(url)); return true; }}
+      if (!window.__velaCompatMode && !window.__velaShieldOff && match(String(url))) {{ report(String(url)); return true; }}
       return origBeacon(url, data);
     }};
   }}
@@ -507,7 +638,66 @@ impl TrackerBlocker {
 
     pub fn domain_count(&self) -> usize {
         let extra = self.dynamic_domains.read().map(|g| g.len()).unwrap_or(0);
-        self.domains.len() + extra
+        let custom = self.custom_domains.read().map(|g| g.len()).unwrap_or(0);
+        let cosmetic = self.custom_cosmetic.read().map(|g| g.len()).unwrap_or(0);
+        self.domains.len() + extra + custom + cosmetic
+    }
+}
+
+/// Converts a `mailto:` URI into a webmail compose URL for supported providers.
+/// Returns `None` for `"system"` or invalid URLs so the OS handler runs instead.
+pub fn build_mailto_web_url(handler: &str, mailto_url: &str) -> Option<String> {
+    let trimmed = mailto_url.trim();
+    if handler == "system" || !trimmed.to_ascii_lowercase().starts_with("mailto:") {
+        return None;
+    }
+    let rest = &trimmed[7..];
+    let (to_part, query_part) = rest.split_once('?').unwrap_or((rest, ""));
+    let mut subject = String::new();
+    let mut body = String::new();
+    let mut cc = String::new();
+    let mut bcc = String::new();
+    if !query_part.is_empty()
+        && let Ok(parsed) = Url::parse(&format!("https://x.invalid/?{query_part}"))
+    {
+        for (k, v) in parsed.query_pairs() {
+            match k.to_ascii_lowercase().as_str() {
+                "subject" => subject = v.into_owned(),
+                "body" => body = v.into_owned(),
+                "cc" => cc = v.into_owned(),
+                "bcc" => bcc = v.into_owned(),
+                _ => {}
+            }
+        }
+    }
+    let enc = |s: &str| -> String {
+        s.bytes()
+            .flat_map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => vec![b as char],
+                b' ' => vec!['+'],
+                _ => format!("%{b:02X}").chars().collect(),
+            })
+            .collect()
+    };
+    let to_clean = to_part.trim();
+    match handler {
+        "gmail" => Some(format!(
+            "https://mail.google.com/mail/?view=cm&fs=1&to={}&su={}&body={}&cc={}&bcc={}",
+            enc(to_clean), enc(&subject), enc(&body), enc(&cc), enc(&bcc)
+        )),
+        "outlook" => Some(format!(
+            "https://outlook.office.com/mail/deeplink/compose?to={}&subject={}&body={}&cc={}&bcc={}",
+            enc(to_clean), enc(&subject), enc(&body), enc(&cc), enc(&bcc)
+        )),
+        "fastmail" => Some(format!(
+            "https://app.fastmail.com/mail/compose?to={}&subject={}&body={}&cc={}&bcc={}",
+            enc(to_clean), enc(&subject), enc(&body), enc(&cc), enc(&bcc)
+        )),
+        "proton" => Some(format!(
+            "https://mail.proton.me/u/0/inbox#compose?to={}&subject={}&body={}",
+            enc(to_clean), enc(&subject), enc(&body)
+        )),
+        _ => None,
     }
 }
 
@@ -568,4 +758,35 @@ pub fn normalize_host(raw: &str) -> String {
         .unwrap_or("")
         .trim_start_matches("www.")
         .to_string()
+}
+
+fn registrable_root(host: &str) -> String {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() >= 2 {
+        format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1])
+    } else {
+        host.to_string()
+    }
+}
+
+fn is_third_party_tracker(parsed: &Url, req_host: &str, page_url: &str) -> bool {
+    let page_host = normalize_host(page_url);
+    if req_host.is_empty() || page_host.is_empty() {
+        return false;
+    }
+    if registrable_root(req_host) == registrable_root(&page_host) {
+        return false;
+    }
+    const SUB_PREFIXES: &[&str] = &[
+        "analytics.", "metrics.", "telemetry.", "pixel.", "track.",
+        "tracker.", "beacon.", "events.", "stats.", "collect.", "ads.",
+    ];
+    if SUB_PREFIXES.iter().any(|p| req_host.starts_with(p)) {
+        return true;
+    }
+    let path = parsed.path().to_ascii_lowercase();
+    const PATH_TOKENS: &[&str] = &[
+        "/collect", "/beacon", "/pixel", "/telemetry", "/analytics.js", "/gtag/",
+    ];
+    PATH_TOKENS.iter().any(|t| path.contains(t))
 }

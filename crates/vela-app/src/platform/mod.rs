@@ -25,6 +25,8 @@ pub struct ViewportRect {
 pub enum ContextMenuAction {
     OpenLinkInFirefox(String),
     OpenLinkInPeek(String),
+    OpenLinkInSplit(String),
+    CopyCleanLink(String),
     OpenLinkInSpace { url: String, space_id: String },
     ClipSelectionToNote { selection: String, page_url: String },
 }

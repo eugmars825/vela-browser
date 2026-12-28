@@ -177,11 +177,14 @@ pub fn webview_open_devtools(webview: &wry::WebView) {
 }
 pub fn webview_attach_fullscreen_handler(_webview: &wry::WebView, _on_change: impl Fn(bool) + 'static) {}
 pub fn webview_print(webview: &wry::WebView) {
-    let _ = webview.evaluate_script("window.print()");
+    if webview.print().is_err() {
+        let _ = webview.evaluate_script("window.print()");
+    }
 }
 pub fn webview_attach_context_menu(
     _webview: &wry::WebView,
     _spaces: Vec<(String, String)>,
+    _firefox_available: bool,
     _on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
 ) {
 }
@@ -255,4 +258,62 @@ pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {
     }
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn save_path_native(
+    default_name: &str,
+    default_dir: Option<&std::path::Path>,
+    title: &str,
+) -> Option<String> {
+    let init = default_dir
+        .map(|d| d.join(default_name).to_string_lossy().to_string())
+        .unwrap_or_else(|| default_name.to_string());
+    if let Ok(out) = std::process::Command::new("zenity")
+        .args(["--file-selection", "--save", "--confirm-overwrite", &format!("--title={title}"), &format!("--filename={init}")])
+        .output()
+        && out.status.success()
+    {
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !s.is_empty() {
+            return Some(s);
+        }
+    }
+    let out = std::process::Command::new("kdialog")
+        .args(["--getsavefilename", &init, "--title", title])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn copy_image_file_native(path: &std::path::Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else { return false; };
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    for (bin, args) in [
+        ("wl-copy", &["--type", "image/png"][..]),
+        ("xclip", &["-selection", "clipboard", "-t", "image/png"][..]),
+    ] {
+        if let Ok(mut child) = Command::new(bin)
+            .args(args)
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            let ok = child.stdin.take().is_some_and(|mut s| s.write_all(&bytes).is_ok());
+            if child.wait().is_ok_and(|st| ok && st.success()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn open_external_url(url: &str) -> bool {
+    std::process::Command::new("xdg-open")
+        .arg(url)
+        .spawn()
+        .is_ok()
 }

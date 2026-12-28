@@ -45,9 +45,13 @@ function mount() {
   lastLoc = loc;
   const inTopbar = loc !== "sidebar";
   const isMac = String(state?.os_name || "").toLowerCase().includes("mac") || state?.mod_key === "⌘";
+  const isWin = String(state?.os_name || "").toLowerCase().includes("win");
+  const primaryLabel = isMac ? "WebKit" : (isWin ? "Chrome" : "WebKitGTK");
+  const ffAvail = Boolean(state?.firefox_available);
   const mod = isMac ? "⌘" : "Ctrl";
   const alt = isMac ? "Option" : "Alt";
   root.innerHTML = `
+    <div class="tb-main-row">
     ${inTopbar ? `
       <div class="tb-nav-group">
         <button class="icon-btn tb-mac-sb-toggle" id="tb-sidebar-toggle" type="button" title="Expand sidebar (${mod}+B)" aria-label="Expand sidebar">${icon("collapse")}</button>
@@ -70,8 +74,8 @@ function mount() {
       <button class="tb-chip store-cta hidden" id="tb-install-ext" type="button" title="Install extension directly into Vela">${icon("extensions")}<span>Install</span></button>
       <div class="tb-ext-pins" id="tb-ext-pins" aria-label="Pinned extensions"></div>
       <button class="tb-chip icon-only" id="tb-downloads" type="button" title="Downloads" aria-label="Open Downloads">${icon("download")}<span class="tb-dl-badge hidden" id="tb-dl-badge">0</span></button>
-      <button class="tb-chip icon-only" id="tb-compare" type="button" title="Compare Chrome and Firefox side-by-side" aria-label="Compare Chrome and Firefox">${icon("compare")}</button>
-      <button class="tb-chip hidden" id="tb-parity" type="button" title="Inspect Chrome vs Firefox DOM and error parity" aria-label="Check parity">Parity</button>
+      <button class="tb-chip icon-only" id="tb-compare" type="button" ${ffAvail ? "" : "disabled"} title="${ffAvail ? `Compare ${primaryLabel} and Firefox side-by-side` : "Install Firefox to compare engines side-by-side"}" aria-label="Compare ${primaryLabel} and Firefox">${icon("compare")}</button>
+      <button class="tb-chip hidden" id="tb-parity" type="button" title="Inspect ${primaryLabel} vs Firefox DOM and error parity" aria-label="Check parity">Parity</button>
       <button class="tb-chip icon-only" id="tb-reader" type="button" title="Reader mode (${mod}+Shift+R)" aria-label="Toggle Reader mode">${icon("reader")}</button>
       <button class="tb-chip icon-only" id="tb-capture" type="button" title="Capture page PNG (${mod}+Shift+S)" aria-label="Capture page screenshot">${icon("camera")}</button>
       <button class="tb-chip icon-only" id="tb-peek" type="button" title="Peek preview (Shift+Click link)" aria-label="Open Peek preview">${icon("peek")}</button>
@@ -88,6 +92,8 @@ function mount() {
       <button class="win-btn tb-win-ctrl" id="win-max" type="button" title="Maximize or restore" aria-label="Maximize or restore window">${icon("winMax")}</button>
       <button class="win-btn close tb-win-ctrl" id="win-close" type="button" title="Close" aria-label="Close window">${icon("close")}</button>
     </div>
+    <div class="tb-loading-bar" id="tb-loading-bar" aria-hidden="true"></div>
+    </div>
     <form class="tb-find-bar hidden" id="tb-find-bar" role="search">
       <input id="tb-find-input" class="tb-find-input" type="text" placeholder="Find on page..." aria-label="Find on page" />
       <span class="tb-find-count" id="tb-find-count"></span>
@@ -95,7 +101,6 @@ function mount() {
       <button class="icon-btn" id="tb-find-next" type="button" title="Next match" aria-label="Next match">${icon("forward")}</button>
       <button class="icon-btn" id="tb-find-close" type="button" title="Close Find (Esc)" aria-label="Close Find">${icon("close")}</button>
     </form>
-    <div class="tb-loading-bar" id="tb-loading-bar" aria-hidden="true"></div>
   `;
 
   if (!root.dataset.dragWired) {
@@ -277,7 +282,7 @@ function mount() {
   findInput.addEventListener("input", () => {
     clearTimeout(findTimer);
     const q = findInput.value;
-    if (!q.trim()) { if (findCount) findCount.textContent = ""; post("close_find"); return; }
+    if (!q.trim()) { if (findCount) findCount.textContent = ""; return; }
     findTimer = setTimeout(() => post("find_in_page", { query: q, backwards: false }), 120);
   });
   findInput.addEventListener("keydown", (e) => {
@@ -323,8 +328,21 @@ function update() {
   document.documentElement.setAttribute("data-sb-collapsed", state.sidebar_mini ? "true" : "false");
   applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
   const isMac = String(state.os_name || "").toLowerCase().includes("mac") || state.mod_key === "⌘";
+  const isWin = String(state.os_name || "").toLowerCase().includes("win");
+  const primaryLabel = isMac ? "WebKit" : (isWin ? "Chrome" : "WebKitGTK");
+  const ffAvail = Boolean(state.firefox_available);
   const mod = isMac ? "⌘" : "Ctrl";
   const alt = isMac ? "Option" : "Alt";
+  const cmpBtn = document.getElementById("tb-compare");
+  if (cmpBtn) {
+    cmpBtn.disabled = !ffAvail;
+    cmpBtn.title = ffAvail ? `Compare ${primaryLabel} and Firefox side-by-side` : "Install Firefox to compare engines side-by-side";
+    cmpBtn.setAttribute("aria-label", `Compare ${primaryLabel} and Firefox`);
+  }
+  const parityBtnLbl = document.getElementById("tb-parity");
+  if (parityBtnLbl) {
+    parityBtnLbl.title = `Inspect ${primaryLabel} vs Firefox DOM and error parity`;
+  }
   const titleMap = {
     "tb-sidebar-toggle": `${state.sidebar_mini ? "Expand" : "Collapse"} sidebar (${mod}+B)`,
     "tb-back": `Back (${alt}+Left)`,
@@ -369,7 +387,10 @@ function update() {
 
   const storeBtn = document.getElementById("tb-install-ext");
   if (storeBtn) {
-    storeBtn.classList.toggle("hidden", !isStoreUrl(lastUrl));
+    const isChromeStore = lastUrl.includes("chromewebstore.google.com/detail/") || lastUrl.includes("chrome.google.com/webstore/detail/");
+    const isAmo = lastUrl.includes("addons.mozilla.org/");
+    const canInstall = (isChromeStore && isWin) || (isAmo && ffAvail);
+    storeBtn.classList.toggle("hidden", !canInstall);
   }
 
   const bmBtn = document.getElementById("tb-bm-btn");

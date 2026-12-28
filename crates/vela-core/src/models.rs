@@ -440,7 +440,20 @@ fn default_window_material() -> String {
     "mica".to_string()
 }
 
+fn default_startup_behavior() -> String {
+    "home".to_string()
+}
+
+fn default_autoplay_policy() -> String {
+    "allow".to_string()
+}
+
+fn default_mailto_handler() -> String {
+    "system".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RamSettings {
     pub preset: RamPreset,
     pub soft_sleep_sec: u64,
@@ -494,6 +507,36 @@ pub struct RamSettings {
     pub auto_heal_enabled: bool,
     #[serde(default = "default_focus_blocked_domains")]
     pub focus_blocked_domains: Vec<String>,
+    #[serde(default = "default_startup_behavior")]
+    pub startup_behavior: String, // home | restore
+    #[serde(default)]
+    pub download_dir: String,
+    #[serde(default)]
+    pub ask_download_location: bool,
+    #[serde(default)]
+    pub https_first: bool,
+    #[serde(default)]
+    pub strict_tracking_protection: bool,
+    #[serde(default)]
+    pub custom_filter_urls: Vec<String>,
+    #[serde(default)]
+    pub custom_filter_rules: String,
+    #[serde(default = "default_true")]
+    pub password_offer_save: bool,
+    #[serde(default = "default_true")]
+    pub password_autofill: bool,
+    #[serde(default)]
+    pub auto_update_check: bool,
+    #[serde(default = "default_zoom_pct")]
+    pub default_page_zoom_pct: u32,
+    #[serde(default = "default_autoplay_policy")]
+    pub autoplay_policy: String, // allow | muted | block
+    #[serde(default)]
+    pub auto_pip_on_tab_switch: bool,
+    #[serde(default)]
+    pub external_links_mini: bool,
+    #[serde(default = "default_mailto_handler")]
+    pub mailto_handler: String, // system | gmail | outlook | fastmail | proton
 }
 
 impl Default for RamSettings {
@@ -531,6 +574,21 @@ impl Default for RamSettings {
             shortcuts: HashMap::new(),
             auto_heal_enabled: true,
             focus_blocked_domains: default_focus_blocked_domains(),
+            startup_behavior: default_startup_behavior(),
+            download_dir: String::new(),
+            ask_download_location: false,
+            https_first: false,
+            strict_tracking_protection: false,
+            custom_filter_urls: Vec::new(),
+            custom_filter_rules: String::new(),
+            password_offer_save: true,
+            password_autofill: true,
+            auto_update_check: false,
+            default_page_zoom_pct: default_zoom_pct(),
+            autoplay_policy: default_autoplay_policy(),
+            auto_pip_on_tab_switch: false,
+            external_links_mini: false,
+            mailto_handler: default_mailto_handler(),
         }
     }
 }
@@ -578,6 +636,8 @@ pub struct RamSnapshot {
     pub firefox_running: bool,
     pub blocked_requests: u64,
     pub timestamp_ms: i64,
+    #[serde(default = "default_true")]
+    pub primary_ram_available: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -379,7 +379,8 @@ def main():
             ("#btn-all-tabs", "open_overlay"),
             ("#btn-private", "toggle_private_space"),
             ("#btn-cmd-trigger", "open_command_bar"),
-            ("#btn-shield", "toggle_adblock"),
+            ("#btn-shield", None),
+            ("#sp-global-toggle", "toggle_adblock"),
             ("#btn-add-folder", "create_folder"),
             ("[data-color-toggle]", None),
             ("[data-set-fcolor]", "set_folder_color"),
@@ -478,7 +479,8 @@ def main():
         for sel, act in [
             ("#btn-omnibox", "focus_url_bar"),
             ("#btn-new-tab", "new_tab_focus"),
-            ("#btn-shield", "toggle_adblock"),
+            ("#btn-shield", None),
+            ("#sp-global-toggle", "toggle_adblock"),
             ("#mini-audio-mute", "toggle_mute_tab"),
             ("#mini-heal-prompt", "toggle_sidebar"),
             ("#mini-vault-prompt", "toggle_sidebar"),
@@ -1386,7 +1388,7 @@ def main():
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_mini_sb_json} }})")
         page.wait_for_timeout(25)
         mac_tb_mini = page.evaluate("""() => {
-          const tb = document.querySelector('.topbar-root');
+          const tb = document.querySelector('.tb-main-row');
           const tog = document.getElementById('tb-sidebar-toggle');
           return {
             collapsed: document.documentElement.getAttribute('data-sb-collapsed'),
@@ -1395,6 +1397,18 @@ def main():
           };
         }""")
         assert mac_tb_mini["collapsed"] == "true" and mac_tb_mini["togDisplay"] != "none" and mac_tb_mini["padLeft"] >= 74, f"macOS unified mini topbar failed: {mac_tb_mini}"
+        # Verify Find on Page sits in its own row below .tb-main-row with zero overlap
+        page.set_viewport_size({"width": 1024, "height": 74})
+        page.evaluate("window.__velaReceive({ event: 'open_find', data: {} })")
+        page.wait_for_selector("#tb-find-bar:not(.hidden)")
+        find_geom = page.evaluate("""() => {
+          const mr = document.querySelector('.tb-main-row').getBoundingClientRect();
+          const fb = document.getElementById('tb-find-bar').getBoundingClientRect();
+          return { mrBottom: mr.bottom, fbTop: fb.top, fbHeight: fb.height };
+        }""")
+        assert find_geom["fbHeight"] >= 30 and find_geom["fbTop"] >= find_geom["mrBottom"] - 1, f"Find bar overlaps toolbar row: {find_geom}"
+        page.click("#tb-find-close")
+        page.set_viewport_size({"width": 1024, "height": 38})
         page.evaluate("window.__posted = []")
         page.click("#tb-sidebar-toggle")
         page.wait_for_timeout(15)
@@ -1507,20 +1521,33 @@ def main():
         pill_w = page.evaluate("() => document.getElementById('tb-ui-zoom-pill').offsetWidth")
         assert pill_w >= 44, f"Expected #tb-ui-zoom-pill width >= 44px at 900px, got {pill_w}px"
 
-        mac_ov_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "mod_key": "⌘", "supports_native_glass": False})
+        mac_ov_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "mod_key": "⌘", "supports_native_glass": False, "firefox_available": False})
         page.set_viewport_size({"width": 1024, "height": 820})
         page.goto(f"{base}/overlay.html")
         page.wait_for_selector("#ov-close")
         page.wait_for_timeout(25)
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ov_json} }})")
-        for view_name, check_bad in [("settings", ["Ctrl+Alt", "Windows 11 DWM"]), ("themes", ["Ctrl+Alt", "Win11 DWM"]), ("extensions", ["WebView2 Chrome Core", "C:\\path"])]:
+        for view_name, check_bad in [
+            ("settings", ["Ctrl+Alt", "Windows 11 DWM", "Mica Alt", "Chrome Core"]),
+            ("themes", ["Ctrl+Alt", "Win11 DWM", "Mica Alt"]),
+            ("extensions", ["WebView2 Chrome Core", "C:\\path", "Install Chrome"]),
+        ]:
             page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: '{view_name}' }} }})")
             page.wait_for_timeout(20)
             txt = page.inner_text("#ov")
             if view_name in ("settings", "themes"):
                 assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
-                assert bad not in txt, f"Found Windows copy leak '{bad}' on macOS {view_name}"
+                assert bad not in txt, f"Found Windows/stale copy leak '{bad}' on macOS {view_name}"
+        # Verify v0.3.3 macOS controls: Frosted/Solid materials, disabled Firefox, searchable shortcuts, What's New
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-startup")
+        assert page.is_disabled("#set-core-firefox"), "Expected #set-core-firefox disabled when firefox_available is False"
+        assert page.locator("#sc-search").count() == 1, "Expected searchable #sc-search in Settings"
+        assert page.locator("[data-sc-action]").count() >= 30, "Expected 30+ rebindable shortcuts"
+        page.click("#set-whats-new")
+        page.wait_for_selector("#wn-settings")
+        assert "What's New" in page.inner_text("#ov")
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-open-vault")
         page.evaluate("window.__posted = []")

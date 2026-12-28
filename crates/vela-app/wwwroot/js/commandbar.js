@@ -50,6 +50,17 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Paste and Go (Ctrl+Shift+V)", subtitle: "> paste and go", action: "paste_and_go" },
   { kind: "action", title: "Copy Link as Markdown (Ctrl+Alt+C)", subtitle: "> copy markdown", action: "copy_active_url_markdown" },
   { kind: "action", title: "Keep Window on Top", subtitle: "> keep on top", action: "toggle_always_on_top" },
+  { kind: "action", title: "Open File...", subtitle: "> open file", action: "open_file" },
+  { kind: "action", title: "Save Page As...", subtitle: "> save page as", action: "save_page_as" },
+  { kind: "action", title: "Export Page as PDF...", subtitle: "> export pdf", action: "export_pdf" },
+  { kind: "action", title: "Export Bookmarks (.html)", subtitle: "> export bookmarks", action: "export_bookmarks" },
+  { kind: "action", title: "Export History (.csv)", subtitle: "> export history", action: "export_history" },
+  { kind: "action", title: "Reload From Origin", subtitle: "> hard reload", action: "nav_hard_reload" },
+  { kind: "action", title: "JavaScript Console", subtitle: "> console", action: "open_devtools" },
+  { kind: "action", title: "Inspect Element", subtitle: "> inspect element", action: "open_devtools" },
+  { kind: "action", title: "Picture-in-Picture", subtitle: "> pip floating video", action: "toggle_pip" },
+  { kind: "action", title: "Rename Active Tab", subtitle: "> rename tab", action: "rename_active_tab" },
+  { kind: "action", title: "What's New in Vela", subtitle: "> whats new release notes", action: "open_overlay", view: "whatsnew" },
   { kind: "action", title: "Check for Updates", subtitle: "> updates", action: "check_for_updates" },
 ];
 
@@ -57,15 +68,21 @@ let results = [];
 let selectedIdx = 0;
 let inOmniMode = false;
 let modKey = "Ctrl";
+let cmdOsName = "";
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function formatCmdTitle(title) {
-  return modKey === "⌘"
-    ? String(title || "").replaceAll("Ctrl+", "⌘+").replaceAll("Alt+", "⌥+")
-    : String(title || "");
+  let out = String(title || "");
+  const osNorm = String(cmdOsName || "").toLowerCase();
+  if (modKey === "⌘" || osNorm.includes("mac")) {
+    out = out.replaceAll("Ctrl+", "⌘+").replaceAll("Alt+", "⌥+").replaceAll("Chrome vs Firefox", "WebKit vs Firefox").replaceAll("Chrome", "WebKit");
+  } else if (osNorm.includes("linux")) {
+    out = out.replaceAll("Chrome vs Firefox", "WebKitGTK vs Firefox").replaceAll("Chrome", "WebKitGTK");
+  }
+  return out;
 }
 
 function renderResults() {
@@ -136,7 +153,7 @@ input.addEventListener("keydown", (e) => {
 
 on("open", (data) => {
   inOmniMode = false;
-  if (data.os_name) applyOs(data.os_name);
+  if (data.os_name) { cmdOsName = data.os_name; applyOs(data.os_name); }
   if (data.mod_key) modKey = data.mod_key;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
@@ -149,7 +166,7 @@ on("open", (data) => {
 
 on("omni_mode", (data) => {
   inOmniMode = true;
-  if (data.os_name) applyOs(data.os_name);
+  if (data.os_name) { cmdOsName = data.os_name; applyOs(data.os_name); }
   if (data.mod_key) modKey = data.mod_key;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");

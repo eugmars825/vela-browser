@@ -1255,6 +1255,15 @@ impl VelaDatabase {
         if url.is_empty() || url.starts_with("about:") || url.starts_with("vela://") {
             return Ok(());
         }
+        let clean_title = {
+            let t = title.trim();
+            if t.is_empty() {
+                let h = crate::adblock::normalize_host(url);
+                if h.is_empty() { url.to_string() } else { h }
+            } else {
+                t.to_string()
+            }
+        };
         let now = Utc::now().timestamp_millis();
         self.conn.execute(
             "INSERT INTO history(id, url, title, visit_count, last_visit_ms, favicon_url, source_browser)
@@ -1266,18 +1275,26 @@ impl VelaDatabase {
                    AND excluded.title NOT LIKE 'https://%'
                    AND lower(excluded.title) != 'problem loading page'
                  THEN excluded.title
+                 WHEN trim(history.title) = ''
+                 THEN excluded.title
                  ELSE history.title
                END,
                visit_count = history.visit_count + 1,
                last_visit_ms = excluded.last_visit_ms,
                favicon_url = COALESCE(excluded.favicon_url, history.favicon_url)",
-            params![Uuid::new_v4().to_string(), url, title, now, favicon_url, source_browser],
+            params![Uuid::new_v4().to_string(), url, clean_title, now, favicon_url, source_browser],
         )?;
         Ok(())
     }
 
     pub fn update_history_title(&self, url: &str, title: &str) -> Result<()> {
-        let t = title.trim();
+        let raw_t = title.trim();
+        let fallback_host = crate::adblock::normalize_host(url);
+        let t = if raw_t.is_empty() {
+            fallback_host.as_str()
+        } else {
+            raw_t
+        };
         let tl = t.to_ascii_lowercase();
         if url.is_empty()
             || url.starts_with("about:")
@@ -1919,12 +1936,31 @@ impl VelaDatabase {
         clear_site_prefs: bool,
         clear_cookies: bool,
     ) -> Result<()> {
+        self.clear_browsing_data_since(None, clear_history, clear_archived, clear_site_prefs, clear_cookies)
+    }
+
+    pub fn clear_browsing_data_since(
+        &self,
+        since_ms: Option<i64>,
+        clear_history: bool,
+        clear_archived: bool,
+        clear_site_prefs: bool,
+        clear_cookies: bool,
+    ) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         if clear_history {
-            tx.execute("DELETE FROM history", [])?;
+            if let Some(ts) = since_ms {
+                tx.execute("DELETE FROM history WHERE last_visit_ms >= ?1", params![ts])?;
+            } else {
+                tx.execute("DELETE FROM history", [])?;
+            }
         }
         if clear_archived {
-            tx.execute("DELETE FROM archived_tabs", [])?;
+            if let Some(ts) = since_ms {
+                tx.execute("DELETE FROM archived_tabs WHERE archived_ms >= ?1", params![ts])?;
+            } else {
+                tx.execute("DELETE FROM archived_tabs", [])?;
+            }
         }
         if clear_site_prefs {
             tx.execute("DELETE FROM site_prefs", [])?;
@@ -1934,6 +1970,57 @@ impl VelaDatabase {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn export_bookmarks_html(&self, dest: &Path) -> Result<usize> {
+        let items = self.list_bookmarks("", 10_000)?;
+        let esc = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        let mut out = String::from("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file. -->\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Vela Bookmarks</TITLE>\n<H1>Vela Bookmarks</H1>\n<DL><p>\n");
+        for b in &items {
+            let add_date = (b.created_ms / 1000).max(0);
+            out.push_str(&format!(
+                "    <DT><A HREF=\"{}\" ADD_DATE=\"{}\">{}</A>\n",
+                esc(&b.url),
+                add_date,
+                esc(&b.title)
+            ));
+        }
+        out.push_str("</DL><p>\n");
+        if let Some(parent) = dest.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(dest, out)?;
+        Ok(items.len())
+    }
+
+    pub fn export_history_csv(&self, dest: &Path) -> Result<usize> {
+        let items = self.list_history("", 10_000)?;
+        let csv_esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+        let mut out = String::from("title,url,visit_count,last_visit_ms,source_browser\n");
+        for h in &items {
+            out.push_str(&format!(
+                "{},{},{},{},{}\n",
+                csv_esc(&h.title),
+                csv_esc(&h.url),
+                h.visit_count,
+                h.last_visit_ms,
+                csv_esc(h.source_browser.as_deref().unwrap_or("Vela"))
+            ));
+        }
+        if let Some(parent) = dest.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(dest, out)?;
+        Ok(items.len())
     }
 
     pub fn upsert_extension(&self, ext: &ExtensionEntry) -> Result<()> {
@@ -2131,6 +2218,17 @@ impl VelaDatabase {
             params![id, norm, perm, st],
         )?;
         Ok(())
+    }
+
+    pub fn clear_permissions(&self, origin: Option<&str>) -> Result<usize> {
+        let count = if let Some(orig) = origin {
+            let norm = crate::adblock::normalize_host(orig);
+            self.conn
+                .execute("DELETE FROM permissions WHERE origin=?1", params![norm])?
+        } else {
+            self.conn.execute("DELETE FROM permissions", [])?
+        };
+        Ok(count)
     }
 
     pub fn save_cookie_portable(&self, c: &PortableCookie) -> Result<()> {

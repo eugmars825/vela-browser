@@ -1490,3 +1490,86 @@ fn ui_zoom_steps_clamp_and_settings_roundtrip() {
     let loaded = db.load_settings().unwrap();
     assert_eq!(loaded.ui_zoom_pct, 120);
 }
+
+#[test]
+fn v033_db_exports_time_range_clear_and_empty_title_fallback() {
+    let dir = TempDir::new("v033-db");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+
+    // Empty/whitespace title falls back to domain
+    db.record_visit("https://www.kongsolo.com/detail/1207459", "   ", None, None).unwrap();
+    let hist = db.list_history("kongsolo", 10).unwrap();
+    assert_eq!(hist.len(), 1);
+    assert_eq!(hist[0].title, "kongsolo.com");
+
+    // Permissions reset per host and globally
+    db.upsert_permission("alpha.example", "camera", "deny").unwrap();
+    db.upsert_permission("beta.example", "microphone", "allow").unwrap();
+    assert_eq!(db.clear_permissions(Some("alpha.example")).unwrap(), 1);
+    assert_eq!(db.list_permissions(None).unwrap().len(), 1);
+    assert_eq!(db.clear_permissions(None).unwrap(), 1);
+    assert!(db.list_permissions(None).unwrap().is_empty());
+
+    // Bookmarks HTML & History CSV export
+    db.toggle_bookmark("Rust Lang", "https://www.rust-lang.org/", Some("space-personal")).unwrap();
+    let bm_path = dir.path().join("bookmarks.html");
+    let bm_count = db.export_bookmarks_html(&bm_path).unwrap();
+    assert_eq!(bm_count, 1);
+    let bm_html = std::fs::read_to_string(&bm_path).unwrap();
+    assert!(bm_html.contains("NETSCAPE-Bookmark-file-1"));
+    assert!(bm_html.contains("https://www.rust-lang.org/"));
+
+    let csv_path = dir.path().join("history.csv");
+    let hist_count = db.export_history_csv(&csv_path).unwrap();
+    assert_eq!(hist_count, 1);
+    let csv = std::fs::read_to_string(&csv_path).unwrap();
+    assert!(csv.contains("title,url,visit_count"));
+    assert!(csv.contains("kongsolo.com"));
+
+    // Clear history since timestamp
+    let future_ms = chrono::Utc::now().timestamp_millis() + 60_000;
+    db.clear_browsing_data_since(Some(future_ms), true, false, false, false).unwrap();
+    assert_eq!(db.list_history("kongsolo", 10).unwrap().len(), 1);
+    db.clear_browsing_data_since(None, true, false, false, false).unwrap();
+    assert!(db.list_history("kongsolo", 10).unwrap().is_empty());
+}
+
+#[test]
+fn v033_custom_filter_rules_mailto_and_settings_defaults() {
+    use vela_core::adblock::build_mailto_web_url;
+
+    let blocker = TrackerBlocker::new(true);
+    let count = blocker.load_custom_rules("! comment\n||evil-ad.example^\nnews.example##.paywall-banner\n");
+    assert_eq!(count, 2);
+    assert!(blocker.should_block("https://sub.evil-ad.example/script.js", None));
+    assert_eq!(blocker.cosmetic_css_for_host("news.example"), ".paywall-banner { display: none !important; }");
+
+    // Strict tracking protection blocks third-party analytics/beacons while allowing first-party
+    assert!(!blocker.should_block("https://metrics.tracker.example/v1/hit", Some("https://news.example/article")));
+    blocker.set_strict(true);
+    assert!(blocker.should_block("https://metrics.tracker.example/v1/hit", Some("https://news.example/article")));
+    assert!(blocker.should_block("https://cdn.other.example/beacon/ping", Some("https://news.example/article")));
+    assert!(!blocker.should_block("https://metrics.news.example/v1/hit", Some("https://news.example/article")));
+    assert!(blocker.block_script_snippet().contains("const strict = true;"));
+
+    assert_eq!(
+        build_mailto_web_url("gmail", "mailto:hi@example.com?subject=Test"),
+        Some("https://mail.google.com/mail/?view=cm&fs=1&to=hi%40example.com&su=Test&body=&cc=&bcc=".to_string())
+    );
+    assert_eq!(build_mailto_web_url("system", "mailto:hi@example.com"), None);
+
+    let legacy = serde_json::json!({});
+    let s: RamSettings = serde_json::from_value(legacy).unwrap();
+    assert_eq!(s.startup_behavior, "home");
+    assert!(!s.ask_download_location);
+    assert!(!s.https_first);
+    assert!(!s.strict_tracking_protection);
+    assert!(s.password_offer_save);
+    assert!(s.password_autofill);
+    assert!(!s.auto_update_check);
+    assert_eq!(s.default_page_zoom_pct, 100);
+    assert_eq!(s.autoplay_policy, "allow");
+    assert!(!s.auto_pip_on_tab_switch);
+    assert!(!s.external_links_mini);
+    assert_eq!(s.mailto_handler, "system");
+}

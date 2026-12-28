@@ -159,11 +159,14 @@ pub fn webview_open_devtools(webview: &wry::WebView) {
 }
 pub fn webview_attach_fullscreen_handler(_webview: &wry::WebView, _on_change: impl Fn(bool) + 'static) {}
 pub fn webview_print(webview: &wry::WebView) {
-    let _ = webview.evaluate_script("window.print()");
+    if webview.print().is_err() {
+        let _ = webview.evaluate_script("window.print()");
+    }
 }
 pub fn webview_attach_context_menu(
     _webview: &wry::WebView,
     _spaces: Vec<(String, String)>,
+    _firefox_available: bool,
     _on_action: impl Fn(super::ContextMenuAction) + Clone + 'static,
 ) {
 }
@@ -240,9 +243,26 @@ pub fn init_macos_menu(
             &MenuItem::with_id("new_window", "New Window", true, accel(cmd, Code::KeyN)),
             &MenuItem::with_id("toggle_private_space", "Toggle Private Space", true, accel(cmd_shift, Code::KeyP)),
             &MenuItem::with_id("focus_url", "Open Location...", true, accel(cmd, Code::KeyL)),
+            &MenuItem::with_id("open_file", "Open File...", true, accel(cmd, Code::KeyO)),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("close_tab", "Close Tab", true, accel(cmd, Code::KeyW)),
             &PredefinedMenuItem::close_window(Some("Close Window")),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("save_page_as", "Save Page As...", true, accel(cmd, Code::KeyS)),
+            &MenuItem::with_id("export_pdf", "Export as PDF...", true, None),
+            &Submenu::with_items(
+                "Share",
+                true,
+                &[
+                    &MenuItem::with_id("copy_clean_url", "Copy Clean Link", true, None),
+                    &MenuItem::with_id("copy_url_markdown", "Copy Link as Markdown", true, None),
+                    &MenuItem::with_id("share_email", "Email This Page", true, None),
+                ],
+            )
+            .expect("share menu"),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("export_bookmarks", "Export Bookmarks...", true, None),
+            &MenuItem::with_id("export_history", "Export History...", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("print_page", "Print...", true, accel(cmd, Code::KeyP)),
         ],
@@ -278,9 +298,11 @@ pub fn init_macos_menu(
         &[
             &MenuItem::with_id("toggle_sidebar", "Toggle Sidebar", true, accel(cmd, Code::KeyB)),
             &MenuItem::with_id("reload", "Reload Page", true, accel(cmd, Code::KeyR)),
+            &MenuItem::with_id("hard_reload", "Reload From Origin", true, accel(cmd_alt, Code::KeyR)),
             &MenuItem::with_id("reader_mode", "Reader Mode", true, accel(cmd_shift, Code::KeyR)),
             &MenuItem::with_id("focus_mode", "Focus Curtain", true, accel(cmd_shift, Code::KeyF)),
             &MenuItem::with_id("mute_tab", "Mute / Unmute Tab", true, accel(cmd_alt, Code::KeyM)),
+            &MenuItem::with_id("toggle_pip", "Picture-in-Picture", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("tab_next", "Next Tab", true, None),
             &MenuItem::with_id("tab_prev", "Previous Tab", true, None),
@@ -292,6 +314,9 @@ pub fn init_macos_menu(
             &MenuItem::with_id("ui_zoom_in", "Zoom Interface In", true, accel(cmd_alt, Code::Equal)),
             &MenuItem::with_id("ui_zoom_out", "Zoom Interface Out", true, accel(cmd_alt, Code::Minus)),
             &MenuItem::with_id("ui_zoom_reset", "Reset Interface Zoom", true, accel(cmd_alt, Code::Digit0)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("open_console", "JavaScript Console", true, accel(cmd_alt, Code::KeyJ)),
+            &MenuItem::with_id("inspect_element", "Inspect Element", true, accel(cmd_shift, Code::KeyI)),
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::fullscreen(None),
         ],
@@ -330,6 +355,13 @@ pub fn init_macos_menu(
         &[
             &MenuItem::with_id("all_tabs", "All Tabs Across Spaces", true, accel(cmd_shift, Code::Backslash)),
             &MenuItem::with_id("duplicate_tab", "Duplicate Current Tab", true, None),
+            &MenuItem::with_id("toggle_pin_tab", "Pin / Unpin Current Tab", true, None),
+            &MenuItem::with_id("rename_active_tab", "Rename Current Tab", true, None),
+            &MenuItem::with_id("sleep_active_tab", "Sleep Current Tab (0 MB)", true, None),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("close_other_tabs", "Close Other Tabs", true, None),
+            &MenuItem::with_id("close_tabs_below", "Close Tabs Below", true, None),
+            &PredefinedMenuItem::separator(),
             &MenuItem::with_id("toggle_split", "Split View", true, None),
             &MenuItem::with_id("toggle_notes", "Encrypted Notes", true, accel(cmd_shift, Code::KeyN)),
             &MenuItem::with_id("open_peek", "Peek Preview", true, None),
@@ -372,6 +404,7 @@ pub fn init_macos_menu(
         &[
             &MenuItem::with_id("open_welcome", "Welcome Tutorial", true, None),
             &MenuItem::with_id("open_shortcuts", "Keyboard Shortcuts", true, None),
+            &MenuItem::with_id("open_whats_new", "What's New", true, None),
             &MenuItem::with_id("open_home", "Vela Home", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("check_updates", "Check for Updates...", true, None),
@@ -419,4 +452,49 @@ pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {
     }
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn save_path_native(
+    default_name: &str,
+    default_dir: Option<&std::path::Path>,
+    title: &str,
+) -> Option<String> {
+    let esc_title = title.replace('\\', "\\\\").replace('"', "\\\"");
+    let esc_name = default_name.replace('\\', "\\\\").replace('"', "\\\"");
+    let loc_clause = if let Some(dir) = default_dir {
+        let esc_dir = dir.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+        format!(" default location (POSIX file \"{esc_dir}\")")
+    } else {
+        String::new()
+    };
+    let script = format!(
+        "POSIX path of (choose file name with prompt \"{esc_title}\" default name \"{esc_name}\"{loc_clause})"
+    );
+    let out = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn copy_image_file_native(path: &std::path::Path) -> bool {
+    let esc = path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!(
+        "try\nset the clipboard to (read (POSIX file \"{esc}\") as «class PNGf»)\non error\nset the clipboard to (read (POSIX file \"{esc}\") as TIFF picture)\nend try"
+    );
+    std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+pub fn open_external_url(url: &str) -> bool {
+    std::process::Command::new("open")
+        .arg(url)
+        .spawn()
+        .is_ok()
 }

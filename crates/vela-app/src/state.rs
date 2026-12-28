@@ -105,7 +105,24 @@ pub(crate) struct VelaState {
     pub(crate) prev_non_private_space_id: String,
     pub(crate) mcp_handle: Option<McpServerHandle>,
     pub(crate) appearance: Arc<Mutex<AppearanceSnapshot>>,
+    pub(crate) find_open: bool,
+    pub(crate) download_config: Arc<Mutex<(PathBuf, bool)>>,
+    pub(crate) custom_tab_titles: HashSet<String>,
+    pub(crate) save_page_armed_tab_id: Option<String>,
 }
+
+pub(crate) fn primary_core_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "WebKit"
+    } else if cfg!(target_os = "linux") {
+        "WebKitGTK"
+    } else {
+        "Chrome Core"
+    }
+}
+
+#[cfg(target_os = "macos")]
+const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15";
 
 #[cfg(target_os = "windows")]
 pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u8), dark: bool) {
@@ -125,9 +142,15 @@ impl VelaState {
     }
 
     pub(crate) fn effective_topbar_h(&self) -> i32 {
-        ((TOPBAR_H as f64) * self.ui_zoom_scale())
+        let scale = self.ui_zoom_scale();
+        let base = ((TOPBAR_H as f64) * scale)
             .round()
-            .clamp(29.0_f64, 58.0_f64) as i32
+            .clamp(29.0_f64, 58.0_f64) as i32;
+        if self.find_open {
+            base + ((36.0_f64) * scale).round().clamp(28.0_f64, 54.0_f64) as i32
+        } else {
+            base
+        }
     }
 
     pub(crate) fn effective_sidebar_w(&self, win_w: i32) -> i32 {
@@ -218,7 +241,7 @@ impl VelaState {
         #[cfg(target_os = "macos")]
         {
             use tao::platform::macos::WindowExtMacOS;
-            let tbh = self.effective_topbar_h() as f64;
+            let tbh = ((TOPBAR_H as f64) * scale).round().clamp(28.0_f64, 58.0_f64);
             let tl_y = if tbh < 34.0_f64 {
                 (tbh - 18.0_f64).max(9.0_f64)
             } else {
@@ -543,7 +566,43 @@ impl VelaState {
                     return;
                 }
             }
-            "open_shortcuts" => ("open_overlay", json!({ "view": "welcome", "step": 3 })),
+            "open_shortcuts" => ("open_overlay", json!({ "view": "settings", "filter": "shortcuts" })),
+            "open_whats_new" => ("open_overlay", json!({ "view": "whatsnew" })),
+            "open_file" => ("open_file", json!({})),
+            "save_page_as" => ("save_page_as", json!({})),
+            "export_pdf" => ("export_pdf", json!({})),
+            "share_email" => ("share_email", json!({})),
+            "export_bookmarks" => ("export_bookmarks", json!({})),
+            "export_history" => ("export_history", json!({})),
+            "hard_reload" => ("nav_hard_reload", json!({})),
+            "open_console" => ("open_devtools", json!({ "console": true })),
+            "inspect_element" => ("open_devtools", json!({ "inspect": true })),
+            "toggle_pip" => ("toggle_pip", json!({})),
+            "toggle_pin_tab" => {
+                if let Some(tid) = self.active_tab_id.clone()
+                    && let Some(t) = self.tabs.iter().find(|x| x.id == tid)
+                {
+                    let next_g = if t.group_kind == TabGroupKind::Pinned { "today" } else { "pinned" };
+                    ("move_tab", json!({ "tab_id": tid, "group": next_g }))
+                } else {
+                    return;
+                }
+            }
+            "rename_active_tab" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    self.push_js(&self.sidebar_wv, "rename_active_tab", json!({ "tab_id": tid }));
+                }
+                return;
+            }
+            "sleep_active_tab" => {
+                if let Some(tid) = self.active_tab_id.clone() {
+                    ("sleep_tab", json!({ "tab_id": tid }))
+                } else {
+                    return;
+                }
+            }
+            "close_other_tabs" => ("close_other_tabs", json!({})),
+            "close_tabs_below" => ("close_tabs_below", json!({})),
             "open_clear_data" => ("open_overlay", json!({ "view": "settings", "filter": "clear" })),
             "all_tabs" => ("open_overlay", json!({ "view": "tabs" })),
             "nav_back" => ("nav_back", json!({})),
@@ -1335,7 +1394,7 @@ impl VelaState {
 
     pub(crate) fn build_combined_init_script(&self, target_url: &str) -> String {
         let host = normalize_host(target_url);
-        let prefs = self
+        let mut prefs = self
             .site_prefs
             .iter()
             .find(|p| p.host == host)
@@ -1344,15 +1403,55 @@ impl VelaState {
                 host: host.clone(),
                 ..Default::default()
             });
+        if prefs.zoom_pct == 100 && self.settings.default_page_zoom_pct != 100 && (50..=200).contains(&self.settings.default_page_zoom_pct) {
+            prefs.zoom_pct = self.settings.default_page_zoom_pct;
+        }
         let mut s = TrackerBlocker::site_prefs_injection_snippet(&prefs);
-        if !prefs.compat_mode {
+        let shield_active = !prefs.compat_mode && self.blocker.is_enabled() && !self.blocker.is_host_allowlisted(&host);
+        if shield_active {
             s.push('\n');
             s.push_str(&self.blocker.block_script_snippet());
+            let cosmetic_css = self.blocker.cosmetic_css_for_host(&host);
+            if !cosmetic_css.is_empty() {
+                let css_json = serde_json::to_string(&cosmetic_css).unwrap_or_else(|_| "\"\"".to_string());
+                s.push_str(&format!(
+                    "\ntry {{ const cs = document.getElementById('vela-cosmetic') || document.createElement('style'); cs.id = 'vela-cosmetic'; cs.textContent = {css_json}; (document.head || document.documentElement).appendChild(cs); }} catch {{}}\n"
+                ));
+            }
+        } else {
+            s.push_str("\nwindow.__velaShieldOff = true;\n");
+        }
+        if !prefs.compat_mode {
             let reject_on = self.settings.cookie_reject_enabled && prefs.cookie_reject;
             let reject_js = self.blocker.cookie_autoconsent_snippet(reject_on);
             if !reject_js.is_empty() {
                 s.push('\n');
                 s.push_str(&reject_js);
+            }
+        }
+        if self.settings.autoplay_policy == "muted" {
+            s.push_str("\n(function(){const m=()=>{document.querySelectorAll('video,audio').forEach(el=>{if(el.autoplay&&!el.dataset.velaUserPlay)el.muted=true;});};m();document.addEventListener('DOMContentLoaded',m,{once:true});document.addEventListener('play',(e)=>{if(e.target&&e.target.tagName==='VIDEO'&&!e.isTrusted&&!e.target.dataset.velaUserPlay)e.target.muted=true;},true);document.addEventListener('pointerdown',()=>{document.querySelectorAll('video,audio').forEach(el=>{el.dataset.velaUserPlay='1';});},{capture:true,passive:true});})();\n");
+        } else if self.settings.autoplay_policy == "block" {
+            s.push_str("\n(function(){let userInteracted=false;document.addEventListener('pointerdown',()=>{userInteracted=true;},{capture:true,passive:true});document.addEventListener('keydown',()=>{userInteracted=true;},{capture:true,passive:true});document.addEventListener('play',(e)=>{if(!userInteracted&&e.target&&(e.target.tagName==='VIDEO'||e.target.tagName==='AUDIO')){try{e.target.pause();}catch{}}},true);})();\n");
+        }
+        #[cfg(not(target_os = "windows"))]
+        if !host.is_empty() {
+            let denied: Vec<String> = self
+                .perm_cache
+                .lock()
+                .ok()
+                .map(|m| {
+                    m.iter()
+                        .filter(|((h, _), v)| h == &host && v.as_str() == "deny")
+                        .map(|((_, p), _)| p.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !denied.is_empty() {
+                let dj = serde_json::to_string(&denied).unwrap_or_else(|_| "[]".to_string());
+                s.push_str(&format!(
+                    "\n(function(){{const d=new Set({dj});if(d.has('geolocation')&&navigator.geolocation){{navigator.geolocation.getCurrentPosition=(_,e)=>e&&e({{code:1,message:'Blocked by Vela Site Permissions'}});navigator.geolocation.watchPosition=(_,e)=>{{if(e)e({{code:1,message:'Blocked by Vela Site Permissions'}});return 0;}};}}if(d.has('notifications')&&window.Notification){{try{{Object.defineProperty(Notification,'permission',{{get:()=>'denied'}});Notification.requestPermission=()=>Promise.resolve('denied');}}catch{{}}}}if((d.has('camera')||d.has('microphone'))&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){{const o=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=(c)=>{{if((d.has('camera')&&c&&c.video)||(d.has('microphone')&&c&&c.audio))return Promise.reject(new DOMException('Blocked by Vela Site Permissions','NotAllowedError'));return o(c);}};}}if(d.has('clipboard')&&navigator.clipboard){{navigator.clipboard.readText=()=>Promise.reject(new DOMException('Blocked by Vela Site Permissions','NotAllowedError'));}}}})();\n"
+                ));
             }
         }
         if let Ok(scripts) = self.db.list_user_scripts() {
@@ -1362,123 +1461,266 @@ impl VelaState {
                 s.push_str(&extra);
             }
         }
-        s.push_str(
+        let offer_save = if self.settings.password_offer_save { "true" } else { "false" };
+        let offer_fill = if self.settings.password_autofill { "true" } else { "false" };
+        s.push_str(&format!(
             r#"
-(function(){
+(function(){{
   if (window.__velaHooksInstalled) return;
   window.__velaHooksInstalled = true;
-  document.addEventListener("pointerdown", () => {
-    if (window.ipc && typeof window.ipc.postMessage === "function") {
-      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "dismiss_popups" })); } catch {}
-    }
-  }, { capture: true, passive: true });
-  document.addEventListener("click", (e) => {
-    if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+  document.addEventListener("pointerdown", () => {{
+    if (window.ipc && typeof window.ipc.postMessage === "function") {{
+      try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "dismiss_popups" }})); }} catch {{}}
+    }}
+  }}, {{ capture: true, passive: true }});
+  document.addEventListener("click", (e) => {{
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-    if (a && /^https?:\/\//i.test(a.href) && window.ipc && typeof window.ipc.postMessage === "function") {
+    if (a && /^mailto:/i.test(a.getAttribute("href") || "") && window.ipc && typeof window.ipc.postMessage === "function") {{
       e.preventDefault();
       e.stopPropagation();
-      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "peek_link", url: a.href })); } catch {}
-    }
-  }, true);
+      try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "mailto", url: a.getAttribute("href") }})); }} catch {{}}
+      return;
+    }}
+    if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (a && /^https?:\/\//i.test(a.href) && window.ipc && typeof window.ipc.postMessage === "function") {{
+      e.preventDefault();
+      e.stopPropagation();
+      try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "peek_link", url: a.href }})); }} catch {{}}
+    }}
+  }}, true);
   window.__velaSyncEnabled = false;
   window.__velaSyncIgnore = false;
-  window.__velaSyncScroll = (on) => { window.__velaSyncEnabled = Boolean(on); };
+  window.__velaSyncScroll = (on) => {{ window.__velaSyncEnabled = Boolean(on); }};
   let scrollTimer = 0;
-  window.addEventListener("scroll", () => {
+  window.addEventListener("scroll", () => {{
     if (!window.__velaSyncEnabled || window.__velaSyncIgnore) return;
     if (scrollTimer) return;
-    scrollTimer = setTimeout(() => {
+    scrollTimer = setTimeout(() => {{
       scrollTimer = 0;
       const max = Math.max(1, (document.documentElement.scrollHeight || 0) - window.innerHeight);
       const ratio = Math.min(1, Math.max(0, window.scrollY / max));
-      if (window.ipc && typeof window.ipc.postMessage === "function") {
-        try { window.ipc.postMessage(JSON.stringify({ vela_internal: "sync_scroll", ratio })); } catch {}
-      }
-    }, 45);
-  }, { passive: true });
+      if (window.ipc && typeof window.ipc.postMessage === "function") {{
+        try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "sync_scroll", ratio }})); }} catch {{}}
+      }}
+    }}, 45);
+  }}, {{ passive: true }});
   window.__velaErrCount = 0;
   window.__velaBrokenSent = false;
-  const onRuntimeErr = () => {
+  const onRuntimeErr = () => {{
     window.__velaErrCount++;
-    if (window.__velaErrCount >= 3 && !window.__velaBrokenSent && window.ipc && typeof window.ipc.postMessage === "function") {
+    if (window.__velaErrCount >= 3 && !window.__velaBrokenSent && window.ipc && typeof window.ipc.postMessage === "function") {{
       window.__velaBrokenSent = true;
-      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "page_broken", url: location.href, errors: window.__velaErrCount })); } catch {}
-    }
-  };
+      try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "page_broken", url: location.href, errors: window.__velaErrCount }})); }} catch {{}}
+    }}
+  }};
   window.addEventListener("error", onRuntimeErr);
   window.addEventListener("unhandledrejection", onRuntimeErr);
   window.__velaLinkToRight = false;
-  window.__velaSetLinkToRight = (on) => { window.__velaLinkToRight = Boolean(on); };
-  document.addEventListener("click", (e) => {
+  window.__velaSetLinkToRight = (on) => {{ window.__velaLinkToRight = Boolean(on); }};
+  document.addEventListener("click", (e) => {{
     if (!window.__velaLinkToRight || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-    if (a && /^https?:\/\//i.test(a.href) && window.ipc && typeof window.ipc.postMessage === "function") {
+    if (a && /^https?:\/\//i.test(a.href) && window.ipc && typeof window.ipc.postMessage === "function") {{
       e.preventDefault();
       e.stopPropagation();
-      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "link_to_right", url: a.href })); } catch {}
-    }
-  }, true);
-  const ensureHoverPill = () => {
+      try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "link_to_right", url: a.href }})); }} catch {{}}
+    }}
+  }}, true);
+  const ensureHoverPill = () => {{
     let el = document.getElementById("vela-hover-url");
-    if (!el && document.documentElement) {
+    if (!el && document.documentElement) {{
       el = document.createElement("div");
       el.id = "vela-hover-url";
       el.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483645;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 9px;border-radius:6px;background:rgba(15,15,15,0.9);color:#f6f1e7;font:600 11px/1.2 system-ui,sans-serif;pointer-events:none;opacity:0;transition:opacity 100ms;";
       document.documentElement.appendChild(el);
-    }
+    }}
     return el;
-  };
-  document.addEventListener("mouseover", (e) => {
+  }};
+  document.addEventListener("mouseover", (e) => {{
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     const el = ensureHoverPill();
     if (!el) return;
-    if (a && /^https?:\/\//i.test(a.href)) { el.textContent = a.href; el.style.opacity = "1"; }
+    if (a && /^https?:\/\//i.test(a.href)) {{ el.textContent = a.href; el.style.opacity = "1"; }}
     else el.style.opacity = "0";
-  }, { passive: true });
-  document.addEventListener("mouseout", (e) => {
-    if (e.target && e.target.closest && e.target.closest("a[href]")) {
+  }}, {{ passive: true }});
+  document.addEventListener("mouseout", (e) => {{
+    if (e.target && e.target.closest && e.target.closest("a[href]")) {{
       const el = document.getElementById("vela-hover-url");
       if (el) el.style.opacity = "0";
-    }
-  }, { passive: true });
-  const reportLogin = () => {
-    if (document.querySelector('input[type="password"]') && window.ipc && typeof window.ipc.postMessage === "function") {
-      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "login_form", origin: location.href })); } catch {}
-    }
-  };
-  setTimeout(reportLogin, 600);
-  document.addEventListener("submit", (e) => {
-    const f = e.target;
-    if (!f || !f.querySelector || !window.ipc || typeof window.ipc.postMessage !== "function") return;
-    const pw = f.querySelector('input[type="password"]');
-    if (!pw || !pw.value) return;
-    const u = f.querySelector('input[type="email"],input[name*="user" i],input[name*="mail" i],input[type="text"]');
-    try { window.ipc.postMessage(JSON.stringify({ vela_internal: "login_submit", origin: location.href, username: (u && u.value) || "", password: pw.value })); } catch {}
-  }, true);
-})();
-"#,
-        );
+    }}
+  }}, {{ passive: true }});
+  if ({offer_fill}) {{
+    let reportedForm = false;
+    const reportLogin = () => {{
+      if (reportedForm) return;
+      if (document.querySelector('input[type="password"]') && window.ipc && typeof window.ipc.postMessage === "function") {{
+        reportedForm = true;
+        try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "login_form", origin: location.href }})); }} catch {{}}
+      }}
+    }};
+    setTimeout(reportLogin, 600);
+    setTimeout(reportLogin, 1800);
+    try {{
+      let moTimer = 0;
+      const mo = new MutationObserver(() => {{
+        if (reportedForm || moTimer) return;
+        moTimer = setTimeout(() => {{ moTimer = 0; reportLogin(); }}, 350);
+      }});
+      mo.observe(document.documentElement, {{ childList: true, subtree: true }});
+    }} catch {{}}
+  }}
+  if ({offer_save}) {{
+    let lastCredKey = "";
+    const captureCreds = (scope) => {{
+      const root = scope && scope.querySelector ? scope : document;
+      const pw = root.querySelector('input[type="password"]');
+      if (!pw || !pw.value) return;
+      const u = root.querySelector('input[type="email"],input[name*="user" i],input[name*="mail" i],input[name*="login" i],input[type="text"]');
+      const user = (u && u.value) || "";
+      const key = location.origin + "|" + user + "|" + pw.value.length;
+      if (key === lastCredKey) return;
+      lastCredKey = key;
+      if (window.ipc && typeof window.ipc.postMessage === "function") {{
+        try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "login_submit", origin: location.href, username: user, password: pw.value }})); }} catch {{}}
+      }}
+    }};
+    document.addEventListener("submit", (e) => captureCreds(e.target), true);
+    document.addEventListener("keydown", (e) => {{
+      if (e.key === "Enter" && e.target && e.target.type === "password") {{
+        captureCreds(e.target.form || document);
+      }}
+    }}, true);
+  }}
+}})();
+"#
+        ));
         #[cfg(not(target_os = "windows"))]
-        s.push_str(
-            r#"
-(function(){
+        {
+            let sc_json = serde_json::to_string(&self.settings.shortcuts).unwrap_or_else(|_| "{}".to_string());
+            s.push_str(&format!(
+                r#"
+(function(){{
+  if (window.__velaCtxMenuInstalled) return;
+  window.__velaCtxMenuInstalled = true;
+  let hostEl = null;
+  const closeMenu = () => {{ if (hostEl) {{ hostEl.remove(); hostEl = null; }} }};
+  const send = (cmd, extra) => {{
+    closeMenu();
+    if (window.ipc && typeof window.ipc.postMessage === "function") {{
+      try {{ window.ipc.postMessage(JSON.stringify(Object.assign({{ vela_internal: "page_ctx", cmd, page_url: location.href }}, extra || {{}}))); }} catch {{}}
+    }}
+  }};
+  document.addEventListener("click", closeMenu, true);
+  document.addEventListener("scroll", closeMenu, {{ capture: true, passive: true }});
+  window.addEventListener("blur", closeMenu);
+  window.addEventListener("keydown", (e) => {{ if (e.key === "Escape") closeMenu(); }}, true);
+  document.addEventListener("contextmenu", (e) => {{
+    if (e.defaultPrevented || e.shiftKey) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    const a = t && t.closest ? t.closest("a[href]") : null;
+    const img = t && t.closest ? t.closest("img[src]") : null;
+    const sel = String(window.getSelection ? window.getSelection().toString() : "").trim();
+    const linkUrl = a && /^https?:\/\//i.test(a.href) ? a.href : "";
+    const imgUrl = img && /^(https?:|data:image)/i.test(img.currentSrc || img.src || "") ? (img.currentSrc || img.src) : "";
+    e.preventDefault();
+    closeMenu();
+    const items = [];
+    if (linkUrl) {{
+      items.push({{ label: "Open Link in New Tab", fn: () => send("open_link_tab", {{ url: linkUrl }}) }});
+      items.push({{ label: "Open Link in Split View", fn: () => send("open_link_split", {{ url: linkUrl }}) }});
+      items.push({{ label: "Peek Preview", fn: () => send("peek_link", {{ url: linkUrl }}) }});
+      items.push({{ label: "Copy Link Address", fn: () => send("copy_link", {{ url: linkUrl }}) }});
+      items.push({{ label: "Copy Clean Link", fn: () => send("copy_clean_link", {{ url: linkUrl }}) }});
+      items.push({{ sep: true }});
+    }}
+    if (imgUrl) {{
+      items.push({{ label: "Save Image As...", fn: () => send("save_image", {{ img_url: imgUrl }}) }});
+      items.push({{ label: "Copy Image", fn: () => send("copy_image", {{ img_url: imgUrl }}) }});
+      items.push({{ label: "Copy Image Address", fn: () => send("copy_link", {{ url: imgUrl }}) }});
+      items.push({{ label: "Open Image in New Tab", fn: () => send("open_link_tab", {{ url: imgUrl }}) }});
+      items.push({{ sep: true }});
+    }}
+    if (sel) {{
+      const shortSel = sel.length > 26 ? sel.slice(0, 26) + "..." : sel;
+      items.push({{ label: "Copy", fn: () => {{ try {{ navigator.clipboard.writeText(sel); }} catch {{ send("copy_text", {{ selection: sel }}); }} closeMenu(); }} }});
+      items.push({{ label: 'Search Web for "' + shortSel + '"', fn: () => send("search_selection", {{ selection: sel }}) }});
+      items.push({{ label: "Clip Selection to Note", fn: () => send("clip_selection", {{ selection: sel.slice(0, 3000) }}) }});
+      items.push({{ sep: true }});
+    }}
+    items.push({{ label: "Back", fn: () => send("back") }});
+    items.push({{ label: "Forward", fn: () => send("forward") }});
+    items.push({{ label: "Reload", fn: () => send("reload") }});
+    items.push({{ sep: true }});
+    items.push({{ label: "Save Page As...", fn: () => send("save_page") }});
+    items.push({{ label: "Print / Export PDF...", fn: () => send("print") }});
+    items.push({{ label: "Inspect Element", fn: () => send("inspect") }});
+    hostEl = document.createElement("div");
+    hostEl.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
+    const shadow = hostEl.attachShadow({{ mode: "open" }});
+    const style = document.createElement("style");
+    style.textContent = ".m{{position:fixed;min-width:210px;padding:6px;border-radius:10px;background:#171614;color:#f6f1e7;border:1px solid rgba(246,241,231,0.22);box-shadow:0 16px 40px rgba(0,0,0,0.52);font:600 12px/1.3 system-ui,-apple-system,sans-serif;pointer-events:auto;display:flex;flex-direction:column;gap:1px;}}button{{all:unset;display:flex;align-items:center;padding:7px 10px;border-radius:6px;cursor:pointer;color:#f6f1e7;white-space:nowrap;}}button:hover{{background:rgba(255,75,10,0.24);color:#ffffff;}}.sep{{height:1px;background:rgba(246,241,231,0.14);margin:3px 6px;}}";
+    const menu = document.createElement("div");
+    menu.className = "m";
+    for (const it of items) {{
+      if (it.sep) {{ const s = document.createElement("div"); s.className = "sep"; menu.appendChild(s); continue; }}
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = it.label;
+      b.addEventListener("mousedown", (ev) => ev.stopPropagation());
+      b.addEventListener("click", (ev) => {{ ev.stopPropagation(); it.fn(); }});
+      menu.appendChild(b);
+    }}
+    shadow.appendChild(style);
+    shadow.appendChild(menu);
+    document.documentElement.appendChild(hostEl);
+    const mw = menu.offsetWidth || 220;
+    const mh = menu.offsetHeight || 240;
+    menu.style.left = Math.max(8, Math.min(e.clientX, window.innerWidth - mw - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - mh - 8)) + "px";
+  }}, false);
+}})();
+(function(){{
   if (window.__velaShortcutBridgeInstalled) return;
   window.__velaShortcutBridgeInstalled = true;
-  window.addEventListener("keydown", (e) => {
+  const customMap = {sc_json};
+  const fmt = (e) => {{
+    const p = [];
+    if (e.metaKey) p.push("Cmd");
+    if (e.ctrlKey) p.push("Ctrl");
+    if (e.altKey) p.push("Alt");
+    if (e.shiftKey) p.push("Shift");
+    const k = (e.key || "").length === 1 ? e.key.toUpperCase() : e.key;
+    if (k && !["Meta","Control","Alt","Shift"].includes(k)) p.push(k);
+    return p.join("+").toLowerCase();
+  }};
+  window.addEventListener("keydown", (e) => {{
     if (!window.ipc || typeof window.ipc.postMessage !== "function") return;
+    const combo = fmt(e);
+    for (const [act, raw] of Object.entries(customMap || {{}})) {{
+      if (raw && String(raw).trim().toLowerCase().replace(/⌘/g,"cmd").replace(/⌥/g,"alt").replace(/⇧/g,"shift").replace(/⌃/g,"ctrl").replace(/\s+/g,"") === combo) {{
+        e.preventDefault();
+        e.stopPropagation();
+        try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "shortcut", cmd: act }})); }} catch {{}}
+        return;
+      }}
+    }}
     const k = (e.key || "").toLowerCase();
     const code = e.code || "";
     let cmd = null;
-    if ((e.ctrlKey || e.metaKey) && e.altKey) {
+    if ((e.ctrlKey || e.metaKey) && e.altKey) {{
       if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") cmd = "ui_zoom_in";
       else if (k === "-" || k === "_" || code === "Minus" || code === "NumpadSubtract") cmd = "ui_zoom_out";
       else if (k === "0" || code === "Digit0" || code === "Numpad0") cmd = "ui_zoom_reset";
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      else if (k === "r" || code === "KeyR") cmd = "hard_reload";
+      else if (k === "j" || code === "KeyJ") cmd = "open_console";
+    }} else if ((e.ctrlKey || e.metaKey) && !e.altKey) {{
       if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") cmd = "zoom_in";
-      else if (k === "-" || code === "Minus" || code === "NumpadSubtract") cmd = "zoom_out";
+      else if (k === "-" || k === "_" || code === "Minus" || code === "NumpadSubtract") cmd = "zoom_out";
       else if (!e.shiftKey && (k === "0" || code === "Digit0" || code === "Numpad0")) cmd = "zoom_reset";
       else if (!e.shiftKey && k === "l") cmd = "focus_url";
+      else if (!e.shiftKey && k === "o") cmd = "open_file";
+      else if (!e.shiftKey && k === "s") cmd = "save_page_as";
       else if (!e.shiftKey && k === "t") cmd = "new_tab";
       else if (e.shiftKey && k === "t") cmd = "reopen_closed";
       else if (!e.shiftKey && k === "w") cmd = "close_tab";
@@ -1492,18 +1734,21 @@ impl VelaState {
       else if (e.shiftKey && k === "e") cmd = "switch_engine";
       else if (e.shiftKey && k === "n") cmd = "toggle_notes";
       else if (e.shiftKey && k === "p") cmd = "toggle_private_space";
+      else if (e.shiftKey && k === "i") cmd = "inspect_element";
+      else if (e.shiftKey && k === "j") cmd = "open_console";
       else if (e.shiftKey && e.key === "\\") cmd = "all_tabs";
       else if (!e.shiftKey && /^[1-9]$/.test(k)) cmd = "tab_" + k;
-    }
-    if (cmd) {
+    }}
+    if (cmd) {{
       e.preventDefault();
       e.stopPropagation();
-      try { window.ipc.postMessage(JSON.stringify({ vela_internal: "shortcut", cmd })); } catch {}
-    }
-  }, true);
-})();
-"#,
-        );
+      try {{ window.ipc.postMessage(JSON.stringify({{ vela_internal: "shortcut", cmd }})); }} catch {{}}
+    }}
+  }}, true);
+}})();
+"#
+            ));
+        }
         s
     }
 
@@ -1548,7 +1793,17 @@ impl VelaState {
             return Err("tab not found".to_string());
         };
         let url = self.tabs[idx].url.clone();
-        let engine = self.tabs[idx].engine;
+        let mut engine = self.tabs[idx].engine;
+        if engine == CoreEngine::Firefox && !self.firefox_available {
+            engine = CoreEngine::Chrome;
+            self.tabs[idx].engine = CoreEngine::Chrome;
+            let _ = self.db.upsert_tab(&self.tabs[idx]);
+            self.push_js(
+                &self.sidebar_wv,
+                "toast",
+                json!({ "message": format!("Firefox is not installed; opened in {}", primary_core_label()) }),
+            );
+        }
         let space_id = self.tabs[idx].space_id.clone();
         let is_private = space_id == PRIVATE_SPACE_ID;
         let now = Utc::now().timestamp_millis();
@@ -1576,20 +1831,32 @@ impl VelaState {
                 let proxy_dl_s = self.proxy.clone();
                 let proxy_dl_c = self.proxy.clone();
                 let proxy_ipc = self.proxy.clone();
-                let dl_base = dirs::download_dir().unwrap_or_else(|| self.data_dir.join("downloads"));
+                let dl_cfg = Arc::clone(&self.download_config);
                 let blocker = Arc::clone(&self.blocker);
+                let cur_page_url = Arc::new(Mutex::new(url.clone()));
+                let cur_page_nav = Arc::clone(&cur_page_url);
                 let init_js = self.build_combined_init_script(&url);
                 let target = if url.is_empty() { "about:blank".to_string() } else { url.clone() };
+                let autoplay_on = self.settings.autoplay_policy == "allow";
 
                 let mut builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
                     .with_url(&target)
+                    .with_autoplay(autoplay_on)
                     .with_initialization_script(&init_js)
                     .with_document_title_changed_handler(move |title| {
                         let _ = proxy_t.send_event(UserEvent::TabTitle { tab_id: tid_title.clone(), title });
                     })
                     .with_navigation_handler(move |next_url| {
-                        if blocker.should_block(&next_url, None) {
+                        if next_url.to_ascii_lowercase().starts_with("mailto:") {
+                            let _ = proxy_n.send_event(UserEvent::MailtoLink { url: next_url });
                             return false;
+                        }
+                        let page_ref = cur_page_nav.lock().ok().map(|g| g.clone());
+                        if blocker.should_block(&next_url, page_ref.as_deref()) {
+                            return false;
+                        }
+                        if let Ok(mut g) = cur_page_nav.lock() {
+                            *g = next_url.clone();
                         }
                         let _ = proxy_n.send_event(UserEvent::TabNavigated { tab_id: tid_nav.clone(), url: next_url });
                         true
@@ -1601,6 +1868,11 @@ impl VelaState {
                         wry::NewWindowResponse::Deny
                     })
                     .with_download_started_handler(move |dl_url, dl_path| {
+                        let (dl_base, ask_each) = dl_cfg
+                            .lock()
+                            .ok()
+                            .map(|g| (g.0.clone(), g.1))
+                            .unwrap_or_else(|| (dirs::download_dir().unwrap_or_else(|| PathBuf::from(".")), false));
                         let _ = std::fs::create_dir_all(&dl_base);
                         let fname = dl_path
                             .file_name()
@@ -1612,12 +1884,23 @@ impl VelaState {
                                     .filter(|s| !s.is_empty())
                             })
                             .unwrap_or_else(|| format!("download-{}", Utc::now().timestamp()));
-                        let final_dest = dl_base.join(&fname);
-                        let part_dest = dl_base.join(format!("{fname}.download"));
-                        *dl_path = part_dest.clone();
+                        let final_dest = if ask_each {
+                            let Some(chosen) = platform::save_path_native(&fname, Some(&dl_base), "Save Download As") else {
+                                return false;
+                            };
+                            PathBuf::from(chosen)
+                        } else {
+                            dl_base.join(&fname)
+                        };
+                        let final_name = final_dest
+                            .file_name()
+                            .map(|f| f.to_string_lossy().to_string())
+                            .unwrap_or(fname);
+                        let part_dest = PathBuf::from(format!("{}.download", final_dest.to_string_lossy()));
+                        *dl_path = part_dest;
                         let _ = proxy_dl_s.send_event(UserEvent::DownloadStarted {
                             url: dl_url,
-                            filename: fname,
+                            filename: final_name,
                             path: final_dest.to_string_lossy().to_string(),
                         });
                         true
@@ -1724,6 +2007,33 @@ impl VelaState {
                                 "dismiss_popups" => {
                                     let _ = proxy_ipc.send_event(UserEvent::DismissPopups);
                                 }
+                                "mailto" => {
+                                    if let Some(u) = v.get("url").and_then(|x| x.as_str()) {
+                                        let _ = proxy_ipc.send_event(UserEvent::MailtoLink { url: u.to_string() });
+                                    }
+                                }
+                                "page_ctx" => {
+                                    let cmd = v.get("cmd").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    if !cmd.is_empty() {
+                                        let _ = proxy_ipc.send_event(UserEvent::PageContextAction {
+                                            tab_id: tid_ipc.clone(),
+                                            cmd,
+                                            url: v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                            img_url: v.get("img_url").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                            selection: v.get("selection").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                            page_url: v.get("page_url").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                        });
+                                    }
+                                }
+                                "save_page_html" => {
+                                    let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("page").to_string();
+                                    let html = v.get("html").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                    let _ = proxy_ipc.send_event(UserEvent::SavePageHtml {
+                                        tab_id: tid_ipc.clone(),
+                                        title,
+                                        html,
+                                    });
+                                }
                                 "shortcut" => {
                                     if let Some(cmd) = v.get("cmd").and_then(|x| x.as_str())
                                         && !cmd.is_empty()
@@ -1736,6 +2046,11 @@ impl VelaState {
                             }
                         }
                     });
+
+                #[cfg(target_os = "macos")]
+                {
+                    builder = builder.with_user_agent(SAFARI_UA);
+                }
 
                 // Per-Space Session Containers + ephemeral InPrivate Space (same WebContext, 0 extra browser processes)
                 if is_private {
@@ -1759,7 +2074,7 @@ impl VelaState {
                     },
                     None,
                 )
-                .map_err(|e| format!("Chrome Core WebView error: {e}"))?;
+                .map_err(|e| format!("{} WebView error: {e}", primary_core_label()))?;
 
                 let p_sc = self.proxy.clone();
                 platform::webview_attach_accelerators(
@@ -1789,7 +2104,7 @@ impl VelaState {
                     .take(2)
                     .map(|s| (s.id.clone(), s.name.clone()))
                     .collect();
-                platform::webview_attach_context_menu(&wv, cm_spaces, move |action| {
+                platform::webview_attach_context_menu(&wv, cm_spaces, self.firefox_available, move |action| {
                     let _ = p_cm.send_event(UserEvent::WebContextMenu(action));
                 });
 
@@ -1867,8 +2182,18 @@ impl VelaState {
         if self.overlay_view.take().is_some() {
             self.overlay_wv = None;
         }
+        if self.settings.auto_pip_on_tab_switch
+            && let Some(prev_id) = self.active_tab_id.clone()
+            && prev_id != tab_id
+        {
+            self.eval_on_tab(
+                &prev_id,
+                "try{const v=Array.from(document.querySelectorAll('video')).find(x=>!x.paused&&!x.ended);if(v){if(typeof v.webkitSetPresentationMode==='function'){v.webkitSetPresentationMode('picture-in-picture');}else if(typeof v.requestPictureInPicture==='function'&&document.pictureInPictureElement!==v){v.requestPictureInPicture().catch(()=>{});}}}catch{}",
+            );
+        }
         self.ensure_tab_loaded(tab_id, window, #[cfg(target_os = "linux")] gtk_fixed)?;
         self.active_tab_id = Some(tab_id.to_string());
+        let _ = self.db.set_setting_raw("last_active_tab_id", tab_id);
         if self.split.active {
             self.split.primary_tab_id = Some(tab_id.to_string());
         }
@@ -1918,11 +2243,22 @@ impl VelaState {
         #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
     ) -> Result<String, String> {
         let engines = self.db.list_search_engines().unwrap_or_default();
-        let resolved = if url.is_empty() {
+        let mut resolved = if url.is_empty() {
             "about:blank".to_string()
         } else {
             vela_core::db::resolve_omnibox_input(url, &engines)
         };
+        if self.settings.https_first && resolved.starts_with("http://") {
+            let host = normalize_host(&resolved);
+            let is_local = host.is_empty()
+                || host == "localhost"
+                || host == "127.0.0.1"
+                || host == "[::1]"
+                || host.ends_with(".local");
+            if !is_local {
+                resolved = format!("https://{}", &resolved["http://".len()..]);
+            }
+        }
         if self.is_focus_blocked(&resolved) {
             let h = normalize_host(&resolved);
             self.push_js(
@@ -1933,7 +2269,7 @@ impl VelaState {
             return Err(format!("Blocked by Focus Mode: {h}"));
         }
         let mut target_space = self.active_space_id.clone();
-        let eng = if let Some(explicit) = engine {
+        let mut eng = if let Some(explicit) = engine {
             explicit
         } else if let Some(rule) = match_domain_route(&resolved, &self.domain_routes).cloned() {
             if let Some(ref sp_id) = rule.space_id
@@ -1942,7 +2278,7 @@ impl VelaState {
                 target_space = sp_id.clone();
                 self.active_space_id = sp_id.clone();
             }
-            let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { "Chrome Core" };
+            let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { primary_core_label() };
             self.push_js(
                 &self.sidebar_wv,
                 "toast",
@@ -1952,6 +2288,14 @@ impl VelaState {
         } else {
             self.settings.default_engine
         };
+        if eng == CoreEngine::Firefox && !self.firefox_available {
+            eng = CoreEngine::Chrome;
+            self.push_js(
+                &self.sidebar_wv,
+                "toast",
+                json!({ "message": format!("Firefox is not installed; opened in {}", primary_core_label()) }),
+            );
+        }
         let id = format!("tab-{}", Uuid::new_v4());
         let now = Utc::now().timestamp_millis();
         let tab = Tab {
@@ -2380,6 +2724,7 @@ impl VelaState {
 
         let content_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_url(&resolved)
+            .with_autoplay(self.settings.autoplay_policy == "allow")
             .with_bounds(Rect {
                 position: LogicalPosition::new(0.0, bar_h).into(),
                 size: LogicalSize::new(w, h - bar_h).into(),
@@ -2394,7 +2739,10 @@ impl VelaState {
                 .map_err(|e| e.to_string())?
         };
         #[cfg(target_os = "macos")]
-        let content_wv = content_builder.build_as_child(&fw).map_err(|e| e.to_string())?;
+        let content_wv = content_builder
+            .with_user_agent(SAFARI_UA)
+            .build_as_child(&fw)
+            .map_err(|e| e.to_string())?;
         #[cfg(target_os = "linux")]
         let content_wv = {
             use wry::WebViewBuilderExtUnix;
