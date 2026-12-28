@@ -1636,13 +1636,124 @@ def main():
         page.fill("#set-search", "zoom")
         page.wait_for_timeout(20)
         vis_rows = page.evaluate("() => [...document.querySelectorAll('.ov-body .data-row')].filter(r => !r.classList.contains('hidden')).map(r => r.innerText)")
-        assert any("Interface Zoom" in t for t in vis_rows) and len(vis_rows) <= 3, f"Settings search 'zoom' did not filter cleanly: {len(vis_rows)}"
+        assert any("Interface Zoom" in t for t in vis_rows) and len(vis_rows) <= 5, f"Settings search 'zoom' did not filter cleanly: {len(vis_rows)}"
         page.fill("#set-search", "")
         page.wait_for_timeout(15)
         page.evaluate("window.__posted = []")
         page.click("[data-pick-target='vb-path']")
         page.wait_for_timeout(15)
         assert any(m.get("action") == "pick_file" and m.get("target_id") == "vb-path" for m in page.evaluate("window.__posted")), "Browse button did not post pick_file"
+
+        # Unified Settings Rail QA: General > Themes > Extensions > Memory > Privacy > Back > X
+        page.set_viewport_size({"width": 1120, "height": 820})
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector(".settings-rail")
+        assert page.locator("[data-settings-open]").count() == 0, "Found forbidden data-settings-open in Settings rail"
+        assert page.locator(".settings-rail-title").count() == 0, "Duplicate .settings-rail-title should be removed"
+        assert page.locator(".settings-main h1.ov-title").count() == 0, "Duplicate h1.ov-title Settings heading should be removed"
+        assert page.inner_text(".ov-page-crumb").strip() == "Settings", "Expected single Settings crumb"
+        assert page.locator(".settings-layout .animate-in").count() == 0, "No full-page animate-in allowed inside Settings layout"
+        assert page.locator(".settings-cat-btn").count() == 11, f"Expected 11 rail buttons (8 core + 3 embedded), got {page.locator('.settings-cat-btn').count()}"
+        page.evaluate("window.__railRef = document.querySelector('.settings-rail'); window.__railRect = window.__railRef.getBoundingClientRect().toJSON();")
+        initial_rail_rect = page.evaluate("window.__railRect")
+
+        def assert_rail_unchanged(step_name):
+            chk = page.evaluate("""() => {
+              const r = document.querySelector('.settings-rail');
+              if (!r) return { ok: false, reason: 'missing rail' };
+              const sameNode = r === window.__railRef;
+              const rect = r.getBoundingClientRect();
+              const prev = window.__railRect;
+              const moved = Math.abs(rect.x - prev.x) > 1 || Math.abs(rect.y - prev.y) > 1 || Math.abs(rect.width - prev.width) > 1 || Math.abs(rect.height - prev.height) > 1;
+              const act = [...r.querySelectorAll('.settings-cat-btn.active')].map(b => b.dataset.setCat);
+              const anim = document.querySelectorAll('.settings-layout .animate-in').length;
+              return { ok: sameNode && !moved && act.length === 1 && anim === 0, sameNode, moved, act, anim, rect: rect.toJSON() };
+            }""")
+            assert chk["ok"], f"Rail changed at {step_name}: {chk} (initial={initial_rail_rect})"
+            return chk["act"][0]
+
+        assert assert_rail_unchanged("General") == "set-sec-general"
+        # General -> Themes (scroll Themes and verify scroll memory later)
+        page.click("[data-set-cat='themes']")
+        page.wait_for_selector("#ct-save")
+        assert assert_rail_unchanged("Themes") == "themes"
+        page.evaluate("document.getElementById('settings-main').scrollTop = 180;")
+        # Themes -> Extensions (shows heading immediately even before extensions_data)
+        page.click("[data-set-cat='extensions']")
+        page.wait_for_selector("#us-save-btn")
+        assert assert_rail_unchanged("Extensions") == "extensions"
+        # Extensions -> Memory
+        page.click("[data-set-cat='ram']")
+        page.wait_for_selector("#ram-trim-all")
+        assert assert_rail_unchanged("Memory") == "ram"
+        # Memory -> Privacy
+        page.click("[data-set-cat='set-sec-privacy']")
+        page.wait_for_selector("#set-adblock")
+        assert assert_rail_unchanged("Privacy") == "set-sec-privacy"
+        # Back via #ov-back -> Memory, then host settings_back -> Extensions -> Themes (scroll restored!)
+        page.click("#ov-back")
+        page.wait_for_selector("#ram-trim-all")
+        assert assert_rail_unchanged("Back->Memory") == "ram"
+        page.evaluate("window.__velaReceive({ event: 'settings_back', data: {} })")
+        page.wait_for_selector("#us-save-btn")
+        assert assert_rail_unchanged("Back->Extensions") == "extensions"
+        page.click("#ov-back")
+        page.wait_for_selector("#ct-save")
+        assert assert_rail_unchanged("Back->Themes") == "themes"
+        th_scroll = page.evaluate("document.getElementById('settings-main').scrollTop")
+        assert th_scroll >= 100, f"Expected Themes scrollTop remembered (>=100), got {th_scroll}"
+        # X closes Settings once
+        page.evaluate("window.__posted = []")
+        page.click("#ov-close")
+        page.wait_for_timeout(20)
+        close_posts = [m for m in page.evaluate("window.__posted") if m.get("action") == "close_overlay"]
+        assert len(close_posts) == 1, f"Expected close_overlay posted once, got {len(close_posts)}"
+
+        # Direct entry points (themes / extensions / ram) all mount unified Settings rail with matching active pill
+        for entry_view in ("themes", "extensions", "ram"):
+            page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: 'home' }} }})")
+            page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: '{entry_view}' }} }})")
+            page.wait_for_selector(".settings-rail")
+            act = page.evaluate("[...document.querySelectorAll('.settings-cat-btn.active')].map(b => b.dataset.setCat)")
+            assert act == [entry_view], f"Direct entry view={entry_view} active pill mismatch: {act}"
+
+        # Unified Settings search finds Themes, Extensions, Memory, and Privacy (no empty card)
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        for term, must_match in [
+            ("warm paper", "Warm Paper"),
+            ("dark reader", "Dark Reader Boost"),
+            ("ultra-low", "Ultra-Low"),
+            ("privacy", "HTTPS-First"),
+        ]:
+            page.fill("#set-search", term)
+            page.wait_for_timeout(20)
+            vis_text = page.evaluate("() => document.getElementById('settings-pane')?.innerText || ''")
+            assert must_match.lower() in vis_text.lower(), f"Settings search {term!r} missed {must_match!r}"
+        page.fill("#set-search", "")
+
+        # Narrow window (640x820): rail becomes horizontal top row with active item scrolled into view
+        page.set_viewport_size({"width": 640, "height": 820})
+        page.wait_for_timeout(30)
+        page.click("[data-set-cat='ram']")
+        page.wait_for_selector("#ram-trim-all")
+        page.wait_for_timeout(30)
+        narrow_chk = page.evaluate("""() => {
+          const r = document.querySelector('.settings-rail');
+          const b = r.querySelector("[data-set-cat='ram']");
+          const rr = r.getBoundingClientRect();
+          const br = b.getBoundingClientRect();
+          return {
+            dir: getComputedStyle(r).flexDirection,
+            visible: br.left >= rr.left - 2 && br.right <= rr.right + 2,
+            noOv: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+            rr, br
+          };
+        }""")
+        assert narrow_chk["dir"] == "row" and narrow_chk["visible"] and narrow_chk["noOv"], f"Narrow Settings rail check failed: {narrow_chk}"
+        page.set_viewport_size({"width": 1024, "height": 820})
+        checks.append("settings unified rail: General>Themes>Extensions>Memory>Privacy>Back>X + rail stability + scroll memory + search + narrow row OK")
+
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home', focus_search: false } })")
         page.wait_for_selector("#home-search")
         page.wait_for_timeout(30)

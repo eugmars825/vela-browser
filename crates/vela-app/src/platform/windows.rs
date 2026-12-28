@@ -689,6 +689,50 @@ pub fn webview_attach_navigation_error_handler(
         } else {
             String::new()
         };
+        let lower = src.to_ascii_lowercase();
+        if !src.is_empty()
+            && !lower.starts_with("about:")
+            && !lower.starts_with("data:")
+            && !lower.starts_with("vela:")
+        {
+            let reason = match status.0 {
+                1 => "SSL certificate common name is invalid.",
+                2 => "SSL certificate has expired.",
+                3 => "SSL client certificate contains errors.",
+                4 => "SSL certificate has been revoked.",
+                5 => "SSL certificate is invalid.",
+                6 => "The server could not be reached.",
+                7 => "Request timed out.",
+                8 => "The server returned an invalid response.",
+                9 => "The connection was aborted.",
+                10 => "The connection was reset.",
+                11 => "No internet connection.",
+                12 => "The server address could not be found (DNS).",
+                13 => "The URL is not valid.",
+                15 => "Too many redirects occurred.",
+                16 => "Unexpected network error.",
+                _ => "The page could not be loaded.",
+            };
+            let esc_html = |s: &str| {
+                s.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+            };
+            let safe_url = esc_html(&src);
+            let safe_reason = esc_html(&format!("{reason} (code {})", status.0));
+            let html = format!(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unable to load page</title>\
+<style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#171614;color:#f6f1e7;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}}\
+main{{max-width:520px;padding:32px;border:1px solid rgba(246,241,231,0.16);border-radius:14px;background:#1f1d1a;}}\
+h1{{margin:0 0 8px;font-size:22px;}}p{{margin:6px 0;color:#c9c1b4;word-break:break-word;}}\
+a{{display:inline-block;margin-top:16px;padding:9px 16px;border-radius:8px;background:#ff4b0a;color:#fff;text-decoration:none;font-weight:700;}}</style></head>\
+<body><main><h1>Can't open this page</h1><p>{safe_url}</p><p>{safe_reason}</p>\
+<a href=\"{safe_url}\">Try Again</a></main></body></html>"
+            );
+            let html_hs = windows_core::HSTRING::from(html);
+            let _ = unsafe { wv.NavigateToString(&html_hs) };
+        }
         on_fail(src, format!("WebView2 navigation error ({})", status.0));
         Ok(())
     }));

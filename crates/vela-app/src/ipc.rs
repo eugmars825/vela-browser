@@ -1272,6 +1272,36 @@ impl VelaState {
                 if url_in.is_empty() {
                     return json!({ "ok": false, "error": "empty url" });
                 }
+                if let Some(rest) = url_in.strip_prefix("vela://") {
+                    let route = rest.split(['/', '?', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
+                    let mapped = match route.as_str() {
+                        "settings" => Some("settings"),
+                        "themes" => Some("themes"),
+                        "extensions" => Some("extensions"),
+                        "ram" | "memory" => Some("ram"),
+                        "home" => Some("home"),
+                        "tabs" => Some("tabs"),
+                        "downloads" => Some("downloads"),
+                        "history" => Some("history"),
+                        "vault" => Some("vault"),
+                        "migrate" => Some("migrate"),
+                        "site" => Some("site"),
+                        "welcome" => Some("welcome"),
+                        "whatsnew" => Some("whatsnew"),
+                        "parity" => Some("parity"),
+                        _ => None,
+                    };
+                    if let Some(view) = mapped {
+                        return self.handle_action(
+                            "open_overlay",
+                            &json!({ "view": view }),
+                            window,
+                            event_loop,
+                            #[cfg(target_os = "linux")]
+                            gtk_fixed,
+                        );
+                    }
+                }
                 let engines = self.db.list_search_engines().unwrap_or_default();
                 let mut resolved = vela_core::db::resolve_omnibox_input(url_in, &engines);
                 if self.settings.https_first && resolved.starts_with("http://") {
@@ -1383,6 +1413,14 @@ impl VelaState {
             }
             "nav_back" => {
                 self.hide_cmd_panel();
+                if self
+                    .overlay_view
+                    .as_deref()
+                    .is_some_and(|v| matches!(v, "settings" | "themes" | "extensions" | "ram"))
+                {
+                    self.push_overlay_js("settings_back", json!({}));
+                    return json!({ "ok": true, "overlay_back": true });
+                }
                 if self.overlay_view.take().is_some() {
                     self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 }
@@ -2113,6 +2151,11 @@ impl VelaState {
                 self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                 if view == "home" {
                     self.push_home_data();
+                } else if view == "extensions" {
+                    let exts = self.db.list_extensions().unwrap_or_default();
+                    let scripts = self.db.list_user_scripts().unwrap_or_default();
+                    self.push_overlay_js("extensions_data", json!({ "items": exts }));
+                    self.push_overlay_js("user_scripts_data", json!({ "items": scripts }));
                 }
                 let mut payload = json!({ "view": view, "snapshot": self.snapshot_json(window) });
                 if let Some(st) = step {

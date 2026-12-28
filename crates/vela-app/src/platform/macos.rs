@@ -405,7 +405,7 @@ pub fn webview_attach_navigation_error_handler(
         let raw_cls = cls as *mut objc2::ffi::objc_class;
         let types = c"v@:@@@".as_ptr();
         let sel1 = objc2::sel!(webView:didFailProvisionalNavigation:withError:);
-        let imp1: objc2::ffi::IMP = std::mem::transmute::<
+        let imp1: unsafe extern "C-unwind" fn() = std::mem::transmute::<
             extern "C-unwind" fn(
                 *mut AnyObject,
                 objc2::runtime::Sel,
@@ -418,7 +418,7 @@ pub fn webview_attach_navigation_error_handler(
         let _ = objc2::ffi::class_addMethod(raw_cls, sel1, imp1, types);
 
         let sel2 = objc2::sel!(webView:didFailNavigation:withError:);
-        let imp2: objc2::ffi::IMP = std::mem::transmute::<
+        let imp2: unsafe extern "C-unwind" fn() = std::mem::transmute::<
             extern "C-unwind" fn(
                 *mut AnyObject,
                 objc2::runtime::Sel,
@@ -598,9 +598,9 @@ pub fn init_macos_menu(
     use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     let accel = |mods: Modifiers, code: Code| Some(Accelerator::new(mods, code));
-    let cmd = Modifiers::SUPER;
-    let cmd_shift = Modifiers::SUPER | Modifiers::SHIFT;
-    let cmd_alt = Modifiers::SUPER | Modifiers::ALT;
+    let cmd = Modifiers::META;
+    let cmd_shift = Modifiers::META | Modifiers::SHIFT;
+    let cmd_alt = Modifiers::META | Modifiers::ALT;
 
     let app_menu = Submenu::with_items(
         "Vela",

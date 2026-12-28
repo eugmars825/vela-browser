@@ -34,11 +34,39 @@ let welcomeSkipConfirm = false;
 let settingsFilter = "";
 let shortcutSearch = "";
 let activeSettingsCat = "set-sec-general";
+let settingsHistory = [];
+let settingsScrollBySection = Object.create(null);
+let extDataLoaded = false;
 let shortcutConflictMsg = "";
 let homeOmniItems = [];
 let homeOmniIdx = -1;
 let updateStatus = null;
 let updateChecking = false;
+
+const SETTINGS_EMBEDDED_VIEWS = new Set(["themes", "extensions", "ram"]);
+const SETTINGS_CORE_CATS = [
+  ["set-sec-general", "General", "settings"],
+  ["set-sec-tabs", "Tabs", "grid"],
+  ["set-sec-search", "Search", "search"],
+  ["set-sec-privacy", "Privacy", "shield"],
+  ["set-sec-vault", "Vault", "lock"],
+  ["set-sec-ai", "AI & MCP", "distill"],
+  ["set-sec-shortcuts", "Shortcuts", "swap"],
+  ["set-sec-about", "About", "reload"],
+];
+const SETTINGS_PANEL_CATS = [
+  ["themes", "Themes", "themes"],
+  ["extensions", "Extensions", "extensions"],
+  ["ram", "Memory", "ramTrim"],
+];
+
+function isSettingsView(v) {
+  return v === "settings" || SETTINGS_EMBEDDED_VIEWS.has(v);
+}
+
+function viewForSettingsCat(cat) {
+  return SETTINGS_EMBEDDED_VIEWS.has(cat) ? cat : "settings";
+}
 
 const ALL_SHORTCUTS = [
   ["toggle_sidebar", "Mini Sidebar", "Mod+B"],
@@ -217,14 +245,20 @@ function renderPageBar() {
         <button class="btn-secondary ov-close-icon" id="ov-close" type="button" title="Close" aria-label="Close">${icon("close")}</button>
       </header>`;
   }
+  if (isSettingsView(currentView)) {
+    return `
+      <header class="ov-nav ov-standalone-bar" aria-label="Settings header">
+        <div class="ov-page-crumb">${icon("settings")}<span>Settings</span></div>
+        <div class="ov-bar-actions">
+          <button class="btn-secondary ov-back-btn" id="ov-back" type="button" title="Previous Settings section" aria-label="Back" ${settingsHistory.length ? "" : "disabled"}>${icon("back")}</button>
+          <button class="btn-secondary ov-close-icon" id="ov-close" type="button" title="Close Settings" aria-label="Close">${icon("close")}</button>
+        </div>
+      </header>`;
+  }
   const metaMap = {
     tabs: ["All Tabs", "grid"],
     downloads: ["Downloads", "download"],
-    themes: ["Themes", "themes"],
-    extensions: ["Extensions", "extensions"],
-    ram: ["Memory", "ramTrim"],
     history: ["History & Archive", "archive"],
-    settings: ["Settings", "settings"],
     migrate: ["Import Data", "migrate"],
     vault: ["Password Vault", "lock"],
     site: ["Site Controls", "shield"],
@@ -825,7 +859,7 @@ function isWinHost() {
   return os.includes("win") || (!os && !isMacHost());
 }
 
-function renderThemes() {
+function renderThemesContent() {
   const rawCur = state?.settings?.theme || "dust-slant";
   const cur = rawCur === "dark" ? "glass-dark" : rawCur === "light" ? "glass-light" : rawCur;
   const curMat = state?.settings?.window_material || (isMacHost() ? "acrylic" : "mica");
@@ -850,8 +884,8 @@ function renderThemes() {
   const defAccent = tok("--accent-peak");
   const defText = tok("--text-primary");
   return `
-    <div class="animate-in">
-      <h1 class="ov-title">Themes</h1>
+    <div data-search-group="themes">
+      <h2 class="settings-pane-title">Themes</h2>
       <div class="ov-sub">${nativeGlass ? "Dust Slant is the default theme. Switch to Sheer Achromatic Glass (with Win11 DWM materials) or any of the 5 built-in themes below." : "Dust Slant is the default theme. Switch to Sheer Achromatic Glass or any of the 5 built-in themes below."}</div>
 
       <div class="card">
@@ -939,7 +973,7 @@ function renderThemes() {
     </div>`;
 }
 
-function renderExtensions() {
+function renderExtensionsContent() {
   const isWin = isWinHost();
   const isMac = isMacHost();
   const ffAvail = Boolean(state?.firefox_available);
@@ -972,8 +1006,8 @@ function renderExtensions() {
         <div class="mt-8"><button class="btn-primary" id="us-save-btn" type="button">Save Userscript</button></div>
       </div>`;
   return `
-    <div class="animate-in">
-      <h1 class="ov-title">Extensions</h1>
+    <div data-search-group="extensions">
+      <h2 class="settings-pane-title">Extensions</h2>
       <div class="ov-sub">${isWin ? "Install from Chrome Web Store or Firefox Add-ons, load local folders/.xpi files, or write custom JS/CSS boosts." : `Run native Userscripts & CSS Boosts inside ${esc(primaryCoreLabel(false))}, or install Firefox .xpi add-ons when Firefox is installed.`}</div>
       ${extBusy ? `<div class="loading-bar" aria-label="Installing extension"></div>` : ""}
       ${feedbackMsg ? `<div class="ok-box mb-12">${esc(feedbackMsg)}</div>` : ""}
@@ -1034,9 +1068,11 @@ function renderExtensions() {
 
       <div class="card">
         <strong class="block-heading">Installed Extensions (${extItems.length})</strong>
-        ${extItems.length === 0
-          ? `<div class="empty-copy">No extensions installed yet. Add a folder, .xpi, or import from an old browser.</div>`
-          : extItems.map((x) => `
+        ${!extDataLoaded
+          ? `<div class="empty-copy">Loading installed extensions...</div>`
+          : extItems.length === 0
+            ? `<div class="empty-copy">No extensions installed yet. Add a folder, .xpi, or import from an old browser.</div>`
+            : extItems.map((x) => `
               <div class="data-row">
                 <div>
                   <div class="text-bold">${esc(x.name)} <span class="pill-tag ${esc(x.browser_engine)}">${esc(x.browser_engine)}</span></div>
@@ -1146,7 +1182,7 @@ function renderMigrate() {
     </div>`;
 }
 
-function renderRam() {
+function renderRamContent() {
   const ram = state?.ram || {};
   const s = state?.settings || {};
   const ffActive = Boolean(ram.firefox_running && Number(ram.firefox_ram_mb || 0) > 0);
@@ -1159,8 +1195,8 @@ function renderRam() {
   const curPct = Math.max(4, Math.min(100, Math.round((cur / peak) * 100)));
   const recPct = Math.max(0, Math.min(100 - curPct, Math.round((reclaimed / peak) * 100)));
   return `
-    <div class="animate-in">
-      <h1 class="ov-title">Memory</h1>
+    <div data-search-group="ram memory">
+      <h2 class="settings-pane-title">Memory</h2>
       <div class="ov-sub">Inactive tabs sleep automatically to keep your laptop fast and quiet. Firefox uses 0 MB until you open a Firefox tab.</div>
       <div class="grid-3">
         <div class="stat-card"><div class="stat-label">App Shell</div><div class="stat-val tabular">${Number(ram.host_ram_mb || 0).toFixed(1)}<span class="unit">MB</span></div></div>
@@ -1311,7 +1347,7 @@ function renderHistory() {
     </div>`;
 }
 
-function renderSettings() {
+function renderSettingsCoreSections() {
   const s = state?.settings || {};
   const isMac = isMacHost();
   const isWin = isWinHost();
@@ -1347,33 +1383,8 @@ function renderSettings() {
   const visibleShortcuts = ALL_SHORTCUTS.filter(([act, lbl, def]) =>
     !scQ || act.toLowerCase().includes(scQ) || lbl.toLowerCase().includes(scQ) || def.toLowerCase().includes(scQ)
   );
-  const railCats = [
-    ["set-sec-general", "General & Look", "settings"],
-    ["set-sec-tabs", "Tabs & Window", "grid"],
-    ["set-sec-search", "Search & Routing", "search"],
-    ["set-sec-privacy", "Privacy & Data", "shield"],
-    ["set-sec-vault", "Vault & Backup", "lock"],
-    ["set-sec-ai", "AI & Automation", "distill"],
-    ["set-sec-shortcuts", "Shortcuts", "swap"],
-    ["set-sec-about", "Updates & About", "reload"],
-  ];
   return `
-    <div class="animate-in settings-layout">
-      <aside class="settings-rail" aria-label="Settings sections">
-        <div class="settings-rail-title">${icon("settings")}<span>Settings</span></div>
-        ${railCats.map(([id, lbl, ico]) => `
-          <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
-        <div class="settings-rail-sep" aria-hidden="true"></div>
-        <button class="settings-cat-btn" type="button" data-settings-open="themes">${icon("themes")}<span>Themes</span></button>
-        <button class="settings-cat-btn" type="button" data-settings-open="extensions">${icon("extensions")}<span>Extensions</span></button>
-        <button class="settings-cat-btn" type="button" data-settings-open="ram">${icon("ramTrim")}<span>Memory</span></button>
-      </aside>
-      <div class="settings-main">
-        <h1 class="ov-title">Settings</h1>
         <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. ${primaryEngineLine} Firefox Core: ${ffAvail ? "Detected" : "Not installed"}.</div>
-        <div class="card set-search-bar">
-          <input id="set-search" class="field-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings (e.g. zoom, sleep, cookies, import, top)..." aria-label="Search settings" />
-        </div>
         <section class="card" id="set-sec-general">
           <div class="section-label-plain">General &amp; Appearance</div>
           <div class="data-row">
@@ -1890,7 +1901,26 @@ function renderSettings() {
               <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
             </div>
           </div>
-        </section>
+        </section>`;
+}
+
+function renderSettingsShell() {
+  return `
+    <div class="settings-layout">
+      <aside class="settings-rail" aria-label="Settings sections">
+        ${SETTINGS_CORE_CATS.map(([id, lbl, ico]) => `
+          <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
+        <div class="settings-rail-sep" aria-hidden="true"></div>
+        ${SETTINGS_PANEL_CATS.map(([id, lbl, ico]) => `
+          <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
+      </aside>
+      <div class="settings-main" id="settings-main">
+        <div class="settings-search-wrap">
+          <div class="card set-search-bar">
+            <input id="set-search" class="field-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings, themes, extensions, memory..." aria-label="Search settings" />
+          </div>
+        </div>
+        <div id="settings-pane"></div>
       </div>
     </div>`;
 }
@@ -1950,8 +1980,649 @@ function renderParity() {
     </div>`;
 }
 
+function wirePickTargets(root) {
+  root.querySelectorAll("[data-pick-target]").forEach((b) => {
+    b.onclick = () => post("pick_file", {
+      target_id: b.dataset.pickTarget,
+      folder: b.dataset.pickFolder === "1",
+      title: b.dataset.pickTitle || "Choose file",
+    });
+  });
+}
+
+function wireThemesHandlers(root) {
+  root.querySelectorAll("[data-pick-material]").forEach((b) => {
+    b.onclick = () => post("set_window_material", { material: b.dataset.pickMaterial });
+  });
+  const thZo = root.querySelector("#th-ui-zoom-out");
+  const thZr = root.querySelector("#th-ui-zoom-reset");
+  const thZi = root.querySelector("#th-ui-zoom-in");
+  if (thZo) thZo.onclick = () => post("set_ui_zoom", { delta: -1 });
+  if (thZr) thZr.onclick = () => post("set_ui_zoom", { reset: true });
+  if (thZi) thZi.onclick = () => post("set_ui_zoom", { delta: 1 });
+  root.querySelectorAll("[data-pick-theme]").forEach((b) => {
+    b.onclick = () => post("set_theme", { theme: b.dataset.pickTheme });
+  });
+  root.querySelectorAll("[data-del-theme]").forEach((b) => {
+    b.onclick = () => post("delete_custom_theme", { id: b.dataset.delTheme });
+  });
+  const ctSave = root.querySelector("#ct-save");
+  if (ctSave) {
+    ctSave.onclick = () => {
+      const name = root.querySelector("#ct-name").value.trim() || "Custom Theme";
+      const canvas = root.querySelector("#ct-canvas").value;
+      const text = root.querySelector("#ct-text").value;
+      const dark = isDarkHex(canvas);
+      post("save_custom_theme", {
+        name,
+        canvas,
+        panel: root.querySelector("#ct-panel").value,
+        poster: root.querySelector("#ct-primary").value,
+        primary: root.querySelector("#ct-primary").value,
+        accent: root.querySelector("#ct-accent").value,
+        text,
+        secondary: blendHex(text, canvas, dark ? 0.72 : 0.78),
+        is_dark: dark,
+      });
+    };
+  }
+}
+
+function wireExtensionsHandlers(root) {
+  const scBtn = root.querySelector("#ext-store-chrome-btn");
+  const sfBtn = root.querySelector("#ext-store-ff-btn");
+  const runStore = (store, ref) => {
+    if (!ref) return;
+    extError = "";
+    extBusy = true;
+    renderSettingsPane("preserve");
+    post("install_store_extension", { url_or_id: ref, store });
+  };
+  if (scBtn) scBtn.onclick = () => runStore("chrome", root.querySelector("#ext-store-url").value.trim());
+  if (sfBtn) sfBtn.onclick = () => runStore("firefox", root.querySelector("#ext-store-url").value.trim());
+  root.querySelectorAll("[data-curated-store]").forEach((b) => {
+    b.onclick = () => runStore(b.dataset.curatedStore, b.dataset.curatedRef);
+  });
+  const getFf = root.querySelector("#ext-get-firefox");
+  if (getFf) getFf.onclick = () => post("new_tab", { url: "https://www.mozilla.org/firefox/new/" });
+  const rescanFf = root.querySelector("#ext-rescan-firefox");
+  if (rescanFf) rescanFf.onclick = () => post("rescan_firefox");
+  const cBtn = root.querySelector("#ext-chrome-btn");
+  if (cBtn) cBtn.onclick = () => {
+    const path = root.querySelector("#ext-chrome-path").value.trim();
+    if (path) post("install_chrome_extension", { path });
+  };
+  const fBtn = root.querySelector("#ext-ff-btn");
+  if (fBtn) fBtn.onclick = () => {
+    const path = root.querySelector("#ext-ff-path").value.trim();
+    if (path) post("install_firefox_xpi", { path });
+  };
+  root.querySelectorAll("[data-boost-preset]").forEach((b) => {
+    b.onclick = () => {
+      const bp = BOOST_PRESETS[Number(b.dataset.boostPreset)];
+      if (bp) post("save_user_script", { name: bp.name, match_pattern: bp.match, css_code: bp.css, js_code: bp.js, enabled: true });
+    };
+  });
+  const usSave = root.querySelector("#us-save-btn");
+  if (usSave) {
+    usSave.onclick = () => {
+      const name = root.querySelector("#us-name").value.trim() || "Custom Script";
+      const match_pattern = root.querySelector("#us-pat").value.trim() || "*";
+      const css_code = root.querySelector("#us-css").value;
+      const js_code = root.querySelector("#us-js").value;
+      post("save_user_script", { name, match_pattern, css_code, js_code, enabled: true });
+    };
+  }
+  root.querySelectorAll("[data-ext-toggle]").forEach((b) => {
+    b.onclick = () => post("toggle_extension", { id: b.dataset.extToggle, enabled: b.dataset.extNext === "1" });
+  });
+  root.querySelectorAll("[data-ext-del]").forEach((b) => {
+    b.onclick = () => post("remove_extension", { id: b.dataset.extDel });
+  });
+  root.querySelectorAll("[data-us-toggle]").forEach((b) => {
+    b.onclick = () => post("toggle_user_script", { id: b.dataset.usToggle, enabled: b.dataset.usNext === "1" });
+  });
+  root.querySelectorAll("[data-us-del]").forEach((b) => {
+    b.onclick = () => post("delete_user_script", { id: b.dataset.usDel });
+  });
+}
+
+function wireRamHandlers(root) {
+  root.querySelectorAll("[data-preset]").forEach((b) => {
+    b.onclick = () => post("update_settings", { preset: b.dataset.preset });
+  });
+  const trimBtn = root.querySelector("#ram-trim-all");
+  if (trimBtn) trimBtn.onclick = () => post("trim_ram");
+  const sleepStale = root.querySelector("#ram-sleep-stale");
+  if (sleepStale) sleepStale.onclick = () => post("sleep_stale_tabs", { idle_minutes: 10 });
+  const unloadFf = root.querySelector("#ram-unload-ff");
+  if (unloadFf) unloadFf.onclick = () => post("unload_firefox");
+  root.querySelectorAll("[data-ram-sleep]").forEach((b) => { b.onclick = () => post("sleep_tab", { tab_id: b.dataset.ramSleep }); });
+  root.querySelectorAll("[data-ram-wake]").forEach((b) => { b.onclick = () => post("activate_tab", { tab_id: b.dataset.ramWake }); });
+  root.querySelectorAll("[data-ram-switch]").forEach((b) => { b.onclick = () => post("switch_engine", { tab_id: b.dataset.ramSwitch }); });
+}
+
+function wireSettingsCoreHandlers(root) {
+  const topBtn = root.querySelector("#set-always-on-top");
+  if (topBtn) topBtn.onclick = () => post("toggle_always_on_top");
+  const startupSel = root.querySelector("#set-startup");
+  if (startupSel) startupSel.addEventListener("change", (e) => post("update_settings", { startup_behavior: e.detail?.value ?? startupSel.value }));
+  const setCoreCr = root.querySelector("#set-core-chrome");
+  if (setCoreCr) setCoreCr.onclick = () => post("update_settings", { default_engine: "chrome" });
+  const setCoreFf = root.querySelector("#set-core-firefox");
+  if (setCoreFf) setCoreFf.onclick = () => post("update_settings", { default_engine: "firefox" });
+  const setRescanFf = root.querySelector("#set-rescan-ff");
+  if (setRescanFf) setRescanFf.onclick = () => post("rescan_firefox");
+  const setSwAct = root.querySelector("#set-switch-active-core");
+  if (setSwAct) setSwAct.onclick = () => post("switch_engine", { carry_cookies: true });
+  const defPageZoom = root.querySelector("#set-default-page-zoom");
+  if (defPageZoom) defPageZoom.addEventListener("change", (e) => post("update_settings", { default_page_zoom_pct: Number(e.detail?.value ?? defPageZoom.value) }));
+  const extMini = root.querySelector("#set-external-mini");
+  if (extMini) extMini.onclick = () => post("update_settings", { external_links_mini: !state?.settings?.external_links_mini });
+  const mailtoSel = root.querySelector("#set-mailto");
+  if (mailtoSel) mailtoSel.addEventListener("change", (e) => post("update_settings", { mailto_handler: e.detail?.value ?? mailtoSel.value }));
+  const setDlPick = root.querySelector("#set-dl-pick");
+  if (setDlPick) setDlPick.onclick = () => {
+    let inp = document.getElementById("dl-dir-hidden");
+    if (!inp) {
+      inp = document.createElement("input");
+      inp.id = "dl-dir-hidden";
+      inp.className = "hidden";
+      ov.appendChild(inp);
+    }
+    post("pick_file", { target_id: "dl-dir-hidden", folder: true, title: "Choose Download Folder" });
+  };
+  const setDlReset = root.querySelector("#set-dl-reset");
+  if (setDlReset) setDlReset.onclick = () => post("update_settings", { download_dir: "" });
+  const setAskDl = root.querySelector("#set-ask-download");
+  if (setAskDl) setAskDl.onclick = () => post("update_settings", { ask_download_location: !state?.settings?.ask_download_location });
+  const autoPlaySel = root.querySelector("#set-autoplay");
+  if (autoPlaySel) autoPlaySel.addEventListener("change", (e) => post("update_settings", { autoplay_policy: e.detail?.value ?? autoPlaySel.value }));
+  const autoPip = root.querySelector("#set-auto-pip");
+  if (autoPip) autoPip.onclick = () => post("update_settings", { auto_pip_on_tab_switch: !state?.settings?.auto_pip_on_tab_switch });
+  const httpsFirst = root.querySelector("#set-https-first");
+  if (httpsFirst) httpsFirst.onclick = () => post("update_settings", { https_first: !state?.settings?.https_first });
+  const strictTrack = root.querySelector("#set-strict-tracking");
+  if (strictTrack) strictTrack.onclick = () => post("update_settings", { strict_tracking_protection: !state?.settings?.strict_tracking_protection });
+  const excAdd = root.querySelector("#set-exc-add");
+  if (excAdd) excAdd.onclick = () => {
+    const h = root.querySelector("#set-exc-host")?.value.trim();
+    if (h) post("toggle_site_shield", { host: h });
+  };
+  root.querySelectorAll("[data-exc-remove]").forEach((b) => {
+    b.onclick = () => post("toggle_site_shield", { host: b.dataset.excRemove });
+  });
+  const fltSave = root.querySelector("#set-filter-save");
+  if (fltSave) fltSave.onclick = () => {
+    post("update_settings", {
+      custom_filter_urls: root.querySelector("#set-filter-urls")?.value || "",
+      custom_filter_rules: root.querySelector("#set-filter-rules")?.value || "",
+    });
+  };
+  const permAdd = root.querySelector("#set-perm-add");
+  if (permAdd) permAdd.onclick = () => {
+    const host = root.querySelector("#set-perm-host")?.value.trim();
+    const permission = root.querySelector("#set-perm-kind")?.value || "camera";
+    const setting = root.querySelector("#set-perm-setting")?.value || "deny";
+    if (host) post("set_site_permission", { host, permission, setting });
+  };
+  root.querySelectorAll("[data-perm-reset-host]").forEach((b) => {
+    b.onclick = () => post("reset_site_permissions", { host: b.dataset.permResetHost });
+  });
+  const permResetAll = root.querySelector("#set-perm-reset-all");
+  if (permResetAll) permResetAll.onclick = () => post("reset_site_permissions", {});
+  const pwSave = root.querySelector("#set-pw-offer-save");
+  if (pwSave) pwSave.onclick = () => post("update_settings", { password_offer_save: state?.settings?.password_offer_save === false });
+  const pwFill = root.querySelector("#set-pw-autofill");
+  if (pwFill) pwFill.onclick = () => post("update_settings", { password_autofill: state?.settings?.password_autofill === false });
+  const vaultOsAuth = root.querySelector("#set-vault-os-auth");
+  if (vaultOsAuth) vaultOsAuth.onclick = () => post("update_settings", { vault_require_os_auth: !state?.settings?.vault_require_os_auth });
+  const autoUpd = root.querySelector("#set-auto-updates");
+  if (autoUpd) autoUpd.onclick = () => post("update_settings", { auto_update_check: !state?.settings?.auto_update_check });
+  const wnBtn = root.querySelector("#set-whats-new");
+  if (wnBtn) wnBtn.onclick = () => switchView("whatsnew");
+  const scSearch = root.querySelector("#sc-search");
+  if (scSearch) {
+    scSearch.oninput = (e) => {
+      shortcutSearch = e.target.value;
+      const q = shortcutSearch.trim().toLowerCase();
+      let shown = 0;
+      root.querySelectorAll("[data-sc-row]").forEach((row) => {
+        const hit = !q || row.innerText.toLowerCase().includes(q) || row.dataset.scRow.toLowerCase().includes(q);
+        row.classList.toggle("hidden", !hit);
+        if (hit) shown += 1;
+      });
+      const badge = root.querySelector("#sc-shown-badge");
+      if (badge) badge.textContent = `${shown} shown`;
+    };
+  }
+  const matSel = root.querySelector("#set-window-material");
+  if (matSel) matSel.addEventListener("change", (e) => post("set_window_material", { material: e.detail?.value ?? matSel.value }));
+  const sZo = root.querySelector("#set-ui-zoom-out");
+  const sZr = root.querySelector("#set-ui-zoom-reset");
+  const sZi = root.querySelector("#set-ui-zoom-in");
+  if (sZo) sZo.onclick = () => post("set_ui_zoom", { delta: -1 });
+  if (sZr) sZr.onclick = () => post("set_ui_zoom", { reset: true });
+  if (sZi) sZi.onclick = () => post("set_ui_zoom", { delta: 1 });
+  const urlLoc = root.querySelector("#set-url-loc");
+  if (urlLoc) urlLoc.addEventListener("change", (e) => post("update_settings", { url_bar_location: e.detail?.value ?? e.target.value }));
+  const openVault = root.querySelector("#set-open-vault");
+  if (openVault) openVault.onclick = () => switchView("vault");
+  const openImp = root.querySelector("#set-open-import");
+  if (openImp) openImp.onclick = () => switchView("migrate");
+  const setArch = root.querySelector("#set-archive");
+  if (setArch) setArch.addEventListener("change", (e) => post("update_settings", { auto_archive_hours: Number(e.detail?.value ?? e.target.value) }));
+  const setDock = root.querySelector("#set-dock-mode");
+  if (setDock) setDock.addEventListener("change", (e) => post("update_settings", { dock_mode: e.detail?.value ?? e.target.value }));
+  const setAd = root.querySelector("#set-adblock");
+  if (setAd) setAd.onclick = () => post("toggle_adblock");
+  const setUpdFlt = root.querySelector("#set-update-filters");
+  if (setUpdFlt) setUpdFlt.onclick = () => post("update_filter_lists");
+  const setCk = root.querySelector("#set-cookie-reject");
+  if (setCk) setCk.onclick = () => post("update_settings", { cookie_reject_enabled: state?.settings?.cookie_reject_enabled === false });
+  const setAud = root.querySelector("#set-audio");
+  if (setAud) setAud.onclick = () => post("update_settings", { protect_audio_tabs: !state?.settings?.protect_audio_tabs });
+  const ahTog = root.querySelector("#set-auto-heal");
+  if (ahTog) ahTog.onclick = () => post("update_settings", { auto_heal_enabled: state?.settings?.auto_heal_enabled === false });
+  const fdSave = root.querySelector("#set-focus-domains-save");
+  if (fdSave) fdSave.onclick = () => {
+    post("update_settings", { focus_blocked_domains: root.querySelector("#set-focus-domains")?.value || "" });
+  };
+  const fdEnter = root.querySelector("#set-focus-enter");
+  if (fdEnter) fdEnter.onclick = () => post("toggle_focus_mode", { active: true });
+  const tcAdd = root.querySelector("#tc-add");
+  if (tcAdd) tcAdd.onclick = () => {
+    const pattern = root.querySelector("#tc-pattern").value.trim();
+    if (!pattern) return;
+    post("save_domain_route", {
+      pattern,
+      engine: root.querySelector("#tc-engine").value,
+      space_id: root.querySelector("#tc-space").value || undefined,
+    });
+  };
+  root.querySelectorAll("[data-tc-del]").forEach((b) => {
+    b.onclick = () => post("delete_domain_route", { id: b.dataset.tcDel });
+  });
+  const mcpTog = root.querySelector("#set-mcp-toggle");
+  if (mcpTog) mcpTog.onclick = () => post("toggle_mcp", { enabled: !state?.mcp_running });
+  const mcpCopy = root.querySelector("#set-mcp-copy");
+  if (mcpCopy) mcpCopy.onclick = () => post("copy_active_url", { url: `http://127.0.0.1:${state?.settings?.mcp_port || 3847}/mcp` });
+  const seAdd = root.querySelector("#se-add");
+  if (seAdd) seAdd.onclick = () => {
+    const name = root.querySelector("#se-name").value.trim();
+    const keyword = root.querySelector("#se-kw").value.trim();
+    const url_template = root.querySelector("#se-tpl").value.trim();
+    if (name && keyword && url_template) {
+      post("save_search_engine", { name, keyword, url_template });
+    }
+  };
+  root.querySelectorAll("[data-se-default]").forEach((b) => {
+    b.onclick = () => post("set_default_search_engine", { id: b.dataset.seDefault });
+  });
+  root.querySelectorAll("[data-se-del]").forEach((b) => {
+    b.onclick = () => post("delete_search_engine", { id: b.dataset.seDel });
+  });
+  const clrBtn = root.querySelector("#clr-data-btn");
+  if (clrBtn) clrBtn.onclick = () => {
+    post("clear_browsing_data", {
+      history: root.querySelector("#clr-history").checked,
+      archived: root.querySelector("#clr-archived").checked,
+      site_prefs: root.querySelector("#clr-prefs").checked,
+      cookies: root.querySelector("#clr-cookies").checked,
+      cache: root.querySelector("#clr-cache")?.checked || false,
+      time_range: root.querySelector("#clr-range")?.value || "all",
+    });
+  };
+  const openW = root.querySelector("#set-open-welcome");
+  if (openW) openW.onclick = () => switchView("welcome");
+  const resetW = root.querySelector("#set-reset-welcome");
+  if (resetW) resetW.onclick = () => post("reset_onboarding");
+  const chkUpd = root.querySelector("#set-check-updates");
+  if (chkUpd) chkUpd.onclick = () => {
+    updateChecking = true;
+    renderSettingsPane("preserve");
+    post("check_for_updates");
+  };
+  const openRel = root.querySelector("#set-open-release");
+  if (openRel && updateStatus?.release_url) {
+    openRel.onclick = () => post("navigate", { url: updateStatus.release_url });
+  }
+  const defBr = root.querySelector("#set-default-browser");
+  if (defBr) defBr.onclick = () => post("register_default_browser", { open_settings: true });
+  const vbExp = root.querySelector("#vb-export-btn");
+  if (vbExp) vbExp.onclick = () => {
+    bundleFeedback = ""; bundleError = "";
+    post("export_profile_bundle", {
+      path: root.querySelector("#vb-path").value.trim(),
+      passphrase: root.querySelector("#vb-pass").value,
+      include_vault: root.querySelector("#vb-include-vault").checked,
+    });
+  };
+  const vbImp = root.querySelector("#vb-import-btn");
+  if (vbImp) vbImp.onclick = () => {
+    bundleFeedback = ""; bundleError = "";
+    post("import_profile_bundle", {
+      path: root.querySelector("#vb-path").value.trim(),
+      passphrase: root.querySelector("#vb-pass").value,
+    });
+  };
+  const distTog = root.querySelector("#set-distiller-enabled");
+  if (distTog) distTog.onclick = () => post("update_settings", { distiller_enabled: !state?.settings?.distiller_enabled });
+  const distSave = root.querySelector("#set-distiller-save");
+  if (distSave) distSave.onclick = () => {
+    const payload = {
+      distiller_provider: root.querySelector("#set-distiller-provider").value,
+      distiller_endpoint: root.querySelector("#set-distiller-endpoint").value.trim(),
+      distiller_model: root.querySelector("#set-distiller-model").value.trim(),
+    };
+    const k = root.querySelector("#set-distiller-key").value;
+    if (k.trim()) payload.distiller_api_key = k;
+    post("update_settings", payload);
+  };
+  const distClr = root.querySelector("#set-distiller-clear-key");
+  if (distClr) distClr.onclick = () => post("save_distiller_key", { api_key: "" });
+  const scSave = root.querySelector("#sc-save-btn");
+  if (scSave) scSave.onclick = () => {
+    const shortcuts = {};
+    const seen = new Map();
+    let dup = "";
+    root.querySelectorAll("[data-sc-action]").forEach((inp) => {
+      const val = inp.value.trim();
+      shortcuts[inp.dataset.scAction] = val;
+      if (val) {
+        const norm = val.toLowerCase().replace(/\s+/g, "");
+        if (seen.has(norm)) dup = `Duplicate shortcut "${val}" assigned to ${seen.get(norm)} and ${inp.dataset.scAction}.`;
+        else seen.set(norm, inp.dataset.scAction);
+      }
+    });
+    if (dup) {
+      shortcutConflictMsg = dup;
+      renderSettingsPane("preserve");
+      return;
+    }
+    shortcutConflictMsg = "";
+    post("update_settings", { shortcuts });
+  };
+  const scReset = root.querySelector("#sc-reset-btn");
+  if (scReset) scReset.onclick = () => { shortcutConflictMsg = ""; post("update_settings", { reset_shortcuts: true }); };
+}
+
+function applySettingsSearchFilter(root) {
+  const q = settingsFilter.trim().toLowerCase();
+  if (!q) return;
+  let totalVisible = 0;
+  root.querySelectorAll(".card").forEach((card) => {
+    const headingText = Array.from(card.querySelectorAll(".section-label-plain, .block-heading, .card-title"))
+      .map((el) => el.textContent.toLowerCase())
+      .join(" ");
+    const groupEl = card.closest("[data-search-group]");
+    const groupKey = (groupEl?.dataset?.searchGroup || "").toLowerCase();
+    const headingMatch = headingText.includes(q) || (groupKey && groupKey.includes(q));
+    const rows = card.querySelectorAll(".data-row");
+    if (rows.length > 0) {
+      let anyVisible = false;
+      rows.forEach((row) => {
+        const hit = headingMatch || row.innerText.toLowerCase().includes(q);
+        row.classList.toggle("hidden", !hit);
+        if (hit) anyVisible = true;
+      });
+      const showCard = headingMatch || anyVisible;
+      card.classList.toggle("hidden", !showCard);
+      if (showCard) totalVisible += 1;
+      return;
+    }
+    const themeCards = card.querySelectorAll(".theme-preview-card");
+    if (themeCards.length > 0) {
+      let anyTheme = false;
+      themeCards.forEach((tc) => {
+        const hit = headingMatch || tc.innerText.toLowerCase().includes(q);
+        tc.classList.toggle("hidden", !hit);
+        if (hit) anyTheme = true;
+      });
+      card.classList.toggle("hidden", !anyTheme);
+      if (anyTheme) totalVisible += 1;
+      return;
+    }
+    const hit = headingMatch || card.innerText.toLowerCase().includes(q);
+    card.classList.toggle("hidden", !hit);
+    if (hit) totalVisible += 1;
+  });
+  root.querySelectorAll(".theme-grid").forEach((grid) => {
+    const groupEl = grid.closest("[data-search-group]");
+    const groupKey = (groupEl?.dataset?.searchGroup || "").toLowerCase();
+    const groupMatch = Boolean(groupKey && groupKey.includes(q));
+    let any = false;
+    grid.querySelectorAll(".theme-preview-card").forEach((tc) => {
+      const hit = groupMatch || tc.innerText.toLowerCase().includes(q);
+      tc.classList.toggle("hidden", !hit);
+      if (hit) any = true;
+    });
+    grid.classList.toggle("hidden", !any);
+    if (any) totalVisible += 1;
+  });
+  root.querySelectorAll("[data-search-group]").forEach((grp) => {
+    const anyCard = Array.from(grp.querySelectorAll(".card, .theme-grid")).some((el) => !el.classList.contains("hidden"));
+    grp.classList.toggle("hidden", !anyCard);
+  });
+  let emptyEl = root.querySelector("#settings-search-empty");
+  if (totalVisible === 0) {
+    if (!emptyEl) {
+      emptyEl = document.createElement("div");
+      emptyEl.id = "settings-search-empty";
+      emptyEl.className = "card settings-search-empty";
+      root.appendChild(emptyEl);
+    }
+    emptyEl.textContent = `No settings matched "${settingsFilter.trim()}".`;
+  } else if (emptyEl) {
+    emptyEl.remove();
+  }
+}
+
+function updateSettingsRailState() {
+  const rail = ov.querySelector(".settings-rail");
+  if (!rail) return;
+  let activeBtn = null;
+  rail.querySelectorAll("[data-set-cat]").forEach((b) => {
+    const isAct = b.dataset.setCat === activeSettingsCat;
+    b.classList.toggle("active", isAct);
+    if (isAct) activeBtn = b;
+  });
+  if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+    activeBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  const backBtn = document.getElementById("ov-back");
+  if (backBtn) backBtn.disabled = settingsHistory.length === 0;
+}
+
+function renderSettingsPane(scrollMode = "preserve") {
+  const pane = document.getElementById("settings-pane");
+  const mainEl = document.getElementById("settings-main");
+  if (!pane || !mainEl) return;
+  const savedScroll = mainEl.scrollTop;
+  const q = settingsFilter.trim();
+  let html = "";
+  if (q) {
+    html = `
+      <div id="settings-search-all">
+        ${renderSettingsCoreSections()}
+        <div class="settings-search-group">${renderThemesContent()}</div>
+        <div class="settings-search-group">${renderExtensionsContent()}</div>
+        <div class="settings-search-group">${renderRamContent()}</div>
+      </div>`;
+  } else if (activeSettingsCat === "themes") {
+    html = renderThemesContent();
+  } else if (activeSettingsCat === "extensions") {
+    html = renderExtensionsContent();
+  } else if (activeSettingsCat === "ram") {
+    html = renderRamContent();
+  } else {
+    html = renderSettingsCoreSections();
+  }
+  pane.innerHTML = html;
+  wireGlassSelects(pane);
+  wirePickTargets(pane);
+  if (q) {
+    wireSettingsCoreHandlers(pane);
+    wireThemesHandlers(pane);
+    wireExtensionsHandlers(pane);
+    wireRamHandlers(pane);
+    applySettingsSearchFilter(pane);
+  } else if (activeSettingsCat === "themes") {
+    wireThemesHandlers(pane);
+  } else if (activeSettingsCat === "extensions") {
+    wireExtensionsHandlers(pane);
+  } else if (activeSettingsCat === "ram") {
+    wireRamHandlers(pane);
+  } else {
+    wireSettingsCoreHandlers(pane);
+  }
+  updateSettingsRailState();
+
+  if (scrollMode === "preserve") {
+    mainEl.scrollTop = savedScroll;
+  } else if (scrollMode === "section") {
+    if (SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat)) {
+      mainEl.scrollTop = settingsScrollBySection[activeSettingsCat] ?? 0;
+    } else if (activeSettingsCat === "set-sec-general") {
+      mainEl.scrollTop = 0;
+    } else {
+      const target = document.getElementById(activeSettingsCat);
+      if (target) {
+        const stickyH = mainEl.querySelector(".settings-search-wrap")?.getBoundingClientRect().height || 0;
+        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - stickyH - 8;
+        mainEl.scrollTop = Math.max(0, delta);
+      }
+    }
+  } else if (scrollMode === "restore") {
+    if (settingsScrollBySection[activeSettingsCat] !== undefined) {
+      mainEl.scrollTop = settingsScrollBySection[activeSettingsCat];
+    } else if (!SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat) && activeSettingsCat !== "set-sec-general") {
+      const target = document.getElementById(activeSettingsCat);
+      if (target) {
+        const stickyH = mainEl.querySelector(".settings-search-wrap")?.getBoundingClientRect().height || 0;
+        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - stickyH - 8;
+        mainEl.scrollTop = Math.max(0, delta);
+      }
+    } else {
+      mainEl.scrollTop = 0;
+    }
+  } else if (scrollMode === "top") {
+    mainEl.scrollTop = 0;
+  }
+}
+
+function selectSettingsSection(nextCat, { pushHistory = true, fromBack = false, syncHost = true, clearSearch = true } = {}) {
+  const mainEl = document.getElementById("settings-main");
+  const prevCat = activeSettingsCat;
+  const prevWasSearch = Boolean(settingsFilter.trim());
+  const prevWasPanel = SETTINGS_EMBEDDED_VIEWS.has(prevCat);
+  const nextIsPanel = SETTINGS_EMBEDDED_VIEWS.has(nextCat);
+
+  if (mainEl && !prevWasSearch) {
+    settingsScrollBySection[prevCat] = mainEl.scrollTop;
+  }
+  if (pushHistory && nextCat !== prevCat) {
+    settingsHistory.push(prevCat);
+    if (settingsHistory.length > 40) settingsHistory.shift();
+  }
+  activeSettingsCat = nextCat;
+  currentView = viewForSettingsCat(nextCat);
+  lastRenderedView = currentView;
+  if (clearSearch && settingsFilter) {
+    settingsFilter = "";
+    const inp = document.getElementById("set-search");
+    if (inp) inp.value = "";
+  }
+  if (syncHost) post("sync_overlay_view", { view: currentView });
+  if (nextCat === "extensions" && !extDataLoaded) {
+    post("get_extensions");
+    post("get_user_scripts");
+  }
+  if (!ov.querySelector(".settings-layout")) {
+    mountSettingsShell(fromBack ? "restore" : "section");
+    return;
+  }
+  if (!prevWasSearch && !prevWasPanel && !nextIsPanel && !fromBack) {
+    updateSettingsRailState();
+    const target = document.getElementById(nextCat);
+    if (mainEl) {
+      if (nextCat === "set-sec-general") {
+        mainEl.scrollTop = 0;
+      } else if (target) {
+        const stickyH = mainEl.querySelector(".settings-search-wrap")?.getBoundingClientRect().height || 0;
+        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - stickyH - 8;
+        mainEl.scrollTop = Math.max(0, delta);
+      }
+      settingsScrollBySection[nextCat] = mainEl.scrollTop;
+    }
+    return;
+  }
+  renderSettingsPane(fromBack ? "restore" : "section");
+}
+
+function handleSettingsBack() {
+  if (settingsHistory.length > 0) {
+    const prev = settingsHistory.pop();
+    selectSettingsSection(prev, { pushHistory: false, fromBack: true, syncHost: true });
+  } else {
+    post("close_overlay");
+  }
+}
+
+function mountSettingsShell(scrollMode = "section") {
+  ov.innerHTML = `${renderPageBar()}<main class="ov-body settings-wide">${renderSettingsShell()}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
+  const closeBtn = document.getElementById("ov-close");
+  if (closeBtn) closeBtn.onclick = () => { settingsHistory = []; post("close_overlay"); };
+  const backBtn = document.getElementById("ov-back");
+  if (backBtn) backBtn.onclick = () => handleSettingsBack();
+  ov.querySelectorAll("[data-set-cat]").forEach((btn) => {
+    btn.onclick = () => selectSettingsSection(btn.dataset.setCat, { pushHistory: true, syncHost: true, clearSearch: true });
+  });
+  const setSearch = document.getElementById("set-search");
+  if (setSearch) {
+    setSearch.oninput = (e) => {
+      const next = e.target.value;
+      const hadQ = Boolean(settingsFilter.trim());
+      settingsFilter = next;
+      const hasQ = Boolean(next.trim());
+      if (hasQ && !extDataLoaded) {
+        post("get_extensions");
+        post("get_user_scripts");
+      }
+      if (!hadQ && hasQ) {
+        const mainEl = document.getElementById("settings-main");
+        if (mainEl) settingsScrollBySection[activeSettingsCat] = mainEl.scrollTop;
+        renderSettingsPane("top");
+      } else if (hadQ && !hasQ) {
+        renderSettingsPane("restore");
+      } else if (hasQ) {
+        const pane = document.getElementById("settings-pane");
+        if (pane) {
+          if (!pane.querySelector("#settings-search-all")) renderSettingsPane("top");
+          else {
+            applySettingsSearchFilter(pane);
+            const mainEl = document.getElementById("settings-main");
+            if (mainEl) mainEl.scrollTop = 0;
+          }
+        }
+      }
+    };
+  }
+  renderSettingsPane(scrollMode);
+  lastRenderedView = currentView;
+}
+
 function render() {
   if (state) applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
+  if (isSettingsView(currentView)) {
+    if (ov.querySelector(".settings-layout")) {
+      renderSettingsPane("preserve");
+    } else {
+      mountSettingsShell(settingsFilter.trim() ? "top" : "section");
+    }
+    lastRenderedView = currentView;
+    return;
+  }
   const prevScroll = ov.querySelector(".ov-body")?.scrollTop || 0;
   let body = "";
   let fullBleed = false;
@@ -1960,25 +2631,15 @@ function render() {
   else if (currentView === "downloads") body = renderDownloads();
   else if (currentView === "site") body = renderSiteControls();
   else if (currentView === "migrate") body = renderMigrate();
-  else if (currentView === "themes") body = renderThemes();
-  else if (currentView === "extensions") body = renderExtensions();
-  else if (currentView === "ram") body = renderRam();
   else if (currentView === "vault") body = renderVault();
   else if (currentView === "history") body = renderHistory();
-  else if (currentView === "settings") body = renderSettings();
   else if (currentView === "parity") body = renderParity();
   else if (currentView === "whatsnew") body = renderWhatsNew();
   else { body = renderWelcome(); fullBleed = true; }
 
-  ov.innerHTML = `${currentView === "welcome" ? "" : renderPageBar()}<main class="ov-body ${fullBleed ? "full-bleed" : ""} ${currentView === "settings" ? "settings-wide" : ""}">${body}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
+  ov.innerHTML = `${currentView === "welcome" ? "" : renderPageBar()}<main class="ov-body ${fullBleed ? "full-bleed" : ""}">${body}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
   wireGlassSelects(ov);
-  ov.querySelectorAll("[data-pick-target]").forEach((b) => {
-    b.onclick = () => post("pick_file", {
-      target_id: b.dataset.pickTarget,
-      folder: b.dataset.pickFolder === "1",
-      title: b.dataset.pickTitle || "Choose file",
-    });
-  });
+  wirePickTargets(ov);
 
   document.getElementById("ov-close").onclick = () => post("close_overlay");
 
@@ -2237,93 +2898,6 @@ function render() {
     if (tZo) tZo.onclick = () => post("set_ui_zoom", { delta: -1 });
     if (tZr) tZr.onclick = () => post("set_ui_zoom", { reset: true });
     if (tZi) tZi.onclick = () => post("set_ui_zoom", { delta: 1 });
-  } else if (currentView === "themes") {
-    ov.querySelectorAll("[data-pick-material]").forEach((b) => {
-      b.onclick = () => post("set_window_material", { material: b.dataset.pickMaterial });
-    });
-    const thZo = document.getElementById("th-ui-zoom-out");
-    const thZr = document.getElementById("th-ui-zoom-reset");
-    const thZi = document.getElementById("th-ui-zoom-in");
-    if (thZo) thZo.onclick = () => post("set_ui_zoom", { delta: -1 });
-    if (thZr) thZr.onclick = () => post("set_ui_zoom", { reset: true });
-    if (thZi) thZi.onclick = () => post("set_ui_zoom", { delta: 1 });
-    ov.querySelectorAll("[data-pick-theme]").forEach((b) => {
-      b.onclick = () => post("set_theme", { theme: b.dataset.pickTheme });
-    });
-    ov.querySelectorAll("[data-del-theme]").forEach((b) => {
-      b.onclick = () => post("delete_custom_theme", { id: b.dataset.delTheme });
-    });
-    document.getElementById("ct-save").onclick = () => {
-      const name = document.getElementById("ct-name").value.trim() || "Custom Theme";
-      const canvas = document.getElementById("ct-canvas").value;
-      const text = document.getElementById("ct-text").value;
-      const dark = isDarkHex(canvas);
-      post("save_custom_theme", {
-        name,
-        canvas,
-        panel: document.getElementById("ct-panel").value,
-        poster: document.getElementById("ct-primary").value,
-        primary: document.getElementById("ct-primary").value,
-        accent: document.getElementById("ct-accent").value,
-        text,
-        secondary: blendHex(text, canvas, dark ? 0.72 : 0.78),
-        is_dark: dark,
-      });
-    };
-  } else if (currentView === "extensions") {
-    const scBtn = document.getElementById("ext-store-chrome-btn");
-    const sfBtn = document.getElementById("ext-store-ff-btn");
-    const runStore = (store, ref) => {
-      if (!ref) return;
-      extError = "";
-      extBusy = true;
-      render();
-      post("install_store_extension", { url_or_id: ref, store });
-    };
-    if (scBtn) scBtn.onclick = () => runStore("chrome", document.getElementById("ext-store-url").value.trim());
-    if (sfBtn) sfBtn.onclick = () => runStore("firefox", document.getElementById("ext-store-url").value.trim());
-    ov.querySelectorAll("[data-curated-store]").forEach((b) => {
-      b.onclick = () => runStore(b.dataset.curatedStore, b.dataset.curatedRef);
-    });
-    const getFf = document.getElementById("ext-get-firefox");
-    if (getFf) getFf.onclick = () => post("new_tab", { url: "https://www.mozilla.org/firefox/new/" });
-    const rescanFf = document.getElementById("ext-rescan-firefox");
-    if (rescanFf) rescanFf.onclick = () => post("rescan_firefox");
-    const cBtn = document.getElementById("ext-chrome-btn");
-    if (cBtn) cBtn.onclick = () => {
-      const path = document.getElementById("ext-chrome-path").value.trim();
-      if (path) post("install_chrome_extension", { path });
-    };
-    const fBtn = document.getElementById("ext-ff-btn");
-    if (fBtn) fBtn.onclick = () => {
-      const path = document.getElementById("ext-ff-path").value.trim();
-      if (path) post("install_firefox_xpi", { path });
-    };
-    ov.querySelectorAll("[data-boost-preset]").forEach((b) => {
-      b.onclick = () => {
-        const bp = BOOST_PRESETS[Number(b.dataset.boostPreset)];
-        if (bp) post("save_user_script", { name: bp.name, match_pattern: bp.match, css_code: bp.css, js_code: bp.js, enabled: true });
-      };
-    });
-    document.getElementById("us-save-btn").onclick = () => {
-      const name = document.getElementById("us-name").value.trim() || "Custom Script";
-      const match_pattern = document.getElementById("us-pat").value.trim() || "*";
-      const css_code = document.getElementById("us-css").value;
-      const js_code = document.getElementById("us-js").value;
-      post("save_user_script", { name, match_pattern, css_code, js_code, enabled: true });
-    };
-    ov.querySelectorAll("[data-ext-toggle]").forEach((b) => {
-      b.onclick = () => post("toggle_extension", { id: b.dataset.extToggle, enabled: b.dataset.extNext === "1" });
-    });
-    ov.querySelectorAll("[data-ext-del]").forEach((b) => {
-      b.onclick = () => post("remove_extension", { id: b.dataset.extDel });
-    });
-    ov.querySelectorAll("[data-us-toggle]").forEach((b) => {
-      b.onclick = () => post("toggle_user_script", { id: b.dataset.usToggle, enabled: b.dataset.usNext === "1" });
-    });
-    ov.querySelectorAll("[data-us-del]").forEach((b) => {
-      b.onclick = () => post("delete_user_script", { id: b.dataset.usDel });
-    });
   } else if (currentView === "migrate") {
     document.getElementById("mig-scan").onclick = () => { migBusy = true; render(); post("migration_detect"); };
     const undo = document.getElementById("mig-undo");
@@ -2370,18 +2944,6 @@ function render() {
       const kind = document.getElementById("mig-file-kind").value;
       if (fpath) post("migration_import_file", { file_path: fpath, kind });
     };
-  } else if (currentView === "ram") {
-    ov.querySelectorAll("[data-preset]").forEach((b) => {
-      b.onclick = () => post("update_settings", { preset: b.dataset.preset });
-    });
-    document.getElementById("ram-trim-all").onclick = () => post("trim_ram");
-    const sleepStale = document.getElementById("ram-sleep-stale");
-    if (sleepStale) sleepStale.onclick = () => post("sleep_stale_tabs", { idle_minutes: 10 });
-    const unloadFf = document.getElementById("ram-unload-ff");
-    if (unloadFf) unloadFf.onclick = () => post("unload_firefox");
-    ov.querySelectorAll("[data-ram-sleep]").forEach((b) => { b.onclick = () => post("sleep_tab", { tab_id: b.dataset.ramSleep }); });
-    ov.querySelectorAll("[data-ram-wake]").forEach((b) => { b.onclick = () => post("activate_tab", { tab_id: b.dataset.ramWake }); });
-    ov.querySelectorAll("[data-ram-switch]").forEach((b) => { b.onclick = () => post("switch_engine", { tab_id: b.dataset.ramSwitch }); });
   } else if (currentView === "vault") {
     document.getElementById("v-save").onclick = () => {
       const origin_url = document.getElementById("v-origin").value.trim();
@@ -2418,272 +2980,6 @@ function render() {
     ov.querySelectorAll("[data-arch-restore]").forEach((b) => { b.onclick = () => post("restore_archived", { id: b.dataset.archRestore }); });
     ov.querySelectorAll("[data-bm-del]").forEach((b) => { b.onclick = () => post("delete_bookmark", { id: b.dataset.bmDel }); });
     ov.querySelectorAll("[data-open-url]").forEach((b) => { b.onclick = () => post("new_tab", { url: b.dataset.openUrl }); });
-  } else if (currentView === "settings") {
-    const applySettingsFilter = () => {
-      const q = settingsFilter.trim().toLowerCase();
-      ov.querySelectorAll(".ov-body .card:not(.set-search-bar)").forEach((card) => {
-        const rows = card.querySelectorAll(".data-row");
-        if (!rows.length) {
-          card.classList.toggle("hidden", Boolean(q) && !card.innerText.toLowerCase().includes(q));
-          return;
-        }
-        let anyVisible = false;
-        rows.forEach((row) => {
-          const hit = !q || row.innerText.toLowerCase().includes(q);
-          row.classList.toggle("hidden", !hit);
-          if (hit) anyVisible = true;
-        });
-        card.classList.toggle("hidden", Boolean(q) && !anyVisible && !card.innerText.toLowerCase().includes(q));
-      });
-    };
-    const setSearch = document.getElementById("set-search");
-    if (setSearch) {
-      setSearch.oninput = (e) => { settingsFilter = e.target.value; applySettingsFilter(); };
-      applySettingsFilter();
-    }
-    ov.querySelectorAll("[data-set-cat]").forEach((btn) => {
-      btn.onclick = () => {
-        activeSettingsCat = btn.dataset.setCat;
-        ov.querySelectorAll("[data-set-cat]").forEach((b) => b.classList.toggle("active", b === btn));
-        if (settingsFilter) {
-          settingsFilter = "";
-          if (setSearch) setSearch.value = "";
-          applySettingsFilter();
-        }
-        document.getElementById(activeSettingsCat)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      };
-    });
-    ov.querySelectorAll("[data-settings-open]").forEach((btn) => {
-      btn.onclick = () => switchView(btn.dataset.settingsOpen);
-    });
-    const topBtn = document.getElementById("set-always-on-top");
-    if (topBtn) topBtn.onclick = () => post("toggle_always_on_top");
-    const startupSel = document.getElementById("set-startup");
-    if (startupSel) startupSel.addEventListener("change", (e) => post("update_settings", { startup_behavior: e.detail?.value ?? startupSel.value }));
-    document.getElementById("set-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
-    const setCoreFf = document.getElementById("set-core-firefox");
-    if (setCoreFf) setCoreFf.onclick = () => post("update_settings", { default_engine: "firefox" });
-    const setRescanFf = document.getElementById("set-rescan-ff");
-    if (setRescanFf) setRescanFf.onclick = () => post("rescan_firefox");
-    const setSwAct = document.getElementById("set-switch-active-core");
-    if (setSwAct) setSwAct.onclick = () => post("switch_engine", { carry_cookies: true });
-    const defPageZoom = document.getElementById("set-default-page-zoom");
-    if (defPageZoom) defPageZoom.addEventListener("change", (e) => post("update_settings", { default_page_zoom_pct: Number(e.detail?.value ?? defPageZoom.value) }));
-    const extMini = document.getElementById("set-external-mini");
-    if (extMini) extMini.onclick = () => post("update_settings", { external_links_mini: !state?.settings?.external_links_mini });
-    const mailtoSel = document.getElementById("set-mailto");
-    if (mailtoSel) mailtoSel.addEventListener("change", (e) => post("update_settings", { mailto_handler: e.detail?.value ?? mailtoSel.value }));
-    const setDlPick = document.getElementById("set-dl-pick");
-    if (setDlPick) setDlPick.onclick = () => {
-      const inp = document.createElement("input");
-      inp.id = "dl-dir-hidden";
-      inp.className = "hidden";
-      ov.appendChild(inp);
-      post("pick_file", { target_id: "dl-dir-hidden", folder: true, title: "Choose Download Folder" });
-    };
-    const setDlReset = document.getElementById("set-dl-reset");
-    if (setDlReset) setDlReset.onclick = () => post("update_settings", { download_dir: "" });
-    const setAskDl = document.getElementById("set-ask-download");
-    if (setAskDl) setAskDl.onclick = () => post("update_settings", { ask_download_location: !state?.settings?.ask_download_location });
-    const autoPlaySel = document.getElementById("set-autoplay");
-    if (autoPlaySel) autoPlaySel.addEventListener("change", (e) => post("update_settings", { autoplay_policy: e.detail?.value ?? autoPlaySel.value }));
-    const autoPip = document.getElementById("set-auto-pip");
-    if (autoPip) autoPip.onclick = () => post("update_settings", { auto_pip_on_tab_switch: !state?.settings?.auto_pip_on_tab_switch });
-    const httpsFirst = document.getElementById("set-https-first");
-    if (httpsFirst) httpsFirst.onclick = () => post("update_settings", { https_first: !state?.settings?.https_first });
-    const strictTrack = document.getElementById("set-strict-tracking");
-    if (strictTrack) strictTrack.onclick = () => post("update_settings", { strict_tracking_protection: !state?.settings?.strict_tracking_protection });
-    const excAdd = document.getElementById("set-exc-add");
-    if (excAdd) excAdd.onclick = () => {
-      const h = document.getElementById("set-exc-host")?.value.trim();
-      if (h) post("toggle_site_shield", { host: h });
-    };
-    ov.querySelectorAll("[data-exc-remove]").forEach((b) => {
-      b.onclick = () => post("toggle_site_shield", { host: b.dataset.excRemove });
-    });
-    const fltSave = document.getElementById("set-filter-save");
-    if (fltSave) fltSave.onclick = () => {
-      post("update_settings", {
-        custom_filter_urls: document.getElementById("set-filter-urls")?.value || "",
-        custom_filter_rules: document.getElementById("set-filter-rules")?.value || "",
-      });
-    };
-    const permAdd = document.getElementById("set-perm-add");
-    if (permAdd) permAdd.onclick = () => {
-      const host = document.getElementById("set-perm-host")?.value.trim();
-      const permission = document.getElementById("set-perm-kind")?.value || "camera";
-      const setting = document.getElementById("set-perm-setting")?.value || "deny";
-      if (host) post("set_site_permission", { host, permission, setting });
-    };
-    ov.querySelectorAll("[data-perm-reset-host]").forEach((b) => {
-      b.onclick = () => post("reset_site_permissions", { host: b.dataset.permResetHost });
-    });
-    const permResetAll = document.getElementById("set-perm-reset-all");
-    if (permResetAll) permResetAll.onclick = () => post("reset_site_permissions", {});
-    const pwSave = document.getElementById("set-pw-offer-save");
-    if (pwSave) pwSave.onclick = () => post("update_settings", { password_offer_save: state?.settings?.password_offer_save === false });
-    const pwFill = document.getElementById("set-pw-autofill");
-    if (pwFill) pwFill.onclick = () => post("update_settings", { password_autofill: state?.settings?.password_autofill === false });
-    const vaultOsAuth = document.getElementById("set-vault-os-auth");
-    if (vaultOsAuth) vaultOsAuth.onclick = () => post("update_settings", { vault_require_os_auth: !state?.settings?.vault_require_os_auth });
-    const autoUpd = document.getElementById("set-auto-updates");
-    if (autoUpd) autoUpd.onclick = () => post("update_settings", { auto_update_check: !state?.settings?.auto_update_check });
-    const wnBtn = document.getElementById("set-whats-new");
-    if (wnBtn) wnBtn.onclick = () => switchView("whatsnew");
-    const scSearch = document.getElementById("sc-search");
-    if (scSearch) {
-      scSearch.oninput = (e) => {
-        shortcutSearch = e.target.value;
-        const q = shortcutSearch.trim().toLowerCase();
-        let shown = 0;
-        ov.querySelectorAll("[data-sc-row]").forEach((row) => {
-          const hit = !q || row.innerText.toLowerCase().includes(q) || row.dataset.scRow.toLowerCase().includes(q);
-          row.classList.toggle("hidden", !hit);
-          if (hit) shown += 1;
-        });
-        const badge = document.getElementById("sc-shown-badge");
-        if (badge) badge.textContent = `${shown} shown`;
-      };
-    }
-    const matSel = document.getElementById("set-window-material");
-    if (matSel) matSel.addEventListener("change", (e) => post("set_window_material", { material: e.detail?.value ?? matSel.value }));
-    const sZo = document.getElementById("set-ui-zoom-out");
-    const sZr = document.getElementById("set-ui-zoom-reset");
-    const sZi = document.getElementById("set-ui-zoom-in");
-    if (sZo) sZo.onclick = () => post("set_ui_zoom", { delta: -1 });
-    if (sZr) sZr.onclick = () => post("set_ui_zoom", { reset: true });
-    if (sZi) sZi.onclick = () => post("set_ui_zoom", { delta: 1 });
-    document.getElementById("set-url-loc").addEventListener("change", (e) => post("update_settings", { url_bar_location: e.detail?.value ?? e.target.value }));
-    const openVault = document.getElementById("set-open-vault");
-    if (openVault) openVault.onclick = () => switchView("vault");
-    const openImp = document.getElementById("set-open-import");
-    if (openImp) openImp.onclick = () => switchView("migrate");
-    document.getElementById("set-archive").addEventListener("change", (e) => post("update_settings", { auto_archive_hours: Number(e.detail?.value ?? e.target.value) }));
-    document.getElementById("set-dock-mode").addEventListener("change", (e) => post("update_settings", { dock_mode: e.detail?.value ?? e.target.value }));
-    document.getElementById("set-adblock").onclick = () => post("toggle_adblock");
-    document.getElementById("set-update-filters").onclick = () => post("update_filter_lists");
-    document.getElementById("set-cookie-reject").onclick = () => post("update_settings", { cookie_reject_enabled: state?.settings?.cookie_reject_enabled === false });
-    document.getElementById("set-audio").onclick = () => post("update_settings", { protect_audio_tabs: !state?.settings?.protect_audio_tabs });
-    const ahTog = document.getElementById("set-auto-heal");
-    if (ahTog) ahTog.onclick = () => post("update_settings", { auto_heal_enabled: state?.settings?.auto_heal_enabled === false });
-    const fdSave = document.getElementById("set-focus-domains-save");
-    if (fdSave) fdSave.onclick = () => {
-      post("update_settings", { focus_blocked_domains: document.getElementById("set-focus-domains")?.value || "" });
-    };
-    const fdEnter = document.getElementById("set-focus-enter");
-    if (fdEnter) fdEnter.onclick = () => post("toggle_focus_mode", { active: true });
-    document.getElementById("tc-add").onclick = () => {
-      const pattern = document.getElementById("tc-pattern").value.trim();
-      if (!pattern) return;
-      post("save_domain_route", {
-        pattern,
-        engine: document.getElementById("tc-engine").value,
-        space_id: document.getElementById("tc-space").value || undefined,
-      });
-    };
-    ov.querySelectorAll("[data-tc-del]").forEach((b) => {
-      b.onclick = () => post("delete_domain_route", { id: b.dataset.tcDel });
-    });
-    document.getElementById("set-mcp-toggle").onclick = () => post("toggle_mcp", { enabled: !state?.mcp_running });
-    document.getElementById("set-mcp-copy").onclick = () => post("copy_active_url", { url: `http://127.0.0.1:${state?.settings?.mcp_port || 3847}/mcp` });
-    const seAdd = document.getElementById("se-add");
-    if (seAdd) seAdd.onclick = () => {
-      const name = document.getElementById("se-name").value.trim();
-      const keyword = document.getElementById("se-kw").value.trim();
-      const url_template = document.getElementById("se-tpl").value.trim();
-      if (name && keyword && url_template) {
-        post("save_search_engine", { name, keyword, url_template });
-      }
-    };
-    ov.querySelectorAll("[data-se-default]").forEach((b) => {
-      b.onclick = () => post("set_default_search_engine", { id: b.dataset.seDefault });
-    });
-    ov.querySelectorAll("[data-se-del]").forEach((b) => {
-      b.onclick = () => post("delete_search_engine", { id: b.dataset.seDel });
-    });
-    const clrBtn = document.getElementById("clr-data-btn");
-    if (clrBtn) clrBtn.onclick = () => {
-      post("clear_browsing_data", {
-        history: document.getElementById("clr-history").checked,
-        archived: document.getElementById("clr-archived").checked,
-        site_prefs: document.getElementById("clr-prefs").checked,
-        cookies: document.getElementById("clr-cookies").checked,
-        cache: document.getElementById("clr-cache")?.checked || false,
-        time_range: document.getElementById("clr-range")?.value || "all",
-      });
-    };
-    const openW = document.getElementById("set-open-welcome");
-    if (openW) openW.onclick = () => switchView("welcome");
-    const resetW = document.getElementById("set-reset-welcome");
-    if (resetW) resetW.onclick = () => post("reset_onboarding");
-    const chkUpd = document.getElementById("set-check-updates");
-    if (chkUpd) chkUpd.onclick = () => {
-      updateChecking = true;
-      render();
-      post("check_for_updates");
-    };
-    const openRel = document.getElementById("set-open-release");
-    if (openRel && updateStatus?.release_url) {
-      openRel.onclick = () => post("navigate", { url: updateStatus.release_url });
-    }
-    const defBr = document.getElementById("set-default-browser");
-    if (defBr) defBr.onclick = () => post("register_default_browser", { open_settings: true });
-    const vbExp = document.getElementById("vb-export-btn");
-    if (vbExp) vbExp.onclick = () => {
-      bundleFeedback = ""; bundleError = "";
-      post("export_profile_bundle", {
-        path: document.getElementById("vb-path").value.trim(),
-        passphrase: document.getElementById("vb-pass").value,
-        include_vault: document.getElementById("vb-include-vault").checked,
-      });
-    };
-    const vbImp = document.getElementById("vb-import-btn");
-    if (vbImp) vbImp.onclick = () => {
-      bundleFeedback = ""; bundleError = "";
-      post("import_profile_bundle", {
-        path: document.getElementById("vb-path").value.trim(),
-        passphrase: document.getElementById("vb-pass").value,
-      });
-    };
-    const distTog = document.getElementById("set-distiller-enabled");
-    if (distTog) distTog.onclick = () => post("update_settings", { distiller_enabled: !state?.settings?.distiller_enabled });
-    const distSave = document.getElementById("set-distiller-save");
-    if (distSave) distSave.onclick = () => {
-      const payload = {
-        distiller_provider: document.getElementById("set-distiller-provider").value,
-        distiller_endpoint: document.getElementById("set-distiller-endpoint").value.trim(),
-        distiller_model: document.getElementById("set-distiller-model").value.trim(),
-      };
-      const k = document.getElementById("set-distiller-key").value;
-      if (k.trim()) payload.distiller_api_key = k;
-      post("update_settings", payload);
-    };
-    const distClr = document.getElementById("set-distiller-clear-key");
-    if (distClr) distClr.onclick = () => post("save_distiller_key", { api_key: "" });
-    const scSave = document.getElementById("sc-save-btn");
-    if (scSave) scSave.onclick = () => {
-      const shortcuts = {};
-      const seen = new Map();
-      let dup = "";
-      ov.querySelectorAll("[data-sc-action]").forEach((inp) => {
-        const val = inp.value.trim();
-        shortcuts[inp.dataset.scAction] = val;
-        if (val) {
-          const norm = val.toLowerCase().replace(/\s+/g, "");
-          if (seen.has(norm)) dup = `Duplicate shortcut "${val}" assigned to ${seen.get(norm)} and ${inp.dataset.scAction}.`;
-          else seen.set(norm, inp.dataset.scAction);
-        }
-      });
-      if (dup) {
-        shortcutConflictMsg = dup;
-        render();
-        return;
-      }
-      shortcutConflictMsg = "";
-      post("update_settings", { shortcuts });
-    };
-    const scReset = document.getElementById("sc-reset-btn");
-    if (scReset) scReset.onclick = () => { shortcutConflictMsg = ""; post("update_settings", { reset_shortcuts: true }); };
   } else if (currentView === "parity") {
     const rr = document.getElementById("parity-rerun");
     if (rr) rr.onclick = () => post("run_parity_check");
@@ -2704,37 +3000,71 @@ function render() {
 }
 
 function switchView(v, syncHost = true, step = undefined, filter = undefined, focusSearch = true) {
-  currentView = v;
+  const prevView = currentView;
   feedbackMsg = "";
+  if (isSettingsView(v)) {
+    let targetCat = "set-sec-general";
+    if (SETTINGS_EMBEDDED_VIEWS.has(v)) {
+      targetCat = v;
+    } else if (filter === "shortcuts") {
+      targetCat = "set-sec-shortcuts";
+    } else if (typeof filter === "string" && filter.trim()) {
+      targetCat = "set-sec-general";
+    } else if (isSettingsView(prevView) && !SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat)) {
+      targetCat = activeSettingsCat;
+    }
+
+    const alreadyMounted = Boolean(ov.querySelector(".settings-layout"));
+    if (alreadyMounted) {
+      if (typeof filter === "string" && filter !== "shortcuts" && filter.trim()) {
+        settingsFilter = filter;
+        const inp = document.getElementById("set-search");
+        if (inp) inp.value = filter;
+        selectSettingsSection(targetCat, { pushHistory: targetCat !== activeSettingsCat, syncHost, clearSearch: false });
+      } else {
+        selectSettingsSection(targetCat, { pushHistory: targetCat !== activeSettingsCat, syncHost, clearSearch: filter === "shortcuts" || !filter });
+      }
+      if (filter === "shortcuts") {
+        setTimeout(() => document.getElementById("sc-search")?.focus(), 40);
+      }
+      return;
+    }
+
+    settingsHistory = [];
+    activeSettingsCat = targetCat;
+    currentView = v;
+    settingsFilter = (typeof filter === "string" && filter !== "shortcuts") ? filter : "";
+    if (syncHost) post("sync_overlay_view", { view: v });
+    if (targetCat === "extensions" || settingsFilter.trim()) {
+      post("get_extensions");
+      post("get_user_scripts");
+    }
+    mountSettingsShell(settingsFilter.trim() ? "top" : "section");
+    if (filter === "shortcuts") {
+      setTimeout(() => document.getElementById("sc-search")?.focus(), 40);
+    }
+    return;
+  }
+
+  currentView = v;
   if (v === "welcome") {
     welcomeStep = Number.isInteger(step) ? Math.max(0, Math.min(3, step)) : 0;
     welcomeSkipConfirm = false;
-  }
-  if (v === "settings") {
-    if (filter === "shortcuts") {
-      settingsFilter = "";
-      activeSettingsCat = "set-sec-shortcuts";
-    } else {
-      settingsFilter = typeof filter === "string" ? filter : "";
-    }
   }
   if (syncHost) post("sync_overlay_view", { view: v });
   if (v === "home") { post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
   if (v === "migrate") post("migration_detect");
   if (v === "vault") post("get_vault");
-  if (v === "extensions") { post("get_extensions"); post("get_user_scripts"); }
   if (v === "history") { post("get_archived"); post("get_history", { query: "" }); post("get_bookmarks", { query: "" }); }
   render();
   if (v === "home" && focusSearch) {
     setTimeout(() => document.getElementById("home-search")?.focus(), 0);
-  } else if (v === "settings" && filter === "shortcuts") {
-    setTimeout(() => {
-      document.getElementById("set-sec-shortcuts")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      document.getElementById("sc-search")?.focus();
-    }, 40);
   }
 }
 
+on("settings_back", () => {
+  if (isSettingsView(currentView)) handleSettingsBack();
+});
 on("view", (d) => {
   initializedView = true;
   if (d.snapshot) state = d.snapshot;
@@ -2745,9 +3075,15 @@ on("state", (snap) => {
   if (!initializedView) {
     initializedView = true;
     currentView = snap.active_overlay || (snap.onboarding_completed ? "home" : "welcome");
+    if (SETTINGS_EMBEDDED_VIEWS.has(currentView)) {
+      activeSettingsCat = currentView;
+    }
     if (currentView === "home") {
       post("get_history", { query: "" });
       post("get_bookmarks", { query: "" });
+    } else if (currentView === "extensions") {
+      post("get_extensions");
+      post("get_user_scripts");
     }
   }
   const active = document.activeElement;
@@ -2791,8 +3127,20 @@ on("bookmarks_data", (d) => {
   render();
 });
 on("archived_data", (d) => { archivedItems = d.items || []; render(); });
-on("extensions_data", (d) => { extBusy = false; extItems = d.items || []; render(); });
-on("user_scripts_data", (d) => { userScripts = d.items || []; render(); });
+on("extensions_data", (d) => {
+  extBusy = false;
+  extDataLoaded = true;
+  extItems = d.items || [];
+  if (isSettingsView(currentView) && (activeSettingsCat === "extensions" || settingsFilter.trim())) {
+    renderSettingsPane("preserve");
+  }
+});
+on("user_scripts_data", (d) => {
+  userScripts = d.items || [];
+  if (isSettingsView(currentView) && (activeSettingsCat === "extensions" || settingsFilter.trim())) {
+    renderSettingsPane("preserve");
+  }
+});
 on("bundle_result", (d) => {
   if (d?.ok) { bundleFeedback = d.message || "Backup operation complete."; bundleError = ""; }
   else { bundleError = d?.error || "Backup operation failed."; bundleFeedback = ""; }
@@ -2806,7 +3154,7 @@ on("pack_result", (d) => {
 on("update_status", (d) => {
   updateChecking = false;
   updateStatus = d;
-  if (currentView === "settings") render();
+  if (isSettingsView(currentView)) renderSettingsPane("preserve");
 });
 on("picked_file", (d) => {
   if (d?.target_id === "dl-dir-hidden" && d?.path) {
