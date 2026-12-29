@@ -657,6 +657,248 @@ pub fn sync_network_adblock_rules(
 
 pub fn apply_wk_content_rules_to_webview(_webview: &wry::WebView, _enabled: bool) {}
 
+/// Registered shield script per tab. `generation` is drawn from a global counter so a
+/// completion that arrives after the tab re-registered (or was unregistered and rebuilt)
+/// is recognised as stale and its script removed instead of being kept alongside the new one.
+struct ShieldRegistration {
+    generation: u64,
+    script_id: Option<String>,
+}
+
+static SHIELD_REGISTRATIONS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, ShieldRegistration>>> =
+    std::sync::OnceLock::new();
+static SHIELD_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn shield_registrations() -> &'static std::sync::Mutex<std::collections::HashMap<String, ShieldRegistration>> {
+    SHIELD_REGISTRATIONS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Replaces the tab's document-start shield script via WebView2
+/// `RemoveScriptToExecuteOnDocumentCreated` + `AddScriptToExecuteOnDocumentCreated`.
+/// With `reload_after`, the page reloads once the new script is registered.
+pub fn webview_set_shield_script(webview: &wry::WebView, tab_id: &str, script: &str, reload_after: bool) {
+    use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+    use windows_core::HSTRING;
+    use wry::WebViewExtWindows;
+
+    if !super::shield_script_needs_update(tab_id, script) {
+        if reload_after {
+            let _ = webview.reload();
+        }
+        return;
+    }
+    let core = webview.webview();
+    let generation = SHIELD_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let previous = shield_registrations().lock().ok().and_then(|mut g| {
+        let reg = g
+            .entry(tab_id.to_string())
+            .or_insert(ShieldRegistration { generation, script_id: None });
+        reg.generation = generation;
+        reg.script_id.take()
+    });
+    if let Some(prev) = previous {
+        unsafe {
+            let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(prev));
+        }
+    }
+    let tab = tab_id.to_string();
+    let core_cb = core.clone();
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |result, id: String| {
+        if result.is_ok() && !id.is_empty() {
+            // Decide under the lock, call into WebView2 after releasing it.
+            let to_remove: Option<String> = match shield_registrations().lock() {
+                Ok(mut g) => match g.get_mut(&tab) {
+                    Some(reg) if reg.generation == generation => reg.script_id.replace(id),
+                    _ => Some(id),
+                },
+                Err(_) => None,
+            };
+            if let Some(stale) = to_remove {
+                unsafe {
+                    let _ = core_cb.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(stale));
+                }
+            }
+        }
+        if reload_after {
+            unsafe {
+                let _ = core_cb.Reload();
+            }
+        }
+        Ok(())
+    }));
+    let js = HSTRING::from(script);
+    let added = unsafe { core.AddScriptToExecuteOnDocumentCreated(&js, &handler) };
+    if added.is_err() && reload_after {
+        let _ = webview.reload();
+    }
+}
+
+/// Forgets a tab's shield registration (tab closed, hibernated or rebuilt).
+pub fn unregister_shield_script(tab_id: &str) {
+    super::forget_shield_script(tab_id);
+    if let Ok(mut g) = shield_registrations().lock() {
+        g.remove(tab_id);
+    }
+}
+
+/// Captures `Content-Length` / `Content-Encoding` of download-like responses through
+/// WebView2 CDP `Network.responseReceived` (no extra requests) because
+/// `ICoreWebView2_2::add_WebResourceResponseReceived` does not fire for
+/// `Content-Disposition: attachment` download navigations. Only an uncompressed length
+/// is trusted; `DownloadOperation.TotalBytesToReceive` is not used because it reflects
+/// encoded bytes when the body is compressed.
+pub fn webview_attach_download_metadata_handler(webview: &wry::WebView) {
+    use webview2_com::{
+        CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
+        take_pwstr,
+    };
+    use windows_core::{HSTRING, PWSTR};
+    use wry::WebViewExtWindows;
+
+    fn json_header<'a>(headers: &'a serde_json::Map<String, serde_json::Value>, name: &str) -> Option<&'a str> {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .and_then(|(_, v)| v.as_str())
+    }
+
+    let core = webview.webview();
+
+    if let Ok(recv) = unsafe { core.GetDevToolsProtocolEventReceiver(&HSTRING::from("Network.responseReceived")) } {
+        let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(|_sender, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut json_ptr = PWSTR::null();
+            if unsafe { args.ParameterObjectAsJson(&mut json_ptr) }.is_err() || json_ptr.is_null() {
+                return Ok(());
+            }
+            let raw = take_pwstr(json_ptr);
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                return Ok(());
+            };
+            let Some(resp) = v.get("response") else {
+                return Ok(());
+            };
+            let Some(url) = resp.get("url").and_then(|u| u.as_str()) else {
+                return Ok(());
+            };
+            if !url.starts_with("http://") && !url.starts_with("https://") {
+                return Ok(());
+            }
+            let Some(headers) = resp.get("headers").and_then(|h| h.as_object()) else {
+                return Ok(());
+            };
+            let ct = json_header(headers, "content-type").unwrap_or("").to_ascii_lowercase();
+            let attachment = json_header(headers, "content-disposition")
+                .is_some_and(|d| d.to_ascii_lowercase().contains("attachment"));
+            let renderable = ["text/", "image/", "font/"].iter().any(|p| ct.starts_with(p))
+                || ["javascript", "json", "css", "wasm"].iter().any(|k| ct.contains(k));
+            if renderable && !attachment {
+                return Ok(());
+            }
+            let expected = vela_core::downloads::parse_expected_content_length(
+                json_header(headers, "content-length"),
+                json_header(headers, "content-encoding"),
+            );
+            super::record_expected_download_bytes(url, expected);
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe {
+            let _ = recv.add_DevToolsProtocolEventReceived(&handler, &mut token);
+        }
+    }
+
+    let cdp_done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe {
+        let _ = core.CallDevToolsProtocolMethod(
+            &HSTRING::from("Network.enable"),
+            &HSTRING::from("{}"),
+            &cdp_done,
+        );
+    }
+}
+
+/// Calls CDP `Network.enable` and invokes `core.Navigate(url)` only after it completes,
+/// so fast local HTTP downloads never race response-header capture on a newly built tab.
+pub fn webview_enable_network_then_navigate(webview: &wry::WebView, url: &str) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows_core::HSTRING;
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let core_nav = core.clone();
+    let nav_url = HSTRING::from(url);
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, _| {
+        unsafe {
+            let _ = core_nav.Navigate(&nav_url);
+        }
+        Ok(())
+    }));
+    let started = unsafe {
+        core.CallDevToolsProtocolMethod(&HSTRING::from("Network.enable"), &HSTRING::from("{}"), &done)
+    };
+    if started.is_err() {
+        let _ = webview.load_url(url);
+    }
+}
+
+/// Detects WebView2's silent retry loop on interrupted downloads (for example
+/// `SERVER_CONTENT_LENGTH_MISMATCH` after an early TCP close), where WebView2 re-fires
+/// `DownloadStarting` with `State == IN_PROGRESS` and a non-zero `InterruptReason`
+/// without calling `StateChanged`. Cancels the retry and notifies `on_interrupted`.
+pub fn webview_attach_download_interrupt_handler(
+    webview: &wry::WebView,
+    on_interrupted: impl Fn(String) + 'static,
+) {
+    use webview2_com::DownloadStartingEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE,
+        ICoreWebView2_4,
+    };
+    use webview2_com::take_pwstr;
+    use windows_core::{Interface, PWSTR};
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let Ok(core4) = core.cast::<ICoreWebView2_4>() else {
+        return;
+    };
+    let handler = DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let Ok(op) = (unsafe { args.DownloadOperation() }) else {
+            return Ok(());
+        };
+        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+        if unsafe { op.InterruptReason(&mut reason) }.is_err()
+            || reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE
+        {
+            return Ok(());
+        }
+        let mut uri_ptr = PWSTR::null();
+        let uri = if unsafe { op.Uri(&mut uri_ptr) }.is_ok() && !uri_ptr.is_null() {
+            take_pwstr(uri_ptr)
+        } else {
+            String::new()
+        };
+        unsafe {
+            let _ = args.SetCancel(true);
+            let _ = op.Cancel();
+        }
+        if !uri.is_empty() {
+            on_interrupted(uri);
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        let _ = core4.add_DownloadStarting(&handler, &mut token);
+    }
+}
+
 /// Attaches a navigation error listener on WebView2 `NavigationCompleted`.
 /// Ignores benign cancellations (`OPERATION_CANCELED`, `CONNECTION_ABORTED`), HTTP error pages (`UNKNOWN`),
 /// and internal schemes (`about:`, `data:`, `vela:`, `blob:`).
@@ -741,22 +983,10 @@ pub fn webview_attach_navigation_error_handler(
             COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => "Proxy authentication is required.",
             _ => "The page could not be loaded.",
         };
-        let esc_html = |s: &str| {
-            s.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-                .replace('"', "&quot;")
-        };
-        let safe_url = esc_html(&src);
-        let safe_reason = esc_html(&format!("{reason} (code {})", status.0));
-        let html = format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unable to load page</title>\
-<style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#171614;color:#f6f1e7;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}}\
-main{{max-width:520px;padding:32px;border:1px solid rgba(246,241,231,0.16);border-radius:14px;background:#1f1d1a;}}\
-h1{{margin:0 0 8px;font-size:22px;}}p{{margin:6px 0;color:#c9c1b4;word-break:break-word;}}\
-a{{display:inline-block;margin-top:16px;padding:9px 16px;border-radius:8px;background:#ff4b0a;color:#fff;text-decoration:none;font-weight:700;}}</style></head>\
-<body><main><h1>Can't open this page</h1><p>{safe_url}</p><p>{safe_reason}</p>\
-<a href=\"{safe_url}\">Try Again</a></main></body></html>"
+        let html = super::build_nav_error_html(
+            &src,
+            &format!("{reason} (code {})", status.0),
+            "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",
         );
         let html_hs = windows_core::HSTRING::from(html);
         let _ = unsafe { wv.NavigateToString(&html_hs) };

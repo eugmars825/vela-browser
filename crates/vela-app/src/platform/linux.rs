@@ -132,6 +132,30 @@ pub fn sync_network_adblock_rules(
 
 pub fn apply_wk_content_rules_to_webview(_webview: &wry::WebView, _enabled: bool) {}
 
+/// Linux fallback. wry's WebKitGTK backend gives no handle to remove one document-start user
+/// script, so the shield is evaluated into the current document instead of being registered
+/// at document start. Callers re-apply it on every commit; the script is a private closure
+/// with no globals, so a repeated evaluation only stacks identical hooks. An inactive script
+/// (bare marker) is never evaluated, and `reload_after` reloads so paused pages come back clean.
+pub fn webview_set_shield_script(webview: &wry::WebView, tab_id: &str, script: &str, reload_after: bool) {
+    let _ = tab_id;
+    if reload_after {
+        let _ = webview.reload();
+        return;
+    }
+    if script.trim() != vela_core::adblock::SHIELD_SCRIPT_MARKER {
+        let _ = webview.evaluate_script(script);
+    }
+}
+
+pub fn unregister_shield_script(tab_id: &str) {
+    super::forget_shield_script(tab_id);
+}
+
+/// No header hook on WebKitGTK through wry; `take_expected_download_bytes` stays `None`,
+/// so Linux downloads are verified as non-empty only.
+pub fn webview_attach_download_metadata_handler(_webview: &wry::WebView) {}
+
 pub fn webview_attach_navigation_error_handler(
     _webview: &wry::WebView,
     _on_fail: impl Fn(String, String) + 'static,

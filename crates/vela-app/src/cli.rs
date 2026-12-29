@@ -22,8 +22,12 @@ pub(crate) enum UserEvent {
     DistilledNoteReady { space_id: String, tab_id: Option<String>, title: String, content: String },
     ScrollSync { tab_id: String, ratio: f64 },
     Shortcut(String),
-    DownloadStarted { url: String, filename: String, path: String },
+    DownloadStarted { url: String, filename: String, path: String, tab_id: String, expected_bytes: Option<u64> },
     DownloadCompleted { url: String, path: Option<String>, success: bool },
+    /// The user dismissed the "Save Download As" prompt; the engine never got a destination.
+    DownloadCanceled { url: String },
+    /// A retried WebView2 download carried a non-zero interrupt reason while staying in-progress.
+    DownloadInterrupted { url: String },
     ZapSelectorCaptured { tab_id: String, selector: String },
     FirefoxChannelMsg { #[allow(dead_code)] channel: String, payload: String },
     ExternalOpen { urls: Vec<String>, mini_url: Option<String> },

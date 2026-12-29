@@ -1,4 +1,4 @@
-import { icon } from "./icons.js";
+import { icon, primaryEngineIcon } from "./icons.js";
 import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const input = document.getElementById("cmd-input");
@@ -66,25 +66,59 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Check for Updates", subtitle: "> updates", action: "check_for_updates" },
 ];
 
+const FIREFOX_ONLY_ACTIONS = new Set(["compare_cores", "run_parity_check", "switch_engine"]);
+
 let results = [];
 let selectedIdx = 0;
 let inOmniMode = false;
 let modKey = "Ctrl";
 let cmdOsName = "";
+let firefoxAvailable = true;
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-function formatCmdTitle(title) {
+function effectiveOsName(osName) {
+  if (osName !== undefined && osName !== null && String(osName).trim() !== "") return String(osName);
+  if (cmdOsName) return cmdOsName;
+  return typeof document !== "undefined" ? (document.documentElement.dataset.os || document.documentElement.getAttribute("data-os") || "") : "";
+}
+
+function availableActions() {
+  return firefoxAvailable ? QUICK_ACTIONS : QUICK_ACTIONS.filter((a) => !FIREFOX_ONLY_ACTIONS.has(a.action));
+}
+
+function formatCmdTitle(title, osName) {
   let out = String(title || "");
-  const osNorm = String(cmdOsName || "").toLowerCase();
+  if (!firefoxAvailable && out === "Split View (Chrome + Firefox)") {
+    out = "Split View";
+  }
+  const osNorm = effectiveOsName(osName).toLowerCase();
   if (modKey === "⌘" || osNorm.includes("mac")) {
-    out = out.replaceAll("Ctrl+", "⌘+").replaceAll("Alt+", "⌥+").replaceAll("Chrome vs Firefox", "WebKit vs Firefox").replaceAll("Chrome", "WebKit");
+    out = out
+      .replaceAll("Ctrl+", "⌘+")
+      .replaceAll("Alt+", "⌥+")
+      .replaceAll("(F11)", "(^⌘F)")
+      .replaceAll("(F12)", "(⌥⌘I)")
+      .replaceAll("Chrome vs Firefox", "WebKit vs Firefox")
+      .replaceAll("Chrome", "WebKit");
   } else if (osNorm.includes("linux")) {
     out = out.replaceAll("Chrome vs Firefox", "WebKitGTK vs Firefox").replaceAll("Chrome", "WebKitGTK");
   }
   return out;
+}
+
+function formatCmdSubtitle(sub, osName) {
+  const s = String(sub || "");
+  const osNorm = effectiveOsName(osName).toLowerCase();
+  if (osNorm.includes("mac")) {
+    return s.replace(/^chrome\s*·/i, "webkit ·");
+  }
+  if (osNorm.includes("linux")) {
+    return s.replace(/^chrome\s*·/i, "webkitgtk ·");
+  }
+  return s;
 }
 
 function renderResults() {
@@ -92,15 +126,21 @@ function renderResults() {
     resultsEl.innerHTML = `<div class="empty-center">Type a URL, bang (@g, @ddg, @gh, @yt, @wiki), or &gt; for quick actions.</div>`;
     return;
   }
-  resultsEl.innerHTML = results.map((r, i) => `
+  const curOs = effectiveOsName();
+  resultsEl.innerHTML = results.map((r, i) => {
+    const ic = r.engine === "chrome"
+      ? primaryEngineIcon(curOs)
+      : (r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"));
+    return `
     <button class="cmd-item ${i === selectedIdx ? "selected" : ""}" type="button" data-idx="${i}" role="option" aria-selected="${i === selectedIdx}">
-      <span class="text-muted">${icon(r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"))}</span>
+      <span class="text-muted">${icon(ic)}</span>
       <div class="cmd-item-body">
-        <div class="cmd-item-title">${esc(formatCmdTitle(r.title))}</div>
-        <div class="cmd-item-sub">${esc(r.subtitle)}</div>
+        <div class="cmd-item-title">${esc(formatCmdTitle(r.title, curOs))}</div>
+        <div class="cmd-item-sub">${esc(formatCmdSubtitle(r.subtitle, curOs))}</div>
       </div>
       <span class="cmd-badge">${esc(r.kind)}</span>
-    </button>`).join("");
+    </button>`;
+  }).join("");
   resultsEl.querySelectorAll(".cmd-item").forEach((b) => {
     b.onmousedown = (e) => {
       if (inOmniMode) {
@@ -133,7 +173,7 @@ input.addEventListener("input", () => {
   selectedIdx = 0;
   if (q.startsWith(">")) {
     const filter = q.slice(1).trim().toLowerCase();
-    results = QUICK_ACTIONS.filter((a) => !filter || a.title.toLowerCase().includes(filter) || a.subtitle.includes(filter));
+    results = availableActions().filter((a) => !filter || formatCmdTitle(a.title).toLowerCase().includes(filter) || a.title.toLowerCase().includes(filter) || a.subtitle.includes(filter));
     renderResults();
     return;
   }
@@ -157,9 +197,10 @@ on("open", (data) => {
   inOmniMode = false;
   if (data.os_name) { cmdOsName = data.os_name; applyOs(data.os_name); }
   if (data.mod_key) modKey = data.mod_key;
+  if (typeof data.firefox_available === "boolean") firefoxAvailable = data.firefox_available;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
-  results = [...(data.results || []), ...QUICK_ACTIONS.slice(0, 4)];
+  results = [...(data.results || []), ...availableActions().slice(0, 4)];
   selectedIdx = 0;
   input.value = "";
   renderResults();
@@ -170,6 +211,7 @@ on("omni_mode", (data) => {
   inOmniMode = true;
   if (data.os_name) { cmdOsName = data.os_name; applyOs(data.os_name); }
   if (data.mod_key) modKey = data.mod_key;
+  if (typeof data.firefox_available === "boolean") firefoxAvailable = data.firefox_available;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");
   results = data.results || [];
@@ -192,13 +234,13 @@ on("omni_nav", (data) => {
 on("results", (data) => {
   const q = input.value.trim().toLowerCase();
   const matchedActions = q.length >= 2
-    ? QUICK_ACTIONS.filter((a) => a.title.toLowerCase().includes(q)).slice(0, 2)
+    ? availableActions().filter((a) => formatCmdTitle(a.title).toLowerCase().includes(q) || a.title.toLowerCase().includes(q)).slice(0, 2)
     : [];
   results = [...matchedActions, ...(data.results || [])];
   selectedIdx = 0;
   renderResults();
 });
 
-results = QUICK_ACTIONS.slice(0, 6);
+results = availableActions().slice(0, 6);
 renderResults();
 post("cmd_ready");

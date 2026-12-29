@@ -17,6 +17,21 @@ impl CoreEngine {
         }
     }
 
+    pub fn display_short(&self) -> &'static str {
+        match self {
+            CoreEngine::Chrome => {
+                if cfg!(target_os = "macos") {
+                    "webkit"
+                } else if cfg!(target_os = "linux") {
+                    "webkitgtk"
+                } else {
+                    "chrome"
+                }
+            }
+            CoreEngine::Firefox => "firefox",
+        }
+    }
+
     pub fn from_str_lossy(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "firefox" | "gecko" => CoreEngine::Firefox,
@@ -676,6 +691,39 @@ pub struct DownloadEntry {
     pub path: String,
     pub status: String, // downloading | completed | failed
     pub started_ms: i64,
+    /// Verified on-disk size, set only once the file is finalized.
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
+    /// Tab that owns an in-flight engine download (protected from the RAM governor).
+    #[serde(default)]
+    pub tab_id: Option<String>,
+    /// Uncompressed `Content-Length` captured from the response headers, if known. A
+    /// finished file of any other size is rejected as truncated.
+    #[serde(default)]
+    pub expected_bytes: Option<u64>,
+}
+
+/// Human-readable size using binary units: `42 B`, `1.5 KB`, `512 KB`, `2.09 MB`, `1.25 GB`.
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if b < MB {
+        let kb = b / KB;
+        if kb < 10.0 {
+            let s = format!("{kb:.1}");
+            format!("{} KB", s.strip_suffix(".0").unwrap_or(&s))
+        } else {
+            format!("{} KB", kb.round() as u64)
+        }
+    } else if b < GB {
+        format!("{:.2} MB", b / MB)
+    } else {
+        format!("{:.2} GB", b / GB)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

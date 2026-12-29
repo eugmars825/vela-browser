@@ -184,7 +184,7 @@ fn handle_mcp_jsonrpc<E: From<AutomationRequest> + Send + 'static>(
                 },
                 {
                     "name": "switch_tab_engine",
-                    "description": "Switch a tab between Chrome Core and Firefox Core with optional cookie carry-over.",
+                    "description": "Switch a tab between primary core (Chrome Core / WebKit / WebKitGTK) and Firefox Core with optional cookie carry-over.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -196,7 +196,7 @@ fn handle_mcp_jsonrpc<E: From<AutomationRequest> + Send + 'static>(
                 },
                 {
                     "name": "get_ram_stats",
-                    "description": "Read live Host, Chrome Core, and Firefox Core memory usage in MB.",
+                    "description": "Read live Host, primary core (Chrome Core / WebKit / WebKitGTK), and Firefox Core memory usage in MB.",
                     "inputSchema": { "type": "object", "properties": {} }
                 }
             ]

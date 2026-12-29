@@ -293,7 +293,7 @@ pub fn extract_chromium(
                         {
                             let mut name = val.get("name").and_then(|s| s.as_str()).unwrap_or(&id).to_string();
                             if name.starts_with("__MSG_") {
-                                name = format!("Extension ({})", &id[..id.len().min(8)]);
+                                name = format!("Extension ({})", id.chars().take(8).collect::<String>());
                             }
                             let version = val.get("version").and_then(|s| s.as_str()).unwrap_or("0.0").to_string();
                             out.extensions.push(ExtensionEntry {

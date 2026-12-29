@@ -1,0 +1,35 @@
+# Enforce LF line endings for source, config, and docs.
+* text=auto eol=lf
+
+# Windows batch and PowerShell scripts require CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets (never normalize line endings).
+*.png -text
+*.jpg -text
+*.jpeg -text
+*.gif -text
+*.webp -text
+*.ico -text
+*.icns -text
+*.pdf -text
+*.zip -text
+*.dmg -text
+*.tar -text
+*.gz -text
+*.exe -text
+*.dll -text
+*.so -text
+*.dylib -text
+*.woff -text
+*.woff2 -text
+*.ttf -text
+*.otf -text
+*.sqlite -text
+*.db -text
+*.crx -text
+*.xpi -text
+*.vela-pack -text
+*.vela-vault -text

@@ -2320,7 +2320,7 @@ impl VelaDatabase {
                 results.push(CommandBarResult {
                     kind: "tab".to_string(),
                     title: clean_title,
-                    subtitle: format!("{} · {}", tab.engine.as_str(), tab.url),
+                    subtitle: format!("{} · {}", tab.engine.display_short(), tab.url),
                     url: tab.url.clone(),
                     tab_id: Some(tab.id.clone()),
                     engine: Some(tab.engine),

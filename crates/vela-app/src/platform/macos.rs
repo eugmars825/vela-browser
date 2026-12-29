@@ -286,6 +286,256 @@ pub fn apply_wk_content_rules_to_webview(webview: &wry::WebView, enabled: bool) 
 }
 
 type NavFailCallback = Box<dyn Fn(String, String) + Send + 'static>;
+
+/// Replaces the tab's document-start shield script on its `WKUserContentController`.
+/// Every existing `WKUserScript` whose source does not start with the shield marker
+/// (wry's `window.ipc` bridge, Vela's site prefs, cookie and login scripts) is kept
+/// verbatim; only the previous shield script is dropped. With `reload_after`, the page
+/// reloads so the new state applies at once.
+pub fn webview_set_shield_script(webview: &wry::WebView, tab_id: &str, script: &str, reload_after: bool) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+    use vela_core::adblock::SHIELD_SCRIPT_MARKER;
+    use wry::WebViewExtMacOS;
+
+    if super::shield_script_needs_update(tab_id, script) {
+        let mgr = webview.manager();
+        unsafe {
+            let existing: *mut AnyObject = msg_send![&*mgr, userScripts];
+            let mut keep: Vec<Retained<AnyObject>> = Vec::new();
+            if !existing.is_null() {
+                let count: usize = msg_send![existing, count];
+                for i in 0..count {
+                    let us: *mut AnyObject = msg_send![existing, objectAtIndex: i];
+                    if us.is_null() {
+                        continue;
+                    }
+                    let src: *mut NSString = msg_send![us, source];
+                    let is_shield = !src.is_null() && (&*src).to_string().starts_with(SHIELD_SCRIPT_MARKER);
+                    if !is_shield && let Some(kept) = Retained::retain(us) {
+                        keep.push(kept);
+                    }
+                }
+            }
+            let _: () = msg_send![&*mgr, removeAllUserScripts];
+            for us in &keep {
+                let _: () = msg_send![&*mgr, addUserScript: &**us];
+            }
+            if let Some(cls) = AnyClass::get(c"WKUserScript") {
+                let source = NSString::from_str(script);
+                let raw: *mut AnyObject = msg_send![cls, alloc];
+                if !raw.is_null() {
+                    // injectionTime 0 = WKUserScriptInjectionTimeAtDocumentStart; all frames.
+                    let us: *mut AnyObject = msg_send![
+                        raw,
+                        initWithSource: &*source,
+                        injectionTime: 0isize,
+                        forMainFrameOnly: false
+                    ];
+                    if !us.is_null() {
+                        let _: () = msg_send![&*mgr, addUserScript: us];
+                        let _: () = msg_send![us, release];
+                    }
+                }
+            }
+        }
+    }
+    if reload_after {
+        let _ = webview.reload();
+    }
+}
+
+/// Forgets a tab's shield registration (tab closed, hibernated or rebuilt). The scripts
+/// themselves die with the tab's `WKUserContentController`.
+pub fn unregister_shield_script(tab_id: &str) {
+    super::forget_shield_script(tab_id);
+}
+
+// ---- Download response metadata (expected Content-Length) ----
+//
+// wry's `download:decideDestinationUsingResponse:suggestedFilename:completionHandler:` calls
+// Vela's download-started handler synchronously. Swizzling it lets Vela record the response's
+// uncompressed Content-Length first, with no race and no extra request. The download delegate
+// class is discovered at runtime from `[download delegate]` inside the swizzled
+// `didBecomeDownload` callbacks of wry's navigation delegate, so no class name is hardcoded.
+
+static DL_NAV_HOOKED: std::sync::Once = std::sync::Once::new();
+static DL_DELEGATE_HOOKED: std::sync::Once = std::sync::Once::new();
+static ORIG_NAV_RESPONSE_DL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static ORIG_NAV_ACTION_DL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static ORIG_DECIDE_DESTINATION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+type DidBecomeDownloadFn = extern "C-unwind" fn(
+    *mut objc2::runtime::AnyObject,
+    objc2::runtime::Sel,
+    *mut objc2::runtime::AnyObject,
+    *mut objc2::runtime::AnyObject,
+    *mut objc2::runtime::AnyObject,
+);
+type DecideDestinationFn = extern "C-unwind" fn(
+    *mut objc2::runtime::AnyObject,
+    objc2::runtime::Sel,
+    *mut objc2::runtime::AnyObject,
+    *mut objc2::runtime::AnyObject,
+    *mut objc2::runtime::AnyObject,
+    *mut objc2::runtime::AnyObject,
+);
+
+/// Reads one HTTP response header (`nil` when absent or not an HTTP response).
+unsafe fn ns_http_header(response: *mut objc2::runtime::AnyObject, name: &str) -> Option<String> {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    use objc2_foundation::NSString;
+    if response.is_null() {
+        return None;
+    }
+    let http_cls = AnyClass::get(c"NSHTTPURLResponse")?;
+    let is_http: bool = unsafe { msg_send![response, isKindOfClass: http_cls] };
+    if !is_http {
+        return None;
+    }
+    let key = NSString::from_str(name);
+    let value: *mut NSString = unsafe { msg_send![response, valueForHTTPHeaderField: &*key] };
+    if value.is_null() { None } else { Some(unsafe { (&*value).to_string() }) }
+}
+
+/// `[download originalRequest].URL.absoluteString`, the same URL wry hands to Vela.
+unsafe fn wk_download_url(download: *mut objc2::runtime::AnyObject) -> Option<String> {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSString;
+    if download.is_null() {
+        return None;
+    }
+    let request: *mut AnyObject = unsafe { msg_send![download, originalRequest] };
+    if request.is_null() {
+        return None;
+    }
+    let url: *mut AnyObject = unsafe { msg_send![request, URL] };
+    if url.is_null() {
+        return None;
+    }
+    let s: *mut NSString = unsafe { msg_send![url, absoluteString] };
+    if s.is_null() { None } else { Some(unsafe { (&*s).to_string() }) }
+}
+
+extern "C-unwind" fn vela_decide_destination(
+    this: *mut objc2::runtime::AnyObject,
+    cmd: objc2::runtime::Sel,
+    download: *mut objc2::runtime::AnyObject,
+    response: *mut objc2::runtime::AnyObject,
+    suggested: *mut objc2::runtime::AnyObject,
+    completion: *mut objc2::runtime::AnyObject,
+) {
+    unsafe {
+        if let Some(url) = wk_download_url(download) {
+            let expected = vela_core::downloads::parse_expected_content_length(
+                ns_http_header(response, "Content-Length").as_deref(),
+                ns_http_header(response, "Content-Encoding").as_deref(),
+            );
+            super::record_expected_download_bytes(&url, expected);
+        }
+        if let Some(&orig) = ORIG_DECIDE_DESTINATION.get() {
+            let f: DecideDestinationFn = std::mem::transmute::<usize, DecideDestinationFn>(orig);
+            f(this, cmd, download, response, suggested, completion);
+        }
+    }
+}
+
+/// Swizzles `decideDestination` on the runtime class of wry's download delegate, once.
+unsafe fn hook_download_delegate(download: *mut objc2::runtime::AnyObject) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    if download.is_null() {
+        return;
+    }
+    let delegate: *mut AnyObject = unsafe { msg_send![download, delegate] };
+    if delegate.is_null() {
+        return;
+    }
+    DL_DELEGATE_HOOKED.call_once(|| unsafe {
+        let cls: *const AnyClass = msg_send![delegate, class];
+        if cls.is_null() {
+            return;
+        }
+        let sel = objc2::sel!(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:);
+        if let Some(method) = (&*cls).instance_method(sel) {
+            let imp: objc2::runtime::Imp =
+                std::mem::transmute::<DecideDestinationFn, objc2::runtime::Imp>(vela_decide_destination);
+            let orig = method.set_implementation(imp);
+            let _ = ORIG_DECIDE_DESTINATION.set(orig as usize);
+        }
+    });
+}
+
+extern "C-unwind" fn vela_nav_response_did_become_download(
+    this: *mut objc2::runtime::AnyObject,
+    cmd: objc2::runtime::Sel,
+    webview: *mut objc2::runtime::AnyObject,
+    nav: *mut objc2::runtime::AnyObject,
+    download: *mut objc2::runtime::AnyObject,
+) {
+    unsafe {
+        if let Some(&orig) = ORIG_NAV_RESPONSE_DL.get() {
+            let f: DidBecomeDownloadFn = std::mem::transmute::<usize, DidBecomeDownloadFn>(orig);
+            f(this, cmd, webview, nav, download);
+        }
+        // The original sets `download.delegate`, so the class is known from here on.
+        hook_download_delegate(download);
+    }
+}
+
+extern "C-unwind" fn vela_nav_action_did_become_download(
+    this: *mut objc2::runtime::AnyObject,
+    cmd: objc2::runtime::Sel,
+    webview: *mut objc2::runtime::AnyObject,
+    nav: *mut objc2::runtime::AnyObject,
+    download: *mut objc2::runtime::AnyObject,
+) {
+    unsafe {
+        if let Some(&orig) = ORIG_NAV_ACTION_DL.get() {
+            let f: DidBecomeDownloadFn = std::mem::transmute::<usize, DidBecomeDownloadFn>(orig);
+            f(this, cmd, webview, nav, download);
+        }
+        hook_download_delegate(download);
+    }
+}
+
+/// Installs (once) the hooks that capture each download's uncompressed Content-Length.
+pub fn webview_attach_download_metadata_handler(webview: &wry::WebView) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use wry::WebViewExtMacOS;
+
+    let wk = webview.webview();
+    DL_NAV_HOOKED.call_once(|| unsafe {
+        let delegate: *mut AnyObject = msg_send![&*wk, navigationDelegate];
+        if delegate.is_null() {
+            return;
+        }
+        let cls: *const AnyClass = msg_send![delegate, class];
+        if cls.is_null() {
+            return;
+        }
+        let cls = &*cls;
+        if let Some(method) = cls.instance_method(objc2::sel!(webView:navigationResponse:didBecomeDownload:)) {
+            let imp = std::mem::transmute::<DidBecomeDownloadFn, objc2::runtime::Imp>(
+                vela_nav_response_did_become_download,
+            );
+            let orig = method.set_implementation(imp);
+            let _ = ORIG_NAV_RESPONSE_DL.set(orig as usize);
+        }
+        if let Some(method) = cls.instance_method(objc2::sel!(webView:navigationAction:didBecomeDownload:)) {
+            let imp = std::mem::transmute::<DidBecomeDownloadFn, objc2::runtime::Imp>(
+                vela_nav_action_did_become_download,
+            );
+            let orig = method.set_implementation(imp);
+            let _ = ORIG_NAV_ACTION_DL.set(orig as usize);
+        }
+    });
+}
 static NAV_FAIL_MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<usize, NavFailCallback>>> =
     std::sync::OnceLock::new();
 static NAV_FAIL_HOOKED: std::sync::Once = std::sync::Once::new();
@@ -325,26 +575,30 @@ unsafe fn handle_wk_nav_failure(
             String::new()
         }
     };
-    let esc_html = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-    };
-    let safe_url = esc_html(&failing_url);
-    let safe_desc = esc_html(&desc);
-    let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Unable to load page</title>\
-<style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#171614;color:#f6f1e7;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;}}\
-main{{max-width:520px;padding:32px;border:1px solid rgba(246,241,231,0.16);border-radius:14px;background:#1f1d1a;}}\
-h1{{margin:0 0 8px;font-size:22px;}}p{{margin:6px 0;color:#c9c1b4;word-break:break-word;}}\
-a{{display:inline-block;margin-top:16px;padding:9px 16px;border-radius:8px;background:#ff4b0a;color:#fff;text-decoration:none;font-weight:700;}}</style></head>\
-<body><main><h1>Can't open this page</h1><p>{safe_url}</p><p>{safe_desc}</p>\
-<a href=\"{safe_url}\">Try Again</a></main></body></html>"
+    let html = super::build_nav_error_html(
+        &failing_url,
+        &desc,
+        "-apple-system,BlinkMacSystemFont,system-ui,sans-serif",
     );
     let html_ns = NSString::from_str(&html);
     let nil_url: *const AnyObject = std::ptr::null();
     unsafe {
+        if let Some(color_cls) = objc2::runtime::AnyClass::get(c"NSColor") {
+            let sel_bg = objc2::sel!(setUnderPageBackgroundColor:);
+            let can_set: bool = msg_send![webview, respondsToSelector: sel_bg];
+            if can_set {
+                let bg: *mut AnyObject = msg_send![
+                    color_cls,
+                    colorWithSRGBRed: 10.0_f64 / 255.0_f64,
+                    green: 10.0_f64 / 255.0_f64,
+                    blue: 10.0_f64 / 255.0_f64,
+                    alpha: 1.0_f64
+                ];
+                if !bg.is_null() {
+                    let _: () = msg_send![webview, setUnderPageBackgroundColor: bg];
+                }
+            }
+        }
         let _: *mut AnyObject = msg_send![webview, loadHTMLString: &*html_ns, baseURL: nil_url];
     }
     if let Ok(g) = nav_fail_map().lock()

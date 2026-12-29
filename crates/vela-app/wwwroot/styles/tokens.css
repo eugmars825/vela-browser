@@ -97,7 +97,8 @@
   --border-control: rgba(255, 255, 255, 0.46);
 
   --action-primary: #2563eb;
-  --action-primary-text: #93c5fd;
+  --action-primary-text: #ffffff;
+  --action-accent-text: #93c5fd;
   --action-focus-ring: #60a5fa;
 
   --action-glass-bg: rgba(59, 130, 246, 0.34);
@@ -172,10 +173,10 @@
   --poster-streak: transparent;
   --poster-burn: transparent;
   --poster-silhouette: transparent;
-  --poster-ink: var(--text-primary);
+  --poster-ink: #121215;
   --poster-well: var(--surface-elevated);
   --poster-pill-bg: var(--surface-elevated);
-  --poster-bone: var(--text-primary);
+  --poster-bone: #f4f4f6;
   --space-tint: rgba(59, 130, 246, 0.08);
   --tint-slate: rgba(126, 141, 166, 0.10);
   --tint-lavender: rgba(169, 146, 245, 0.10);
@@ -314,7 +315,8 @@
   --border-control: rgba(17, 18, 22, 0.54);
 
   --action-primary: #2563eb;
-  --action-primary-text: #183aa2;
+  --action-primary-text: #ffffff;
+  --action-accent-text: #183aa2;
   --action-focus-ring: #1d4ed8;
 
   --action-glass-bg: rgba(37, 99, 235, 0.20);
@@ -388,10 +390,10 @@
   --poster-streak: transparent;
   --poster-burn: transparent;
   --poster-silhouette: transparent;
-  --poster-ink: var(--text-primary);
+  --poster-ink: #ffffff;
   --poster-well: var(--surface-elevated);
   --poster-pill-bg: var(--surface-elevated);
-  --poster-bone: var(--text-primary);
+  --poster-bone: #111216;
   --space-tint: rgba(37, 99, 235, 0.07);
   --tint-slate: rgba(126, 141, 166, 0.10);
   --tint-lavender: rgba(169, 146, 245, 0.10);

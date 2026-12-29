@@ -2,6 +2,24 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.3.5] - 2026-12-28
+
+### Cross-Platform Bug Sweep (B-01..B-25), Verified Downloads & Shield Hardening
+- **Atomic Verified Downloads & Size Display (B-25):** Stages downloads across all platforms (including macOS `WKDownload`) into `.download` files, removes stale staging files first, applies collision avoidance across both final and staging names, protects in-flight download tabs from RAM governor suspension/hibernation, verifies non-empty file size on completion before atomic rename, deletes partials on failure, records `size_bytes`/`tab_id` on `DownloadEntry`, and displays real file sizes in Downloads (`2.09 MB`, omitting absent/null/0/in-flight sizes).
+- **Private-Closure Shield Injection (B-05 Hardening):** Removes `__vela_shield_global_off`/`__vela_shield_off_host` from `sessionStorage` and removes `window.__velaShieldOff`/`window.__velaCompatMode` from page-visible scripts. Injects marker-tagged `/* __VELA_SHIELD_V2__ */` private-IIFE document-start scripts dynamically via platform helpers across macOS, Windows, and Linux so websites cannot detect or forge shield state.
+- **macOS & Linux WebKit Compass Icon and Command Bar Parity:** Replaces Chrome spoke icons with a WebKit compass icon in Settings, Welcome, Home, and Command Bar on macOS/Linux; formats macOS Command Bar subtitles as `webkit · ` with native macOS shortcuts (`^⌘F`, `⌥⌘I`, `⌘+`, `⌥+`); and hides dual-core actions when Firefox is unavailable.
+- **Shield Pause Persistence, Error Page & Workspace Sync:** Keeps per-site ad blocker pauses intact across reload and navigation, replaces raw load error screens with a dark Dust Slant error page meeting WCAG AA contrast, fixes Notes space sync (`B-09`/`B-23`), and updates the Home space badge and profile footer live on Space switch while keeping `#home-search` focus, draft text, and selection (`B-24`).
+- **WCAG AA Contrast & Line-Ending Hygiene:** Verifies AA contrast across all 5 built-in themes (Dust Slant, Glass Dark, Glass Light, Night Sky, and Warm Paper), and adds `.gitattributes` to enforce LF line endings across source, config, and documentation files (`*.ps1`/`*.bat`/`*.cmd` CRLF).
+
+## [0.3.4] - 2026-12-28
+
+### WebView2 Recovery, Unified Settings Rail, Native Ad Blocking & Real PDF Export
+- **WebView2 Startup Recovery (Windows):** Probes and falls back to a healthy sibling EdgeWebView2 runtime when an OS update leaves the registered folder incomplete, showing a clear repair dialog instead of crashing.
+- **Unified Settings Rail & UI Polish:** Consolidates Settings into a unified scrollable rail with embedded Themes/Extensions/Memory panels, hides iCloud Sync & Handoff on Windows and Linux, updates the Keyboard Shortcuts match count badge dynamically, resolves duplicate `Shift+Cmd+R` glyphs/bindings between Reload From Origin and Reader Mode, and presents notify-only launch update checks during Welcome setup.
+- **Native Ad Blocking (103k Rules) & Cached Filter Engine:** Wires `WKContentRuleList` on macOS and `WebResourceRequested` on Windows WebView2 alongside cached compiled JS filter snippets for fast tab loads.
+- **Real PDF Exports & Redirect Download Fix:** Uses native WebView2 `PrintToPdf` and `WKWebView` `createPDF` for direct PDF export, and fixes redirect download handling.
+- **Error Page & Password Login Guard:** Adds a styled network error page and guards Save Login prompts behind login outcome checks so failed sign-ins never trigger a save banner while preserving exact username/password casing and length.
+
 ## [0.3.3] - 2026-12-28
 
 ### macOS & Cross-Platform Gap-Review Polish (22 Items)

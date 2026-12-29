@@ -95,6 +95,8 @@ pub(crate) struct VelaState {
     pub(crate) site_prefs: Vec<SitePrefs>,
     pub(crate) muted_tab_ids: HashSet<String>,
     pub(crate) downloads: Vec<DownloadEntry>,
+    /// Save prompts the user canceled; their echoed failure callbacks are swallowed.
+    pub(crate) pending_download_cancels: Vec<vela_core::downloads::PendingDownloadCancel>,
     pub(crate) zap_armed_tab_id: Option<String>,
     pub(crate) clip_armed_tab_id: Option<String>,
     pub(crate) clip_mode: String,
@@ -500,6 +502,7 @@ impl VelaState {
         for tid in &priv_ids {
             if let Some(wv) = self.chrome_tabs.remove(tid) {
                 platform::unregister_navigation_error_handler(&wv);
+                platform::unregister_shield_script(tid);
             }
             self.firefox.close_tab(tid);
         }
@@ -1217,19 +1220,38 @@ impl VelaState {
 
         let overlay_open = self.overlay_view.is_some();
         if overlay_open {
+            let show_notes_on_home = self.overlay_view.as_deref() == Some("home")
+                && self.notes_open
+                && self.notes_wv.is_some();
+            let notes_slot = if show_notes_on_home {
+                self.effective_notes_w(right_w)
+            } else {
+                0
+            };
+            let ov_w = if notes_slot > 0 {
+                (right_w - notes_slot - INSET).max(200)
+            } else {
+                right_w
+            };
             self.ensure_overlay_wv(window, #[cfg(target_os = "linux")] _gtk_fixed);
             if let Some(ref ov) = self.overlay_wv {
                 let _ = ov.set_visible(true);
                 let _ = ov.set_bounds(Rect {
                     position: LogicalPosition::new(right_x, topbar_h).into(),
-                    size: LogicalSize::new(right_w, (win_h - topbar_h).max(100)).into(),
+                    size: LogicalSize::new(ov_w, (win_h - topbar_h).max(100)).into(),
                 });
             }
             for wv in self.chrome_tabs.values() {
                 let _ = wv.set_visible(false);
             }
             if let Some(ref nw) = self.notes_wv {
-                let _ = nw.set_visible(false);
+                let _ = nw.set_visible(show_notes_on_home);
+                if show_notes_on_home {
+                    let _ = nw.set_bounds(Rect {
+                        position: LogicalPosition::new(win_w - notes_slot - INSET, topbar_h).into(),
+                        size: LogicalSize::new(notes_slot, (win_h - topbar_h - INSET).max(100)).into(),
+                    });
+                }
             }
             let (parent_raw, vp_rect, _, mode) = self.firefox_dock_ctx(window);
             let _ = self.firefox.sync_dock(parent_raw, vp_rect, false, mode);
@@ -1358,6 +1380,7 @@ impl VelaState {
         if removed.engine == CoreEngine::Chrome {
             if let Some(wv) = self.chrome_tabs.remove(tid) {
                 platform::unregister_navigation_error_handler(&wv);
+                platform::unregister_shield_script(tid);
             }
         } else {
             self.firefox.close_tab(tid);
@@ -1428,21 +1451,9 @@ impl VelaState {
         if prefs.zoom_pct == 100 && self.settings.default_page_zoom_pct != 100 && (50..=200).contains(&self.settings.default_page_zoom_pct) {
             prefs.zoom_pct = self.settings.default_page_zoom_pct;
         }
+        // Shield hooks are NOT part of this immutable script: they are registered per tab
+        // through platform::webview_set_shield_script so a pause can remove them entirely.
         let mut s = TrackerBlocker::site_prefs_injection_snippet(&prefs);
-        let shield_active = !prefs.compat_mode && self.blocker.is_enabled() && !self.blocker.is_host_allowlisted(&host);
-        if shield_active {
-            s.push('\n');
-            s.push_str(&self.blocker.block_script_snippet());
-            let cosmetic_css = self.blocker.cosmetic_css_for_host(&host);
-            if !cosmetic_css.is_empty() {
-                let css_json = serde_json::to_string(&cosmetic_css).unwrap_or_else(|_| "\"\"".to_string());
-                s.push_str(&format!(
-                    "\ntry {{ const cs = document.getElementById('vela-cosmetic') || document.createElement('style'); cs.id = 'vela-cosmetic'; cs.textContent = {css_json}; (document.head || document.documentElement).appendChild(cs); }} catch {{}}\n"
-                ));
-            }
-        } else {
-            s.push_str("\nwindow.__velaShieldOff = true;\n");
-        }
         if !prefs.compat_mode {
             let reject_on = self.settings.cookie_reject_enabled && prefs.cookie_reject;
             let reject_js = self.blocker.cookie_autoconsent_snippet(reject_on);
@@ -1848,6 +1859,7 @@ impl VelaState {
                 let tid_load = tab_id.to_string();
                 let tid_fail = tab_id.to_string();
                 let tid_ipc = tab_id.to_string();
+                let tid_dl = tab_id.to_string();
                 let proxy_t = self.proxy.clone();
                 let proxy_n = self.proxy.clone();
                 let proxy_load = self.proxy.clone();
@@ -1864,16 +1876,18 @@ impl VelaState {
                 #[cfg(not(target_os = "windows"))]
                 let perm_cache_wk = Arc::clone(&self.perm_cache);
                 let init_js = self.build_combined_init_script(&url);
-                let shield_active_init = {
-                    let h = normalize_host(&url);
-                    let compat = self.site_prefs.iter().find(|p| p.host == h).is_some_and(|p| p.compat_mode);
-                    !compat && self.blocker.is_enabled() && !self.blocker.is_host_allowlisted(&h)
-                };
+                let shield_active_init = self.shield_active_for(&url);
+                let shield_js_init = self.shield_script_for(&url, shield_active_init);
                 let target = if url.is_empty() { "about:blank".to_string() } else { url.clone() };
+                #[cfg(target_os = "windows")]
+                let defer_http_nav = target.starts_with("http://") || target.starts_with("https://");
+                #[cfg(not(target_os = "windows"))]
+                let defer_http_nav = false;
+                let initial_url = if defer_http_nav { "about:blank" } else { target.as_str() };
                 let autoplay_on = self.settings.autoplay_policy == "allow";
 
                 let mut builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-                    .with_url(&target)
+                    .with_url(initial_url)
                     .with_autoplay(autoplay_on)
                     .with_initialization_script(&init_js)
                     .with_document_title_changed_handler(move |title| {
@@ -1926,39 +1940,43 @@ impl VelaState {
                                     .filter(|s| !s.is_empty())
                             })
                             .unwrap_or_else(|| format!("download-{}", Utc::now().timestamp()));
-                        let mut final_dest = if ask_each {
+                        let final_dest = if ask_each {
                             let Some(chosen) = platform::save_path_native(&fname, Some(&dl_base), "Save Download As") else {
+                                // Canceled by the user: tell the event loop first so the engine's
+                                // follow-up failure callback (macOS) cannot claim another download.
+                                let _ = proxy_dl_s.send_event(UserEvent::DownloadCanceled { url: dl_url });
                                 return false;
                             };
                             PathBuf::from(chosen)
                         } else {
-                            dl_base.join(&fname)
+                            // Skips names taken by a finished file or another in-flight staging file.
+                            vela_core::downloads::next_available_download_path(&dl_base, &fname)
                         };
-                        if cfg!(target_os = "macos") && !ask_each && final_dest.exists() {
-                            let stem = final_dest.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "download".to_string());
-                            let ext = final_dest.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-                            for n in 1..=99 {
-                                let cand = dl_base.join(format!("{stem} ({n}){ext}"));
-                                if !cand.exists() {
-                                    final_dest = cand;
-                                    break;
-                                }
-                            }
-                        }
                         let final_name = final_dest
                             .file_name()
                             .map(|f| f.to_string_lossy().to_string())
                             .unwrap_or(fname);
-                        if cfg!(target_os = "macos") {
-                            // WKDownload manages its own temp staging and passes path=None on finish.
-                            *dl_path = final_dest.clone();
-                        } else {
-                            *dl_path = PathBuf::from(format!("{}.download", final_dest.to_string_lossy()));
+                        // Every platform (WebView2, WebKitGTK and macOS WKDownload) writes into
+                        // `<final>.download`. The final name only appears after DownloadCompleted
+                        // verifies and renames the file, so nobody can observe a partial file.
+                        // macOS reports path=None on finish, so the event loop resolves the
+                        // staging path from the DownloadEntry recorded here.
+                        let staging_path = vela_core::downloads::staging_path_for(&final_dest);
+                        // Never resume or append onto a stale partial left by an earlier run;
+                        // WKDownload also refuses to start when the destination already exists.
+                        if staging_path.is_file() {
+                            let _ = std::fs::remove_file(&staging_path);
                         }
+                        *dl_path = staging_path.clone();
+                        // Uncompressed Content-Length captured from the response headers by the
+                        // platform layer (WebView2 WebResourceResponseReceived, macOS decideDestination).
+                        let expected_bytes = platform::take_expected_download_bytes(&dl_url);
                         let _ = proxy_dl_s.send_event(UserEvent::DownloadStarted {
                             url: dl_url,
                             filename: final_name,
-                            path: final_dest.to_string_lossy().to_string(),
+                            path: staging_path.to_string_lossy().to_string(),
+                            tab_id: tid_dl.clone(),
+                            expected_bytes,
                         });
                         true
                     })
@@ -2178,6 +2196,21 @@ impl VelaState {
                 );
                 platform::webview_attach_permission_handler(&wv, self.perm_cache.clone());
                 platform::apply_wk_content_rules_to_webview(&wv, shield_active_init);
+                platform::webview_attach_download_metadata_handler(&wv);
+                #[cfg(target_os = "windows")]
+                {
+                    let proxy_dl_i = self.proxy.clone();
+                    platform::webview_attach_download_interrupt_handler(&wv, move |url| {
+                        let _ = proxy_dl_i.send_event(UserEvent::DownloadInterrupted { url });
+                    });
+                    if defer_http_nav {
+                        platform::webview_enable_network_then_navigate(&wv, &target);
+                    }
+                }
+                // Fresh webview: drop any record left by a previous webview of this tab, then
+                // register the replaceable shield script (private closure, no page globals).
+                platform::unregister_shield_script(tab_id);
+                platform::webview_set_shield_script(&wv, tab_id, &shield_js_init, false);
                 platform::webview_attach_navigation_error_handler(&wv, move |failed_url, error| {
                     let _ = proxy_fail.send_event(UserEvent::TabNavFailed {
                         tab_id: tid_fail.clone(),
@@ -2372,7 +2405,7 @@ impl VelaState {
             self.push_js(
                 &self.sidebar_wv,
                 "toast",
-                json!({ "message": format!("Blocked by Focus Mode: {h} (Ctrl+Shift+F to exit)") }),
+                json!({ "message": format!("Blocked by Focus Mode: {h} ({}+Shift+F to exit)", platform::modifier_key_label()) }),
             );
             return Err(format!("Blocked by Focus Mode: {h}"));
         }
@@ -2479,6 +2512,7 @@ impl VelaState {
             CoreEngine::Chrome => {
                 if let Some(wv) = self.chrome_tabs.remove(tab_id) {
                     platform::unregister_navigation_error_handler(&wv);
+                    platform::unregister_shield_script(tab_id);
                 }
             }
             CoreEngine::Firefox => { self.firefox.close_tab(tab_id); }
@@ -2507,6 +2541,7 @@ impl VelaState {
             CoreEngine::Chrome => {
                 if let Some(wv) = self.chrome_tabs.remove(tab_id) {
                     platform::unregister_navigation_error_handler(&wv);
+                    platform::unregister_shield_script(tab_id);
                 }
             }
             CoreEngine::Firefox => { self.firefox.close_tab(tab_id); }
@@ -2540,6 +2575,7 @@ impl VelaState {
             if let Some(ref id) = self.split.primary_tab_id { protected.insert(id.clone()); }
             if let Some(ref id) = self.split.secondary_tab_id { protected.insert(id.clone()); }
         }
+        protected.extend(vela_core::downloads::active_download_tab_ids(&self.downloads));
         let ids: Vec<String> = self
             .tabs
             .iter()
@@ -2646,6 +2682,80 @@ impl VelaState {
         }
     }
 
+    /// Whether the shield is active for a page (URL or host). Decided in Rust only; the page
+    /// never sees or influences this state.
+    pub(crate) fn shield_active_for(&self, url_or_host: &str) -> bool {
+        let norm = normalize_host(url_or_host);
+        if !self.blocker.is_enabled() {
+            return false;
+        }
+        if norm.is_empty() {
+            return true;
+        }
+        let compat = self.site_prefs.iter().find(|p| p.host == norm).is_some_and(|p| p.compat_mode);
+        !compat && !self.blocker.is_host_allowlisted(&norm)
+    }
+
+    /// Marker-tagged document-start shield script for a page. Inactive pages get the bare
+    /// marker (no hooks, no globals); active pages get the private-closure hooks plus the
+    /// host's cosmetic CSS. Paused hosts are also checked inside the closure, so a script
+    /// that outlives a cross-host navigation never blocks on a paused site.
+    pub(crate) fn shield_script_for(&self, url_or_host: &str, active: bool) -> String {
+        if !active {
+            return self.blocker.shield_script_for_state(false);
+        }
+        let host = normalize_host(url_or_host);
+        let compat_hosts: Vec<String> = self
+            .site_prefs
+            .iter()
+            .filter(|p| p.compat_mode)
+            .map(|p| p.host.clone())
+            .collect();
+        let cosmetic_css = self.blocker.cosmetic_css_for_host(&host);
+        let cosmetic = (!host.is_empty() && !cosmetic_css.is_empty()).then_some((host.as_str(), cosmetic_css.as_str()));
+        self.blocker.shield_script_with_context(true, &compat_hosts, cosmetic)
+    }
+
+    /// Applies the current shield state to one tab: network rule lists plus the replaceable
+    /// document-start script. `reload_after` reloads the page so the new state takes effect
+    /// immediately (hooks already installed in the current document cannot be removed).
+    pub(crate) fn apply_shield_to_tab(&self, tab_id: &str, url_or_host: &str, reload_after: bool) {
+        let active = self.shield_active_for(url_or_host);
+        if let Some(wv) = self.chrome_tabs.get(tab_id) {
+            platform::apply_wk_content_rules_to_webview(wv, active);
+            let js = self.shield_script_for(url_or_host, active);
+            platform::webview_set_shield_script(wv, tab_id, &js, reload_after);
+        } else if reload_after {
+            self.eval_on_tab(tab_id, "location.reload();");
+        }
+    }
+
+    /// Tab ids currently on screen (active tab plus split panes).
+    pub(crate) fn visible_tab_ids(&self) -> HashSet<String> {
+        let mut ids = HashSet::new();
+        if let Some(ref id) = self.active_tab_id {
+            ids.insert(id.clone());
+        }
+        if self.split.active {
+            if let Some(ref id) = self.split.primary_tab_id {
+                ids.insert(id.clone());
+            }
+            if let Some(ref id) = self.split.secondary_tab_id {
+                ids.insert(id.clone());
+            }
+        }
+        ids
+    }
+
+    /// Re-applies the shield to every tab after a global change. Visible tabs reload so the
+    /// change is effective on screen at once; background tabs pick it up on next load.
+    pub(crate) fn apply_shield_to_all_tabs(&self) {
+        let visible = self.visible_tab_ids();
+        for t in &self.tabs {
+            self.apply_shield_to_tab(&t.id, &t.url, visible.contains(&t.id));
+        }
+    }
+
     pub(crate) fn push_cmd_open_payload(&self) {
         let Some((_, cmd_wv)) = self.cmd_panel.as_ref() else {
             return;
@@ -2665,6 +2775,7 @@ impl VelaState {
                 "results": initial,
                 "engines": engines,
                 "default_engine": active_eng,
+                "firefox_available": self.firefox_available,
                 "os_name": platform::os_display_name(),
                 "mod_key": platform::modifier_key_label(),
                 "theme": self.settings.theme,
@@ -2900,6 +3011,7 @@ impl VelaState {
                     if t.group_kind == TabGroupKind::Today && urls.contains(&t.url) {
                         if let Some(wv) = self.chrome_tabs.remove(&t.id) {
                             platform::unregister_navigation_error_handler(&wv);
+                            platform::unregister_shield_script(&t.id);
                         }
                         self.firefox.close_tab(&t.id);
                     }
@@ -2962,9 +3074,16 @@ impl VelaState {
             now,
             &host_policies,
         );
+        // Suspending or hibernating a tab tears down its engine view and aborts any
+        // in-flight download, so tabs that own an active download are skipped.
+        let downloading_tabs = vela_core::downloads::active_download_tab_ids(&self.downloads);
         let mut changed = false;
         for act in actions {
             match act {
+                RamGovernorAction::SoftSuspend { tab_id }
+                | RamGovernorAction::LowMemoryTarget { tab_id }
+                | RamGovernorAction::DeepHibernate { tab_id }
+                    if downloading_tabs.contains(&tab_id) => {}
                 RamGovernorAction::SoftSuspend { tab_id } => { self.suspend_tab(&tab_id, false); changed = true; }
                 RamGovernorAction::LowMemoryTarget { tab_id } => { self.suspend_tab(&tab_id, true); changed = true; }
                 RamGovernorAction::DeepHibernate { tab_id } => { self.hibernate_tab(&tab_id); changed = true; }

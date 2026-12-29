@@ -7,6 +7,10 @@ use std::path::PathBuf;
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
+use vela_core::downloads::{
+    active_download_tab_ids, finalize_staged_download, next_available_download_path,
+    staging_path_for, trim_download_history,
+};
 use vela_core::migration::crypto::{DecryptOutcome, decrypt_chromium_value};
 use vela_core::migration::mozlz4::{compress_mozlz4_literal, decompress_mozlz4};
 use vela_core::migration::universal::{
@@ -1821,4 +1825,420 @@ fn test_ram_governor_evicts_multiple_background_tabs_over_target() {
         .collect();
     assert_eq!(evicted.len(), 3, "expected all 3 idle background tabs evicted over target: {evicted:?}");
     assert!(!evicted.contains(&"fg"));
+}
+
+#[test]
+fn core_engine_display_short_and_command_bar_subtitle() {
+    let expected = if cfg!(target_os = "macos") {
+        "webkit"
+    } else if cfg!(target_os = "linux") {
+        "webkitgtk"
+    } else {
+        "chrome"
+    };
+    assert_eq!(CoreEngine::Chrome.display_short(), expected);
+    assert_eq!(CoreEngine::Firefox.display_short(), "firefox");
+
+    let dir = TempDir::new("cmd-subtitle");
+    let db = VelaDatabase::open(dir.path()).unwrap();
+    let tab = Tab {
+        id: "t-sub-1".to_string(),
+        space_id: "space-personal".to_string(),
+        folder_id: None,
+        group_kind: TabGroupKind::Today,
+        title: "Docs Example".to_string(),
+        url: "https://docs.example.com/".to_string(),
+        favicon_url: None,
+        engine: CoreEngine::Chrome,
+        sleep_state: TabSleepState::Active,
+        is_playing_audio: false,
+        is_pinned_audio: false,
+        scroll_y: 0.0,
+        last_active_ms: Utc::now().timestamp_millis(),
+        sort_order: 0,
+    };
+    let results = db.search_command_bar("Docs Example", &[tab]).unwrap();
+    let hit = results.iter().find(|r| r.tab_id.as_deref() == Some("t-sub-1")).expect("tab result");
+    assert_eq!(hit.subtitle, format!("{expected} · https://docs.example.com/"));
+}
+
+#[test]
+fn block_script_snippet_checks_session_storage_via_is_off() {
+    // Superseded by the private-closure shield (B-05 hardening): the hooks must not read
+    // any page-controlled state.
+    let blocker = TrackerBlocker::new(true);
+    let js = blocker.block_script_snippet();
+    for forbidden in ["isOff", "sessionStorage", "__velaShieldOff", "__velaCompatMode", "__vela_shield", "__velaBlocked"] {
+        assert!(!js.contains(forbidden), "hooks must not reference {forbidden}");
+    }
+    assert!(js.starts_with("(function(){"));
+    assert!(js.contains("new WeakSet()"));
+}
+
+#[test]
+fn shield_script_v2_active_is_private_closure_with_marker() {
+    use vela_core::adblock::SHIELD_SCRIPT_MARKER;
+    let blocker = TrackerBlocker::new(true);
+    blocker.toggle_allowlist("paused.example");
+    let js = blocker.shield_script_for_state(true);
+    assert_eq!(SHIELD_SCRIPT_MARKER, "/* __VELA_SHIELD_V2__ */");
+    assert!(js.starts_with("/* __VELA_SHIELD_V2__ */\n"));
+    for forbidden in ["__velaShieldOff", "__velaCompatMode", "sessionStorage", "localStorage", "__vela_shield"] {
+        assert!(!js.contains(forbidden), "active shield script must not reference {forbidden}");
+    }
+    assert!(js.contains("window.fetch = function"));
+    assert!(js.contains("XMLHttpRequest.prototype.open"));
+    assert!(js.contains("navigator.sendBeacon"));
+    assert!(js.contains("Element.prototype.setAttribute"));
+    assert!(js.contains("\"paused.example\""), "allowlist is baked into the closure");
+    // Every hook lives inside one outer IIFE after the marker line.
+    let body = js.trim_start_matches("/* __VELA_SHIELD_V2__ */\n");
+    assert!(body.starts_with("(function(){"));
+    assert!(body.trim_end().ends_with("})();"));
+
+    let ctx = blocker.shield_script_with_context(true, &["compat.example".to_string()], Some(("www.news.example", "div.ad{display:none}")));
+    assert!(ctx.starts_with("/* __VELA_SHIELD_V2__ */\n"));
+    assert!(ctx.contains("\"compat.example\""));
+    assert!(ctx.contains("docHost === \"news.example\""));
+    assert!(ctx.contains("div.ad{display:none}"));
+    assert!(!ctx.contains("sessionStorage"));
+}
+
+#[test]
+fn shield_script_v2_inactive_has_no_hooks() {
+    let blocker = TrackerBlocker::new(true);
+    let js = blocker.shield_script_for_state(false);
+    assert_eq!(js, "/* __VELA_SHIELD_V2__ */\n");
+    for forbidden in ["fetch", "XMLHttpRequest", "sendBeacon", "setAttribute", "window.", "sessionStorage"] {
+        assert!(!js.contains(forbidden), "inactive shield script must not contain {forbidden}");
+    }
+    assert_eq!(blocker.shield_script_with_context(false, &["x.example".to_string()], Some(("x.example", "a{}"))), js);
+}
+
+// ---- B-25: staged downloads, verified sizes, governor protection ----
+
+fn dl_tmp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vela-dl-{tag}-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn dl_entry(id: &str, status: &str, tab_id: Option<&str>) -> DownloadEntry {
+    DownloadEntry {
+        id: id.to_string(),
+        url: format!("https://example.com/{id}.zip"),
+        filename: format!("{id}.zip"),
+        path: format!("/tmp/{id}.zip"),
+        status: status.to_string(),
+        started_ms: 0,
+        size_bytes: None,
+        tab_id: tab_id.map(|s| s.to_string()),
+        expected_bytes: None,
+    }
+}
+
+#[test]
+fn download_entry_deserializes_without_size_or_tab_id() {
+    let raw = r#"{"id":"dl-1","url":"https://x/a.zip","filename":"a.zip","path":"/d/a.zip","status":"completed","started_ms":5}"#;
+    let e: DownloadEntry = serde_json::from_str(raw).unwrap();
+    assert_eq!(e.size_bytes, None);
+    assert_eq!(e.tab_id, None);
+    assert_eq!(e.expected_bytes, None);
+    let v = serde_json::to_value(DownloadEntry {
+        size_bytes: Some(2_188_707),
+        tab_id: Some("t1".into()),
+        expected_bytes: Some(2_188_707),
+        ..e
+    }).unwrap();
+    assert_eq!(v["size_bytes"], json!(2_188_707));
+    assert_eq!(v["tab_id"], json!("t1"));
+    assert_eq!(v["expected_bytes"], json!(2_188_707));
+}
+
+#[test]
+fn format_bytes_uses_readable_units() {
+    assert_eq!(format_bytes(0), "0 B");
+    assert_eq!(format_bytes(42), "42 B");
+    assert_eq!(format_bytes(512), "512 B");
+    assert_eq!(format_bytes(1536), "1.5 KB");
+    assert_eq!(format_bytes(1024), "1 KB");
+    assert_eq!(format_bytes(512 * 1024), "512 KB");
+    assert_eq!(format_bytes(2_188_707), "2.09 MB");
+    assert_eq!(format_bytes(1_744_076), "1.66 MB");
+    assert_eq!(format_bytes(5 * 1024 * 1024 * 1024 / 4), "1.25 GB");
+}
+
+#[test]
+fn staging_path_helpers_round_trip() {
+    use vela_core::downloads::{final_path_from_staging, is_staging_path};
+    let p = PathBuf::from("dir").join("vela-browser-0.3.3.zip");
+    let s = staging_path_for(&p);
+    assert_eq!(s.file_name().unwrap().to_string_lossy(), "vela-browser-0.3.3.zip.download");
+    assert!(is_staging_path(&s));
+    assert!(!is_staging_path(&p));
+    assert!(!is_staging_path(&PathBuf::from(".download")));
+    assert_eq!(final_path_from_staging(&s), Some(p.clone()));
+    assert_eq!(final_path_from_staging(&p), None);
+}
+
+#[test]
+fn next_available_download_path_avoids_final_and_staging_names() {
+    let dir = dl_tmp_dir("next");
+    assert_eq!(next_available_download_path(&dir, "a.zip"), dir.join("a.zip"));
+    std::fs::write(dir.join("a.zip"), b"x").unwrap();
+    assert_eq!(next_available_download_path(&dir, "a.zip"), dir.join("a (1).zip"));
+    // An in-flight staging file also reserves its final name.
+    std::fs::write(dir.join("a (1).zip.download"), b"x").unwrap();
+    assert_eq!(next_available_download_path(&dir, "a.zip"), dir.join("a (2).zip"));
+    std::fs::write(dir.join("b.bin.download"), b"x").unwrap();
+    assert_eq!(next_available_download_path(&dir, "b.bin"), dir.join("b (1).bin"));
+    assert_eq!(next_available_download_path(&dir, "README"), dir.join("README"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn finalize_staged_download_renames_atomically_with_real_size() {
+    let dir = dl_tmp_dir("ok");
+    let dst = dir.join("v0.3.3.zip");
+    let src = staging_path_for(&dst);
+    let payload = vec![7u8; 2_188_707];
+    std::fs::write(&src, &payload).unwrap();
+    assert!(!dst.exists(), "final name must not exist while staging");
+    let done = finalize_staged_download(&src, true, None).unwrap();
+    assert_eq!(done.path, dst);
+    assert_eq!(done.size_bytes, 2_188_707);
+    assert!(!src.exists());
+    assert_eq!(std::fs::metadata(&dst).unwrap().len(), 2_188_707);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn finalize_staged_download_picks_collision_name() {
+    let dir = dl_tmp_dir("collide");
+    let dst = dir.join("v0.3.3.zip");
+    std::fs::write(&dst, b"old").unwrap();
+    let src = staging_path_for(&dst);
+    std::fs::write(&src, b"new-bytes").unwrap();
+    let done = finalize_staged_download(&src, true, None).unwrap();
+    assert_eq!(done.path, dir.join("v0.3.3 (1).zip"));
+    assert_eq!(done.size_bytes, 9);
+    assert_eq!(std::fs::read(&dst).unwrap(), b"old", "existing file must be untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn finalize_staged_download_rejects_empty_and_missing_files() {
+    let dir = dl_tmp_dir("empty");
+    let dst = dir.join("empty.zip");
+    let src = staging_path_for(&dst);
+    std::fs::write(&src, b"").unwrap();
+    assert!(finalize_staged_download(&src, true, None).is_err());
+    assert!(!src.exists(), "0-byte staging file must be deleted");
+    assert!(!dst.exists());
+    assert!(finalize_staged_download(&src, true, None).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn finalize_staged_download_deletes_partial_on_failure() {
+    let dir = dl_tmp_dir("fail");
+    let dst = dir.join("partial.zip");
+    let src = staging_path_for(&dst);
+    std::fs::write(&src, vec![1u8; 1_744_076]).unwrap();
+    assert!(finalize_staged_download(&src, false, None).is_err());
+    assert!(!src.exists(), "partial download must be removed");
+    assert!(!dst.exists(), "no truncated file may appear under the final name");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn discard_partial_download_never_touches_non_staging_files() {
+    use vela_core::downloads::discard_partial_download;
+    let dir = dl_tmp_dir("keep");
+    let user_file = dir.join("keep.zip");
+    std::fs::write(&user_file, b"user").unwrap();
+    assert!(!discard_partial_download(&user_file));
+    assert!(user_file.exists());
+    assert!(finalize_staged_download(&user_file, false, None).is_err());
+    assert!(user_file.exists(), "failure must not delete a non-staging file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn active_download_tabs_and_history_trim_protect_in_flight_entries() {
+    let list = vec![
+        dl_entry("a", "downloading", Some("t1")),
+        dl_entry("b", "completed", Some("t2")),
+        dl_entry("c", "downloading", None),
+        dl_entry("d", "failed", Some("t3")),
+    ];
+    let ids = active_download_tab_ids(&list);
+    assert_eq!(ids, HashSet::from(["t1".to_string()]));
+
+    let mut hist = vec![
+        dl_entry("new", "completed", None),
+        dl_entry("mid", "downloading", Some("t1")),
+        dl_entry("old1", "completed", None),
+        dl_entry("old2", "downloading", Some("t2")),
+    ];
+    trim_download_history(&mut hist, 2);
+    let kept: Vec<&str> = hist.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(kept, vec!["mid", "old2"]);
+}
+
+
+#[test]
+fn canceled_save_prompt_echo_never_claims_an_in_flight_download() {
+    use vela_core::downloads::{PendingDownloadCancel, match_download_entry, take_pending_cancel, PENDING_CANCEL_TTL_MS};
+    let url = "https://github.com/eugmars825/vela-browser/archive/v0.3.3.zip";
+    // Another download of the same URL is in flight while the user cancels a second prompt.
+    let mut live = dl_entry("live", "downloading", Some("t1"));
+    live.url = url.to_string();
+    live.path = "/dl/v0.3.3.zip.download".to_string();
+    let downloads = vec![live];
+    let mut pending = vec![PendingDownloadCancel { url: url.to_string(), at_ms: 1_000 }];
+
+    // macOS echo: failed, no path. It is consumed and must not reach entry matching.
+    assert!(take_pending_cancel(&mut pending, url, None, false, 1_500));
+    assert!(pending.is_empty());
+    // The live download's own completion still matches its entry afterwards.
+    assert!(!take_pending_cancel(&mut pending, url, None, true, 1_600));
+    assert_eq!(match_download_entry(&downloads, url, None), Some(0));
+
+    // Successes and completions that carry a path are never treated as cancel echoes.
+    let mut pending = vec![PendingDownloadCancel { url: url.to_string(), at_ms: 0 }];
+    assert!(!take_pending_cancel(&mut pending, url, None, true, 10));
+    assert!(!take_pending_cancel(&mut pending, url, Some("/dl/v0.3.3.zip.download"), false, 10));
+    assert_eq!(pending.len(), 1);
+    // A different URL does not consume it; an expired record is dropped.
+    assert!(!take_pending_cancel(&mut pending, "https://other.example/a.zip", None, false, 10));
+    assert!(!take_pending_cancel(&mut pending, url, None, false, PENDING_CANCEL_TTL_MS + 1));
+    assert!(pending.is_empty());
+}
+
+#[test]
+fn match_download_entry_prefers_path_then_url_then_sole_pathless() {
+    use vela_core::downloads::match_download_entry;
+    let mut a = dl_entry("a", "downloading", Some("t1"));
+    a.path = "/dl/a.zip.download".into();
+    let mut b = dl_entry("b", "downloading", Some("t2"));
+    b.path = "/dl/b.zip.download".into();
+    let done = dl_entry("c", "completed", None);
+    let list = vec![done, a.clone(), b.clone()];
+    assert_eq!(match_download_entry(&list, &b.url, Some("/dl/a.zip.download")), Some(1), "path wins over URL");
+    assert_eq!(match_download_entry(&list, &b.url, None), Some(2));
+    // Two in flight, unknown URL, no path: ambiguous, so nothing is claimed.
+    assert_eq!(match_download_entry(&list, "https://codeload.example/x", None), None);
+    // Sole in-flight fallback (redirect) only when the engine gave no path.
+    let single = vec![dl_entry("c", "completed", None), a.clone()];
+    assert_eq!(match_download_entry(&single, "https://codeload.example/x", None), Some(1));
+    assert_eq!(match_download_entry(&single, "https://codeload.example/x", Some("/dl/unknown.download")), None);
+    assert_eq!(match_download_entry(&[dl_entry("z", "completed", None)], "u", None), None);
+}
+
+#[test]
+fn parse_expected_content_length_trusts_only_uncompressed_positive_lengths() {
+    use vela_core::downloads::parse_expected_content_length;
+    assert_eq!(parse_expected_content_length(Some("4096"), None), Some(4096));
+    assert_eq!(parse_expected_content_length(Some(" 262144 "), Some("")), Some(262144));
+    assert_eq!(parse_expected_content_length(Some("1024"), Some("identity")), Some(1024));
+    assert_eq!(parse_expected_content_length(Some("1024"), Some(" IDENTITY ")), Some(1024));
+    assert_eq!(parse_expected_content_length(Some("1024"), Some("gzip")), None);
+    assert_eq!(parse_expected_content_length(Some("1024"), Some("br")), None);
+    assert_eq!(parse_expected_content_length(Some("1024"), Some("deflate")), None);
+    assert_eq!(parse_expected_content_length(Some("0"), None), None);
+    assert_eq!(parse_expected_content_length(Some("abc"), None), None);
+    assert_eq!(parse_expected_content_length(Some("-5"), None), None);
+    assert_eq!(parse_expected_content_length(None, None), None);
+}
+
+#[test]
+fn finalize_staged_download_enforces_expected_bytes() {
+    let dir = dl_tmp_dir("expected");
+    let dst = dir.join("payload.bin");
+    let src = staging_path_for(&dst);
+
+    // Short file (512 of 1024): rejected, staging deleted, final absent.
+    std::fs::write(&src, vec![3u8; 512]).unwrap();
+    let err = finalize_staged_download(&src, true, Some(1024)).unwrap_err();
+    assert!(err.contains("512") && err.contains("1024"), "unexpected error: {err}");
+    assert!(!src.exists(), "short staging file must be deleted");
+    assert!(!dst.exists(), "final file must not appear for short download");
+
+    // Oversized file (2048 of 1024): also rejected and cleaned up.
+    std::fs::write(&src, vec![3u8; 2048]).unwrap();
+    assert!(finalize_staged_download(&src, true, Some(1024)).is_err());
+    assert!(!src.exists());
+    assert!(!dst.exists());
+
+    // Exact match (1024 of 1024): accepted and moved into place.
+    std::fs::write(&src, vec![5u8; 1024]).unwrap();
+    let done = finalize_staged_download(&src, true, Some(1024)).unwrap();
+    assert_eq!(done.path, dst);
+    assert_eq!(done.size_bytes, 1024);
+    assert!(!src.exists());
+    assert_eq!(std::fs::metadata(&dst).unwrap().len(), 1024);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn early_close_http_response_is_rejected_and_partial_file_deleted() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener as StdTcpListener;
+    use vela_core::downloads::parse_expected_content_length;
+
+    let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut req = [0u8; 1024];
+        let _ = sock.read(&mut req);
+        sock.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+        sock.write_all(&vec![b'A'; 1024]).unwrap();
+        sock.flush().unwrap();
+        // Close early after only 1024 of the promised 4096 bytes.
+        drop(sock);
+    });
+
+    let mut client = std::net::TcpStream::connect(addr).unwrap();
+    client
+        .write_all(b"GET /truncated.bin HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut raw = Vec::new();
+    client.read_to_end(&mut raw).unwrap();
+    server.join().unwrap();
+
+    let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("header terminator");
+    let head = String::from_utf8_lossy(&raw[..sep]);
+    let body = &raw[sep + 4..];
+
+    let mut content_length = None;
+    let mut content_encoding = None;
+    for line in head.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':') {
+            let kl = k.trim().to_ascii_lowercase();
+            if kl == "content-length" {
+                content_length = Some(v.trim());
+            } else if kl == "content-encoding" {
+                content_encoding = Some(v.trim());
+            }
+        }
+    }
+    let expected = parse_expected_content_length(content_length, content_encoding);
+    assert_eq!(expected, Some(4096));
+    assert_eq!(body.len(), 1024);
+
+    let dir = dl_tmp_dir("early-close");
+    let dst = dir.join("truncated.bin");
+    let src = staging_path_for(&dst);
+    std::fs::write(&src, body).unwrap();
+    let err = finalize_staged_download(&src, true, expected).unwrap_err();
+    assert!(err.contains("1024") && err.contains("4096"), "unexpected error: {err}");
+    assert!(!src.exists(), "1024-byte partial staging file must be deleted");
+    assert!(!dst.exists(), "truncated final file must never exist");
+    let _ = std::fs::remove_dir_all(&dir);
 }

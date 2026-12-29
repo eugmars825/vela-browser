@@ -811,7 +811,7 @@ impl FirefoxCoreHost {
     pub fn shutdown(&mut self) {
         if let Some(bidi) = self.bidi.take() {
             let rt = Arc::clone(&self.rt);
-            let _ = rt.block_on(async {
+            rt.block_on(async {
                 let _ = tokio::time::timeout(Duration::from_secs(2), bidi.close_browser()).await;
             });
         }

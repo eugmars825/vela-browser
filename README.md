@@ -2,7 +2,7 @@
   <img src="./assets/vela-icon.svg" alt="Vela Browser icon" width="84" height="84" />
 </p>
 
-<h1 align="center">Vela Browser (<code>v0.3.4</code>)</h1>
+<h1 align="center">Vela Browser (<code>v0.3.5</code>)</h1>
 
 <p align="center">
   An Arc-style, ultra-low-RAM, cross-platform desktop browser (<strong>Windows 10/11, macOS, Linux</strong>) written in Rust with live <strong>Chrome Core / Firefox Core</strong> engine switching, the <strong>Dust Slant</strong> default design system (with optional <strong>Sheer Achromatic Glass</strong> &amp; Win11 DWM materials), and full old-browser data migration.
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://eugmars825.github.io/vela-browser/">Website</a> &middot;
-  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.4</a> &middot;
+  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.5</a> &middot;
   <a href="./SCREENSHOTS.md">Screenshots</a> &middot;
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
@@ -57,7 +57,7 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 
 Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-27`). Vela metrics reflect measured `v0.3.0` baseline figures on Windows 11.
 
-## Measured Performance (`v0.3.4`)
+## Measured Performance (`v0.3.5`)
 
 Measured on `dist/VelaBrowser/vela-browser.exe` (`3.57 MB`, `3,741,184` bytes, thin LTO, stripped):
 
@@ -80,9 +80,9 @@ Prebuilt binaries for Windows, macOS (universal), and Linux are published on Git
 Binaries are currently **not signed or notarized** with an Apple Developer ID or Windows Authenticode certificate while optional signing hooks remain in place. The macOS universal `.dmg` is **ad-hoc signed** for Apple Silicon and Intel, so macOS Gatekeeper will warn on first launch after a normal browser download. Verify downloads against `SHA256SUMS.txt` before running.
 
 ### macOS Safe First-Launch Steps (Gatekeeper)
-1. Download `vela-browser-v0.3.4-macos-universal.dmg` from GitHub Releases and verify its checksum:
+1. Download `vela-browser-v0.3.5-macos-universal.dmg` from GitHub Releases and verify its checksum:
    ```bash
-   shasum -a 256 ~/Downloads/vela-browser-v0.3.4-macos-universal.dmg
+   shasum -a 256 ~/Downloads/vela-browser-v0.3.5-macos-universal.dmg
    ```
 2. Open the DMG and drag **Vela.app** into `/Applications`.
 3. **GUI option:** Try opening Vela once, dismiss the Gatekeeper prompt, then open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.

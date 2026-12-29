@@ -34,7 +34,7 @@ function scheduleSave(note) {
   saveTimer = setTimeout(() => {
     post("save_note", {
       id: note.id,
-      space_id: state?.active_space_id || "space-personal",
+      space_id: note.space_id || state?.active_space_id || "space-personal",
       tab_id: note.tab_id || undefined,
       title: note.title || "Untitled",
       content: note.content || "",

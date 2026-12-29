@@ -100,7 +100,7 @@ fn main() {
             .with_traffic_light_inset(LogicalPosition::new(12.0_f64, init_tl_y));
     }
     if let (Some(wx), Some(wy)) = (settings.window_x, settings.window_y)
-        && wx >= -2000 && wx <= 8000 && wy >= -100 && wy <= 4000
+        && (-2000..=8000).contains(&wx) && (-100..=4000).contains(&wy)
     {
         win_builder = win_builder.with_position(LogicalPosition::new(wx as f64, wy as f64));
     }
@@ -378,6 +378,7 @@ fn main() {
         site_prefs,
         muted_tab_ids: HashSet::new(),
         downloads: Vec::new(),
+        pending_download_cancels: Vec::new(),
         zap_armed_tab_id: None,
         clip_armed_tab_id: None,
         clip_mode: "raw".to_string(),
@@ -641,13 +642,7 @@ fn main() {
                             let hist_title = if url_changed { new_host.clone() } else { state.tabs[idx].title.clone() };
                             let _ = state.db.record_visit(&url, &hist_title, None, None);
                         }
-                        let shield_on = {
-                            let compat = state.site_prefs.iter().find(|p| p.host == new_host).is_some_and(|p| p.compat_mode);
-                            !compat && state.blocker.is_enabled() && !state.blocker.is_host_allowlisted(&new_host)
-                        };
-                        if let Some(wv) = state.chrome_tabs.get(&tab_id) {
-                            platform::apply_wk_content_rules_to_webview(wv, shield_on);
-                        }
+                        state.apply_shield_to_tab(&tab_id, &url, false);
                         if url_changed
                             && let Some(ref cand) = state.pending_login_candidate
                             && cand.tab_id == tab_id
@@ -887,6 +882,7 @@ fn main() {
                         let dest = std::path::PathBuf::from(&dest_str);
                         if std::fs::write(&dest, html.as_bytes()).is_ok() {
                             let saved_name = dest.file_name().and_then(|n| n.to_str()).unwrap_or(&fname).to_string();
+                            let size_bytes = std::fs::metadata(&dest).ok().filter(|m| m.is_file()).map(|m| m.len());
                             state.downloads.insert(0, DownloadEntry {
                                 id: format!("save-{}", Uuid::new_v4().simple()),
                                 url: state.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone()).unwrap_or_default(),
@@ -894,7 +890,11 @@ fn main() {
                                 path: dest_str,
                                 status: "completed".to_string(),
                                 started_ms: Utc::now().timestamp_millis(),
+                                size_bytes,
+                                tab_id: None,
+                                expected_bytes: None,
                             });
+                            vela_core::downloads::trim_download_history(&mut state.downloads, 50);
                             state.push_js(&state.sidebar_wv, "toast", json!({ "message": format!("Saved {saved_name}") }));
                             state.broadcast_state(&window);
                         }
@@ -985,20 +985,27 @@ fn main() {
                             if let Some(dest_str) = platform::save_path_native(&fname, Some(&dl_base), "Save Image As") {
                                 let p_dl = state.proxy.clone();
                                 let img_u = img_url.clone();
-                                let d_clone = dest_str.clone();
+                                let dest = std::path::PathBuf::from(&dest_str);
+                                let staging = vela_core::downloads::staging_path_for(&dest);
+                                if staging.is_file() {
+                                    let _ = std::fs::remove_file(&staging);
+                                }
+                                let staging_str = staging.to_string_lossy().to_string();
                                 let _ = p_dl.send_event(UserEvent::DownloadStarted {
                                     url: img_u.clone(),
-                                    filename: std::path::Path::new(&dest_str).file_name().and_then(|n| n.to_str()).unwrap_or(&fname).to_string(),
-                                    path: dest_str,
+                                    filename: dest.file_name().and_then(|n| n.to_str()).unwrap_or(&fname).to_string(),
+                                    path: staging_str.clone(),
+                                    tab_id: tab_id.clone(),
+                                    expected_bytes: None,
                                 });
                                 std::thread::spawn(move || {
                                     let ok = std::process::Command::new("curl")
-                                        .args(["-fsSL", "--max-time", "20", "-o", &d_clone, &img_u])
+                                        .args(["-fsSL", "--max-time", "20", "-o", &staging_str, &img_u])
                                         .status()
                                         .is_ok_and(|s| s.success());
                                     let _ = p_dl.send_event(UserEvent::DownloadCompleted {
                                         url: img_u,
-                                        path: Some(d_clone),
+                                        path: Some(staging_str),
                                         success: ok,
                                     });
                                 });
@@ -1253,24 +1260,26 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::LinkToRight { url }) => {
-                if state.split.active {
-                    if let Some(sec_id) = state.split.secondary_tab_id.clone() {
-                        let _ = state.handle_action(
-                            "navigate",
-                            &json!({ "tab_id": sec_id, "url": url }),
-                            &window,
-                            elwt,
-                            #[cfg(target_os = "linux")] &gtk_fixed,
-                        );
-                    }
+                if state.split.active
+                    && let Some(sec_id) = state.split.secondary_tab_id.clone()
+                {
+                    let _ = state.handle_action(
+                        "navigate",
+                        &json!({ "tab_id": sec_id, "url": url }),
+                        &window,
+                        elwt,
+                        #[cfg(target_os = "linux")] &gtk_fixed,
+                    );
                 }
             }
             Event::UserEvent(UserEvent::TrackerBlocked { page_host, tracker_host }) => {
-                state.blocker.record_js_block(&page_host, &tracker_host);
-                if state.last_ab_broadcast.elapsed() >= Duration::from_millis(350) {
-                    state.last_ab_broadcast = std::time::Instant::now();
-                    state.ram.blocked_requests = state.blocker.blocked_count();
-                    state.broadcast_state(&window);
+                if state.blocker.is_enabled() && !state.blocker.is_host_allowlisted(&page_host) {
+                    state.blocker.record_js_block(&page_host, &tracker_host);
+                    if state.last_ab_broadcast.elapsed() >= Duration::from_millis(350) {
+                        state.last_ab_broadcast = std::time::Instant::now();
+                        state.ram.blocked_requests = state.blocker.blocked_count();
+                        state.broadcast_state(&window);
+                    }
                 }
             }
             Event::UserEvent(UserEvent::UpdateCheckFinished(res)) => {
@@ -1344,7 +1353,21 @@ fn main() {
             Event::UserEvent(UserEvent::Shortcut(cmd)) => {
                 state.handle_shortcut(&cmd, &window, elwt, #[cfg(target_os = "linux")] &gtk_fixed);
             }
-            Event::UserEvent(UserEvent::DownloadStarted { url, filename, path }) => {
+            Event::UserEvent(UserEvent::DownloadStarted { url, filename, path, tab_id, expected_bytes }) => 'started: {
+                // WebView2 may re-fire DownloadStarting while retrying an interrupted transfer
+                // with the same URL and staging path; coalesce into the live entry instead of
+                // piling up duplicate rows.
+                if let Some(existing) = state
+                    .downloads
+                    .iter_mut()
+                    .find(|d| d.status == "downloading" && d.url == url && d.path == path)
+                {
+                    if existing.expected_bytes.is_none() {
+                        existing.expected_bytes = expected_bytes;
+                    }
+                    state.broadcast_state(&window);
+                    break 'started;
+                }
                 let entry = DownloadEntry {
                     id: format!("dl-{}", Uuid::new_v4().simple()),
                     url,
@@ -1352,9 +1375,12 @@ fn main() {
                     path,
                     status: "downloading".to_string(),
                     started_ms: Utc::now().timestamp_millis(),
+                    size_bytes: None,
+                    tab_id: Some(tab_id),
+                    expected_bytes,
                 };
                 state.downloads.insert(0, entry);
-                state.downloads.truncate(50);
+                vela_core::downloads::trim_download_history(&mut state.downloads, 50);
                 state.push_js(&state.sidebar_wv, "toast", json!({ "message": format!("Downloading {filename}...") }));
                 state.broadcast_state(&window);
             }
@@ -1372,8 +1398,11 @@ fn main() {
                         path: path.clone(),
                         status: "completed".to_string(),
                         started_ms: Utc::now().timestamp_millis(),
+                        size_bytes: std::fs::metadata(&path).ok().filter(|m| m.is_file()).map(|m| m.len()),
+                        tab_id: None,
+                        expected_bytes: None,
                     });
-                    state.downloads.truncate(50);
+                    vela_core::downloads::trim_download_history(&mut state.downloads, 50);
                     if attach_to_note && state.active_space_id != PRIVATE_SPACE_ID {
                         let existing = state.db.list_notes(&state.active_space_id).unwrap_or_default();
                         let line = format!("\n- [ ] Capture ({title}): {path}\n");
@@ -1404,68 +1433,119 @@ fn main() {
                 }
                 state.broadcast_state(&window);
             }
-            Event::UserEvent(UserEvent::DownloadCompleted { url, path, success }) => {
-                let mut final_path = path.clone();
-                if success && let Some(ref raw_p) = path && raw_p.ends_with(".download") {
-                    let src = std::path::PathBuf::from(raw_p);
-                    let mut dst = std::path::PathBuf::from(&raw_p[..raw_p.len() - ".download".len()]);
-                    if dst.exists() {
-                        let stem = dst.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "download".to_string());
-                        let ext = dst.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-                        let parent = dst.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-                        for n in 1..=99 {
-                            let cand = parent.join(format!("{stem} ({n}){ext}"));
-                            if !cand.exists() {
-                                dst = cand;
-                                break;
-                            }
-                        }
-                    }
-                    if std::fs::rename(&src, &dst).is_ok() {
-                        final_path = Some(dst.to_string_lossy().to_string());
-                    }
-                }
-                // Match by exact URL first, then fall back to the active downloading entry
-                // so HTTP redirects (e.g. github.com -> codeload.github.com) still update cleanly.
-                let entry_idx = state
+            Event::UserEvent(UserEvent::DownloadCanceled { url }) => {
+                // The user dismissed "Save Download As": nothing was created on disk. macOS
+                // still echoes a failed completion without a path; it is consumed silently.
+                state.pending_download_cancels.push(vela_core::downloads::PendingDownloadCancel {
+                    url,
+                    at_ms: Utc::now().timestamp_millis(),
+                });
+                state.push_js(&state.sidebar_wv, "toast", json!({ "message": "Download canceled" }));
+            }
+            Event::UserEvent(UserEvent::DownloadInterrupted { url }) => {
+                // WebView2 re-fires DownloadStarting with a non-zero InterruptReason (such as
+                // SERVER_CONTENT_LENGTH_MISMATCH) without transitioning StateChanged.
+                if let Some(i) = state
                     .downloads
                     .iter()
-                    .position(|x| x.url == url && x.status == "downloading")
-                    .or_else(|| state.downloads.iter().position(|x| x.status == "downloading"));
-
-                let mut toast_msg = if success {
-                    "Download complete".to_string()
-                } else {
-                    "Download failed".to_string()
+                    .position(|d| d.status == "downloading" && d.url == url)
+                {
+                    let e = &mut state.downloads[i];
+                    if e.expected_bytes.is_none() {
+                        e.expected_bytes = platform::take_expected_download_bytes(&e.url);
+                    }
+                    vela_core::downloads::discard_partial_download(std::path::Path::new(&e.path));
+                    e.status = "failed".to_string();
+                    e.size_bytes = None;
+                    let fname = e.filename.clone();
+                    state.push_js(
+                        &state.sidebar_wv,
+                        "toast",
+                        json!({ "message": format!("Download failed: {fname}") }),
+                    );
+                    state.broadcast_state(&window);
+                }
+            }
+            Event::UserEvent(UserEvent::DownloadCompleted { url, path, success }) => 'completed: {
+                use vela_core::downloads::{
+                    discard_partial_download, finalize_staged_download, match_download_entry, take_pending_cancel,
                 };
-                if let Some(i) = entry_idx {
-                    if let Some(p) = final_path {
-                        state.downloads[i].path = p;
-                    } else if success && state.downloads[i].path.ends_with(".download") {
-                        let src = std::path::PathBuf::from(&state.downloads[i].path);
-                        let dst = std::path::PathBuf::from(
-                            &state.downloads[i].path[..state.downloads[i].path.len() - ".download".len()],
-                        );
-                        if src.exists() && std::fs::rename(&src, &dst).is_ok() {
-                            state.downloads[i].path = dst.to_string_lossy().to_string();
+                if take_pending_cancel(
+                    &mut state.pending_download_cancels,
+                    &url,
+                    path.as_deref(),
+                    success,
+                    Utc::now().timestamp_millis(),
+                ) {
+                    // Echo of a canceled save prompt: no entry and no file belong to it.
+                    break 'completed;
+                }
+                let entry_idx = match_download_entry(&state.downloads, &url, path.as_deref());
+
+                // macOS WKDownload reports path=None, so fall back to the recorded staging path.
+                let src = path
+                    .clone()
+                    .filter(|p| !p.is_empty())
+                    .or_else(|| entry_idx.map(|i| state.downloads[i].path.clone()))
+                    .filter(|p| !p.is_empty())
+                    .map(std::path::PathBuf::from);
+                let fallback_name = entry_idx.map(|i| state.downloads[i].filename.clone()).or_else(|| {
+                    src.as_ref()
+                        .and_then(|p| vela_core::downloads::final_path_from_staging(p).or_else(|| Some(p.clone())))
+                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                });
+
+                // Uncompressed Content-Length: recorded at start, or (WebView2 may report the
+                // response after the download started) looked up once more now.
+                let expected_bytes = entry_idx.and_then(|i| {
+                    let known = state.downloads[i].expected_bytes;
+                    let resolved = known.or_else(|| platform::take_expected_download_bytes(&state.downloads[i].url));
+                    state.downloads[i].expected_bytes = resolved;
+                    resolved
+                });
+                let outcome = match src.as_ref() {
+                    Some(s) => finalize_staged_download(s, success, expected_bytes),
+                    None => Err("download path unknown".to_string()),
+                };
+                let toast_msg = match outcome {
+                    Ok(done) => {
+                        let fname = done
+                            .path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .or(fallback_name)
+                            .unwrap_or_else(|| "download".to_string());
+                        if let Some(i) = entry_idx {
+                            let e = &mut state.downloads[i];
+                            e.path = done.path.to_string_lossy().to_string();
+                            e.filename = fname.clone();
+                            e.size_bytes = Some(done.size_bytes);
+                            e.status = "completed".to_string();
+                        }
+                        format!("Downloaded {fname} ({})", format_bytes(done.size_bytes))
+                    }
+                    Err(_) => {
+                        // Ignore a duplicate path-less failure echo after DownloadInterrupted
+                        // already failed this URL (WebView2 retry cancellation).
+                        let already_failed = entry_idx.is_none()
+                            && path.as_deref().is_none_or(str::is_empty)
+                            && state.downloads.iter().any(|d| d.status == "failed" && d.url == url);
+                        if already_failed {
+                            break 'completed;
+                        }
+                        // Never leave a truncated file behind, whichever path the engine reported.
+                        if let Some(i) = entry_idx {
+                            let e = &mut state.downloads[i];
+                            discard_partial_download(std::path::Path::new(&e.path));
+                            e.status = "failed".to_string();
+                            e.size_bytes = None;
+                        }
+                        match fallback_name {
+                            Some(name) => format!("Download failed: {name}"),
+                            None => "Download failed".to_string(),
                         }
                     }
-                    let disk_ok = std::fs::metadata(&state.downloads[i].path)
-                        .map(|m| m.is_file() && m.len() > 0)
-                        .unwrap_or(false);
-                    let effective_ok = success && disk_ok;
-                    state.downloads[i].status = if effective_ok {
-                        "completed".to_string()
-                    } else {
-                        "failed".to_string()
-                    };
-                    let fname = state.downloads[i].filename.clone();
-                    toast_msg = if effective_ok {
-                        format!("Downloaded {fname}")
-                    } else {
-                        format!("Download failed: {fname}")
-                    };
-                }
+                };
                 state.push_js(
                     &state.sidebar_wv,
                     "toast",
@@ -1551,6 +1631,10 @@ fn main() {
                                 let target_url = v.get("url").and_then(|x| x.as_str()).unwrap_or("");
                                 let script = state.build_combined_init_script(target_url);
                                 let _ = state.firefox.eval_tab_script(&tid, &script);
+                                if state.shield_active_for(target_url) {
+                                    let shield = state.shield_script_for(target_url, true);
+                                    let _ = state.firefox.eval_tab_script(&tid, &shield);
+                                }
                                 if state.split.active && state.split.sync_scroll {
                                     let _ = state.firefox.eval_tab_script(&tid, "window.__velaSyncScroll && window.__velaSyncScroll(true);");
                                 }

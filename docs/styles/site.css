@@ -497,7 +497,7 @@ html[data-theme^="glass-"] .brand-link {
 }
 
 html[data-theme^="glass-"] .brand-link svg.icon {
-  color: var(--action-primary-text);
+  color: var(--action-accent-text);
 }
 
 .nav-links {
@@ -548,7 +548,7 @@ html[data-theme^="glass-"] .nav-link {
 }
 
 html[data-theme^="glass-"] .nav-link.is-active::after {
-  background: var(--action-primary-text);
+  background: var(--action-accent-text);
 }
 
 .header-actions {

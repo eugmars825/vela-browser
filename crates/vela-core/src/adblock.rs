@@ -73,6 +73,10 @@ pub const BLOCKED_DOMAINS: &[&str] = &[
     "pubads.g.doubleclick.net", "cm.g.doubleclick.net", "static.doubleclick.net",
 ];
 
+/// First line of every shield script. Platform code replaces the registered
+/// document-start script carrying this marker whenever the shield state changes.
+pub const SHIELD_SCRIPT_MARKER: &str = "/* __VELA_SHIELD_V2__ */";
+
 pub struct TrackerBlocker {
     domains: HashSet<&'static str>,
     dynamic_domains: RwLock<HashSet<String>>,
@@ -444,6 +448,56 @@ impl TrackerBlocker {
         false
     }
 
+    /// Document-start shield script for the given state, tagged with [`SHIELD_SCRIPT_MARKER`]
+    /// so platforms can find and replace it. An inactive shield gets the bare marker: no
+    /// hooks, no globals and no storage, so there is nothing for a page to read or forge.
+    pub fn shield_script_for_state(&self, shield_active: bool) -> String {
+        self.shield_script_with_context(shield_active, &[], None)
+    }
+
+    /// Same as [`Self::shield_script_for_state`], with page context baked into the closure:
+    /// - `exact_paused_hosts` (for example compat-mode hosts) and the allowlist (matched with
+    ///   parent domains) are checked against `location.hostname` before any hook is
+    ///   installed, so a script left over from a previous page never blocks on a paused host.
+    /// - `cosmetic` is `(host, css)`; the CSS is applied only when the document host is `host`.
+    ///
+    /// All state lives in closure constants; nothing is read from or written to the page.
+    pub fn shield_script_with_context(
+        &self,
+        shield_active: bool,
+        exact_paused_hosts: &[String],
+        cosmetic: Option<(&str, &str)>,
+    ) -> String {
+        if !shield_active {
+            return format!("{SHIELD_SCRIPT_MARKER}\n");
+        }
+        let tree_json = serde_json::to_string(&self.allowlist()).unwrap_or_else(|_| "[]".to_string());
+        let mut exact: Vec<String> = exact_paused_hosts
+            .iter()
+            .map(|h| normalize_host(h))
+            .filter(|h| !h.is_empty())
+            .collect();
+        exact.sort();
+        exact.dedup();
+        let exact_json = serde_json::to_string(&exact).unwrap_or_else(|_| "[]".to_string());
+        let cosmetic_js = match cosmetic {
+            Some((host, css)) if !css.is_empty() => {
+                let host_json = serde_json::to_string(&normalize_host(host)).unwrap_or_else(|_| "\"\"".to_string());
+                let css_json = serde_json::to_string(css).unwrap_or_else(|_| "\"\"".to_string());
+                format!(
+                    "  if (docHost === {host_json}) {{\n    try {{ const cs = document.getElementById('vela-cosmetic') || document.createElement('style'); cs.id = 'vela-cosmetic'; cs.textContent = {css_json}; (document.head || document.documentElement).appendChild(cs); }} catch {{}}\n  }}\n"
+                )
+            }
+            _ => String::new(),
+        };
+        format!(
+            "{SHIELD_SCRIPT_MARKER}\n(function(){{\n  const pausedTree = new Set({tree_json});\n  const pausedExact = new Set({exact_json});\n  const docHost = String(location.hostname || '').toLowerCase().replace(/^www\\./, '');\n  if (pausedExact.has(docHost)) return;\n  for (let cur = docHost; cur; ) {{\n    if (pausedTree.has(cur)) return;\n    const dot = cur.indexOf('.');\n    if (dot < 0) break;\n    cur = cur.slice(dot + 1);\n  }}\n{}\n{cosmetic_js}}})();\n",
+            self.block_script_snippet()
+        )
+    }
+
+    /// Request-interception hooks (fetch, XHR, sendBeacon, script/iframe src) wrapped in a
+    /// private IIFE closure. Only ever injected while the shield is active.
     pub fn block_script_snippet(&self) -> String {
         if let Ok(c) = self.cached_script.read()
             && let Some(ref existing) = *c
@@ -485,7 +539,9 @@ impl TrackerBlocker {
         let strict_js = if self.is_strict() { "true" } else { "false" };
         let built = format!(
             r#"(function(){{
-  if (window.__velaCompatMode) return;
+  // Private closure: no globals, no storage. Pages cannot read, detect or forge shield
+  // state. Vela registers this script only while the shield is active for the page.
+  const blockedXhr = new WeakSet();
   const blocked = new Set({json});
   const strict = {strict_js};
   const strictSub = /^(analytics|metrics|telemetry|pixel|track|tracker|beacon|events|stats|collect|ads)\./;
@@ -524,7 +580,7 @@ impl TrackerBlocker {
   if (origFetch) {{
     window.fetch = function(input, init) {{
       const url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (!window.__velaCompatMode && !window.__velaShieldOff && match(url)) {{ report(url); return Promise.resolve(new Response('', {{ status: 204, statusText: 'No Content' }})); }}
+      if (match(url)) {{ report(url); return Promise.resolve(new Response('', {{ status: 204, statusText: 'No Content' }})); }}
       return origFetch.call(this, input, init);
     }};
   }}
@@ -532,16 +588,16 @@ impl TrackerBlocker {
     const origOpen = XMLHttpRequest.prototype.open;
     const origSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function(method, url, ...rest) {{
-      if (!window.__velaCompatMode && !window.__velaShieldOff && match(String(url))) {{
+      if (match(String(url))) {{
         report(String(url));
-        this.__velaBlocked = true;
+        blockedXhr.add(this);
         return origOpen.call(this, method, 'about:blank', ...rest);
       }}
-      this.__velaBlocked = false;
+      blockedXhr.delete(this);
       return origOpen.call(this, method, url, ...rest);
     }};
     XMLHttpRequest.prototype.send = function(...args) {{
-      if (this.__velaBlocked) {{
+      if (blockedXhr.has(this)) {{
         this.dispatchEvent(new Event('error'));
         return;
       }}
@@ -551,7 +607,7 @@ impl TrackerBlocker {
   if (navigator.sendBeacon) {{
     const origBeacon = navigator.sendBeacon.bind(navigator);
     navigator.sendBeacon = (url, data) => {{
-      if (!window.__velaCompatMode && !window.__velaShieldOff && match(String(url))) {{ report(String(url)); return true; }}
+      if (match(String(url))) {{ report(String(url)); return true; }}
       return origBeacon(url, data);
     }};
   }}
@@ -564,7 +620,7 @@ impl TrackerBlocker {
         enumerable: desc.enumerable,
         get() {{ return desc.get ? desc.get.call(this) : ''; }},
         set(val) {{
-          if (!window.__velaCompatMode && !window.__velaShieldOff && val && match(String(val))) {{
+          if (val && match(String(val))) {{
             report(String(val));
             return;
           }}
@@ -577,7 +633,7 @@ impl TrackerBlocker {
   try {{ guardSrc(window.HTMLIFrameElement && HTMLIFrameElement.prototype); }} catch {{}}
   const origSetAttr = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function(name, value) {{
-    if (!window.__velaCompatMode && !window.__velaShieldOff && typeof name === 'string' && name.toLowerCase() === 'src' && (this.tagName === 'SCRIPT' || this.tagName === 'IFRAME') && value && match(String(value))) {{
+    if (typeof name === 'string' && name.toLowerCase() === 'src' && (this.tagName === 'SCRIPT' || this.tagName === 'IFRAME') && value && match(String(value))) {{
       report(String(value));
       return;
     }}
@@ -855,10 +911,7 @@ pub fn is_committable_main_frame_url(prev_url: &str, next_url: &str) -> bool {
         let p = prev_url.trim().to_ascii_lowercase();
         p.starts_with("http://") || p.starts_with("https://")
     };
-    if prev_is_http && next_lower == "about:blank" {
-        return false;
-    }
-    true
+    !(prev_is_http && next_lower == "about:blank")
 }
 
 /// Parses Adblock Plus / EasyList PURE whole-domain rules (`||example.com^`) and hosts-file entries

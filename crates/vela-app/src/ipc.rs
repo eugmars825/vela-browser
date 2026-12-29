@@ -229,6 +229,7 @@ impl VelaState {
                                 });
                                 self.push_js(cmd_wv, "omni_mode", json!({
                                     "results": results,
+                                    "firefox_available": self.firefox_available,
                                     "theme": self.settings.theme,
                                     "window_material": self.settings.window_material,
                                     "ui_zoom_pct": self.settings.ui_zoom_pct,
@@ -846,7 +847,11 @@ impl VelaState {
                 self.push_js(
                     &self.sidebar_wv,
                     "toast",
-                    json!({ "message": if next { "Focus Curtain active (Esc or Ctrl+Shift+F to exit)" } else { "Focus Curtain off" } }),
+                    json!({ "message": if next {
+                        format!("Focus Curtain active (Esc or {}+Shift+F to exit)", platform::modifier_key_label())
+                    } else {
+                        "Focus Curtain off".to_string()
+                    } }),
                 );
                 self.broadcast_state(window);
                 json!({ "ok": true, "focus_mode": self.focus_mode })
@@ -904,7 +909,7 @@ impl VelaState {
                     self.push_js(
                         &self.sidebar_wv,
                         "toast",
-                        json!({ "message": format!("Switched to {} Core{}", if next_eng == CoreEngine::Firefox { "Firefox" } else { "Chrome" }, if remember { " (rule saved)" } else { "" }) }),
+                        json!({ "message": format!("Switched to {}{}", if next_eng == CoreEngine::Firefox { "Firefox Core" } else { primary_core_label() }, if remember { " (rule saved)" } else { "" }) }),
                     );
                     self.broadcast_state(window);
                     return json!({ "ok": true, "engine": next_eng.as_str() });
@@ -1315,7 +1320,7 @@ impl VelaState {
                     self.push_js(
                         &self.sidebar_wv,
                         "toast",
-                        json!({ "message": format!("Blocked by Focus Mode: {h} (Ctrl+Shift+F to exit)") }),
+                        json!({ "message": format!("Blocked by Focus Mode: {h} ({}+Shift+F to exit)", platform::modifier_key_label()) }),
                     );
                     return json!({ "ok": false, "blocked_by_focus": true, "host": h });
                 }
@@ -1646,6 +1651,14 @@ impl VelaState {
                     updated_ms: Utc::now().timestamp_millis(),
                 };
                 let ok = self.db.upsert_note(&note).is_ok();
+                if ok
+                    && self.notes_open
+                    && note.space_id == self.active_space_id
+                    && let Some(ref nw) = self.notes_wv
+                {
+                    let items = self.db.list_notes(&self.active_space_id).unwrap_or_default();
+                    self.push_js(nw, "notes_data", json!({ "items": items }));
+                }
                 json!({ "ok": ok, "id": note.id })
             }
             "delete_note" => {
@@ -1880,6 +1893,12 @@ impl VelaState {
                 let _ = self.db.upsert_space(&sp);
                 self.spaces.push(sp.clone());
                 self.active_space_id = sp.id.clone();
+                if self.notes_open
+                    && let Some(ref nw) = self.notes_wv
+                {
+                    let items = self.db.list_notes(&sp.id).unwrap_or_default();
+                    self.push_js(nw, "notes_data", json!({ "items": items }));
+                }
                 self.broadcast_state(window);
                 json!({ "ok": true, "space": sp })
             }
@@ -1969,6 +1988,12 @@ impl VelaState {
                         .filter(|tid| self.tabs.iter().any(|t| &t.id == *tid && t.space_id == sp))
                         .cloned()
                         .or_else(|| self.tabs.iter().find(|t| t.space_id == sp).map(|t| t.id.clone()));
+                    if self.notes_open
+                        && let Some(ref nw) = self.notes_wv
+                    {
+                        let items = self.db.list_notes(sp).unwrap_or_default();
+                        self.push_js(nw, "notes_data", json!({ "items": items }));
+                    }
                     let keep_overlay = self
                         .overlay_view
                         .as_deref()
@@ -2052,6 +2077,7 @@ impl VelaState {
                         && let Some(wv) = self.chrome_tabs.remove(&t.id)
                     {
                         platform::unregister_navigation_error_handler(&wv);
+                        platform::unregister_shield_script(&t.id);
                     }
                     else { self.firefox.close_tab(&t.id); }
                 }
@@ -2281,10 +2307,11 @@ impl VelaState {
                 if let Some(v) = msg.get("adblock_enabled").and_then(|v| v.as_bool()) {
                     self.settings.adblock_enabled = v;
                     self.blocker.set_enabled(v);
-                    let flag = if v { "false" } else { "true" };
-                    for t in &self.tabs {
-                        self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
-                    }
+                    let p_ab = self.proxy.clone();
+                    platform::sync_network_adblock_rules(&self.blocker, move |_| {
+                        let _ = p_ab.send_event(UserEvent::AdblockRulesReady);
+                    });
+                    self.apply_shield_to_all_tabs();
                 }
                 if let Some(v) = msg.get("protect_audio_tabs").and_then(|v| v.as_bool()) { self.settings.protect_audio_tabs = v; }
                 if let Some(v) = msg.get("max_total_ram_mb").and_then(|v| v.as_u64()) { self.settings.max_total_ram_mb = v.clamp(256, 8192); }
@@ -2541,7 +2568,9 @@ impl VelaState {
                 if let Some(d) = msg.get("dark_page").and_then(|v| v.as_bool()) {
                     prefs.dark_page = d;
                 }
+                let mut compat_changed = false;
                 if let Some(c) = msg.get("compat_mode").and_then(|v| v.as_bool()) {
+                    compat_changed = prefs.compat_mode != c;
                     prefs.compat_mode = c;
                 }
                 if let Some(cr) = msg.get("cookie_reject").and_then(|v| v.as_bool()) {
@@ -2578,6 +2607,13 @@ impl VelaState {
                 }
                 let _ = self.db.upsert_site_prefs(&prefs);
                 self.site_prefs = self.db.list_site_prefs().unwrap_or_default();
+                if compat_changed {
+                    for t in &self.tabs {
+                        if normalize_host(&t.url) == host {
+                            self.apply_shield_to_tab(&t.id, &host, true);
+                        }
+                    }
+                }
                 if let Some(tid) = self.active_tab_id.clone() {
                     self.apply_live_site_prefs(&tid, &prefs);
                 }
@@ -2590,13 +2626,9 @@ impl VelaState {
                 if !host.is_empty() {
                     let allowlisted = self.blocker.toggle_allowlist(&host);
                     let _ = self.db.save_allowlist(&self.blocker.allowlist());
-                    let flag = if allowlisted || !self.blocker.is_enabled() { "true" } else { "false" };
                     for t in &self.tabs {
                         if normalize_host(&t.url) == host {
-                            if let Some(wv) = self.chrome_tabs.get(&t.id) {
-                                platform::apply_wk_content_rules_to_webview(wv, flag == "false");
-                            }
-                            self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag}; location.reload();"));
+                            self.apply_shield_to_tab(&t.id, &host, true);
                         }
                     }
                     self.broadcast_state(window);
@@ -2926,7 +2958,9 @@ impl VelaState {
                 json!({ "ok": true })
             }
             "clear_downloads" => {
-                self.downloads.clear();
+                // Keep in-flight entries: their completion must still find the staging
+                // path to finalize or delete it.
+                self.downloads.retain(|d| d.status == "downloading");
                 self.broadcast_state(window);
                 json!({ "ok": true })
             }
@@ -2979,7 +3013,11 @@ impl VelaState {
                 }
                 self.refresh_ram();
                 self.broadcast_state(window);
-                self.push_js(&self.sidebar_wv, "toast", json!({ "message": "Dual-Core Mirror Split: Chrome | Firefox (cookies synced)" }));
+                self.push_js(
+                    &self.sidebar_wv,
+                    "toast",
+                    json!({ "message": format!("Dual-Core Mirror Split: {} | Firefox (cookies synced)", primary_core_label()) }),
+                );
                 json!({ "ok": true, "chrome_tab_id": chrome_id, "firefox_tab_id": firefox_id, "url": url })
             }
             "resize_split" => {
@@ -3592,14 +3630,11 @@ impl VelaState {
                 self.settings.adblock_enabled = !self.settings.adblock_enabled;
                 self.blocker.set_enabled(self.settings.adblock_enabled);
                 let _ = self.db.save_settings(&self.settings);
-                let flag = if self.settings.adblock_enabled { "false" } else { "true" };
                 let p_ab = self.proxy.clone();
                 platform::sync_network_adblock_rules(&self.blocker, move |_| {
                     let _ = p_ab.send_event(UserEvent::AdblockRulesReady);
                 });
-                for t in &self.tabs {
-                    self.eval_on_tab(&t.id, &format!("window.__velaShieldOff = {flag};"));
-                }
+                self.apply_shield_to_all_tabs();
                 self.broadcast_state(window);
                 json!({ "ok": true, "enabled": self.settings.adblock_enabled })
             }

@@ -1,11 +1,12 @@
 import { glassSelectHtml, wireGlassSelects } from "./glass-select.js";
-import { faviconHtml, icon, runnerSilhouettesSvg } from "./icons.js";
-import { applyTheme, on, post } from "./ipc.js";
+import { faviconHtml, icon, primaryEngineIcon, runnerSilhouettesSvg } from "./icons.js";
+import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const ov = document.getElementById("ov");
 let state = null;
 let currentView = "home";
 let lastRenderedView = "";
+let lastHomeSpaceId = "";
 let initializedView = false;
 let homeSearchDraft = "";
 let detectedProfiles = [];
@@ -140,6 +141,11 @@ const BOOST_PRESETS = [
   },
 ];
 
+function primaryEngineIconOverlay() {
+  const osAttr = typeof document !== "undefined" ? (document.documentElement.dataset.os || document.documentElement.getAttribute("data-os") || "") : "";
+  return primaryEngineIcon(state?.os_name || osAttr);
+}
+
 function primaryCoreLabel(short = false) {
   if (isMacHost()) return "WebKit";
   if (!isWinHost()) return "WebKitGTK";
@@ -163,6 +169,11 @@ function materialOptions() {
   if (isMacHost()) {
     return [
       { id: "acrylic", name: "Frosted", desc: "Soft translucent tint with subtle blur on Sheer Glass themes." },
+      { id: "solid", name: "Solid", desc: "Opaque matte palette with zero blur." },
+    ];
+  }
+  if (!isWinHost()) {
+    return [
       { id: "solid", name: "Solid", desc: "Opaque matte palette with zero blur." },
     ];
   }
@@ -274,6 +285,18 @@ function renderPageBar() {
     </header>`;
 }
 
+function formatFileSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) {
+    const kb = n / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 function renderDownloads() {
   const list = state?.downloads || [];
   const s = state?.settings || {};
@@ -305,16 +328,20 @@ function renderDownloads() {
         </div>
         ${list.length === 0
           ? `<div class="muted-copy">No downloads yet. Any file saved from a website will appear here with progress and reveal controls.</div>`
-          : list.map((d) => `
+          : list.map((d) => {
+              const sizeLabel = d.status === "completed" ? formatFileSize(d.size_bytes) : "";
+              return `
               <div class="data-row">
                 <div class="flex-fill-min">
                   <div class="truncate-title bold">${esc(d.filename)}</div>
                   <div class="truncate-sub">${esc(d.url)}</div>
                 </div>
+                ${sizeLabel ? `<span class="pill-tag tabular" data-dl-size>${esc(sizeLabel)}</span>` : ""}
                 <span class="pill-tag ${d.status === "completed" ? "chrome" : ""}">${esc(d.status)}</span>
                 <button class="btn-secondary" type="button" data-dl-open="${esc(d.path)}">Open</button>
                 <button class="btn-secondary" type="button" data-dl-reveal="${esc(d.path)}">Folder</button>
-              </div>`).join("")}
+              </div>`;
+            }).join("")}
       </div>
     </div>`;
 }
@@ -573,7 +600,7 @@ function renderHomeRecentHtml() {
   return `
     ${todayTabs.map((t) => `
       <button class="data-row clickable" type="button" data-home-tab="${esc(t.id)}">
-        <span class="tab-dot ${esc(t.engine)}">${icon(t.engine)}</span>
+        <span class="tab-dot ${esc(t.engine)}">${icon(t.engine === "firefox" ? "firefox" : primaryEngineIconOverlay())}</span>
         <div class="flex-fill-min"><div class="truncate-title">${esc(displayTitle(t.title, t.url))}</div><div class="truncate-sub">${esc(cleanHost(t.url))}</div></div>
         <span class="pill-tag">${t.sleep_state === "hibernated" ? "0 MB" : "open"}</span>
       </button>`).join("")}
@@ -598,6 +625,7 @@ function renderHomeBookmarksHtml() {
 
 function renderHome() {
   const space = state?.spaces?.find((s) => s.id === state?.active_space_id) || state?.spaces?.[0];
+  lastHomeSpaceId = state?.active_space_id || space?.id || "";
   const spaceTabs = (state?.tabs || []).filter((t) => t.space_id === state?.active_space_id);
   const essentials = (state?.tabs || []).filter((t) => t.group_kind === "essential");
   const pinned = spaceTabs.filter((t) => t.group_kind === "pinned");
@@ -622,7 +650,7 @@ function renderHome() {
             <span class="slant-chip space-badge">${esc(space?.name || "Personal")}</span>
             <span class="container-badge">${esc(spaceContainerLabel(space?.id))}</span>
           </div>
-          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng)}<span>${curEng === "firefox" ? "Firefox Core" : primaryCoreLabel(false)}</span></button>
+          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng === "firefox" ? "firefox" : primaryEngineIconOverlay())}<span>${curEng === "firefox" ? "Firefox Core" : primaryCoreLabel(false)}</span></button>
         </div>
         <h1 class="home-greeting">${greetingLabel()}</h1>
         <div class="omni-wrap">
@@ -822,7 +850,7 @@ function renderWelcome() {
               </div>
               <div class="slant-bars ram-bars-w">
                 <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${hPct}%"></div><span class="slant-bar-lbl">Host</span></div>
-                <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${cPct}%"></div><span class="slant-bar-lbl">${isMacHost() ? "WK" : "Chr"}</span></div>
+                <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${cPct}%"></div><span class="slant-bar-lbl">${isWinHost() ? "Chr" : "WK"}</span></div>
                 <div class="slant-bar-col"><div class="slant-bar-fill ${ff > 0 ? "peak" : ""}" style="height:${fPct}%"></div><span class="slant-bar-lbl">FF</span></div>
               </div>
             </div>
@@ -832,7 +860,7 @@ function renderWelcome() {
               <div class="stat-label">Browser Core &amp; Quick Setup</div>
               <p class="text-sub mt-6">Choose your browser engine here or anytime in Settings. Firefox stays at 0 MB when idle.</p>
               <div class="row-gap-8 mt-10" role="group" aria-label="Default browser core">
-                <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>${esc(primaryCoreLabel(false))}</span></button>
+                <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "chrome"}">${icon(primaryEngineIconOverlay())}<span>${esc(primaryCoreLabel(false))}</span></button>
                 <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="w-core-firefox" type="button" ${state?.firefox_available ? "" : "disabled title=\"Install Firefox first\""} aria-pressed="${(state?.settings?.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>${state?.firefox_available ? "Firefox Core" : "Firefox (Not installed)"}</span></button>
               </div>
               <div class="data-row mt-10">
@@ -863,8 +891,10 @@ function isWinHost() {
 function renderThemesContent() {
   const rawCur = state?.settings?.theme || "dust-slant";
   const cur = rawCur === "dark" ? "glass-dark" : rawCur === "light" ? "glass-light" : rawCur;
-  const curMat = state?.settings?.window_material || (isMacHost() ? "acrylic" : "mica");
-  const effectiveMat = isMacHost() && (curMat === "mica" || curMat === "mica-alt") ? "acrylic" : curMat;
+  const curMat = state?.settings?.window_material || (isWinHost() ? "mica" : isMacHost() ? "acrylic" : "solid");
+  const effectiveMat = !isWinHost() && !isMacHost()
+    ? "solid"
+    : (isMacHost() && (curMat === "mica" || curMat === "mica-alt") ? "acrylic" : curMat);
   const nativeGlass = Boolean(state?.supports_native_glass);
   const customs = state?.custom_themes || [];
   const materials = materialOptions();
@@ -895,7 +925,7 @@ function renderThemesContent() {
             <strong>Window Material</strong>
             <div class="muted-copy">${nativeGlass ? "Controls native Windows 11 DWM backdrop translucency for Sheer Glass themes." : (isMacHost() ? "Surface style for Sheer Glass themes on macOS." : "Surface style for Sheer Glass themes.")}</div>
           </div>
-          <span class="material-status-pill ${statusActive ? "is-native" : ""}" id="material-status-pill">${statusActive ? "Win11 DWM Active" : (isMacHost() ? (effectiveMat === "solid" ? "Solid" : "Frosted") : "Solid / Fallback")}</span>
+          <span class="material-status-pill ${statusActive ? "is-native" : ""}" id="material-status-pill">${statusActive ? "Win11 DWM Active" : (isMacHost() ? (effectiveMat === "solid" ? "Solid" : "Frosted") : (isWinHost() ? "Solid / Fallback" : "Solid"))}</span>
         </div>
         <div class="material-grid" role="group" aria-label="Window surface material">
           ${materials.map((m) => `
@@ -1369,16 +1399,20 @@ function renderSettingsCoreSections() {
   const allowlist = state?.adblock_allowlist || [];
   const sitePerms = state?.site_permissions || [];
   const mcpPort = s.mcp_port || 3847;
-  const curMat = s.window_material || (isMac ? "acrylic" : "mica");
-  const matVal = isMac && (curMat === "mica" || curMat === "mica-alt") ? "acrylic" : curMat;
+  const curMat = s.window_material || (isWin ? "mica" : isMac ? "acrylic" : "solid");
+  const matVal = !isWin && !isMac
+    ? "solid"
+    : (isMac && (curMat === "mica" || curMat === "mica-alt") ? "acrylic" : curMat);
   const matSelectOpts = isMac
     ? [{ value: "acrylic", label: "Frosted" }, { value: "solid", label: "Solid" }]
-    : [
-        { value: "mica", label: "Mica" },
-        { value: "mica-alt", label: "Mica Alt" },
-        { value: "acrylic", label: "Acrylic" },
-        { value: "solid", label: "Solid" },
-      ];
+    : (!isWin
+      ? [{ value: "solid", label: "Solid" }]
+      : [
+          { value: "mica", label: "Mica" },
+          { value: "mica-alt", label: "Mica Alt" },
+          { value: "acrylic", label: "Acrylic" },
+          { value: "solid", label: "Solid" },
+        ]);
   const dlDir = s.download_dir || "System Downloads folder";
   const scQ = shortcutSearch.trim().toLowerCase();
   const visibleShortcuts = ALL_SHORTCUTS.filter(([act, lbl, def]) =>
@@ -1404,7 +1438,7 @@ function renderSettingsCoreSections() {
           <div class="data-row">
             <div><strong>Browser Core</strong><div class="muted-copy">${ffAvail ? `Choose the engine used for new tabs (${pFull} or Firefox Core).` : `${pFull} is active. Install Mozilla Firefox to enable Firefox Core.`}</div></div>
             <div class="row-gap">
-              <button class="slant-chip ${(s.default_engine || "chrome") === "chrome" ? "active" : ""}" id="set-core-chrome" type="button" aria-pressed="${(s.default_engine || "chrome") === "chrome"}">${icon("chrome")}<span>${esc(pShort)}</span></button>
+              <button class="slant-chip ${(s.default_engine || "chrome") === "chrome" ? "active" : ""}" id="set-core-chrome" type="button" aria-pressed="${(s.default_engine || "chrome") === "chrome"}">${icon(primaryEngineIconOverlay())}<span>${esc(pShort)}</span></button>
               <button class="slant-chip ${(s.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="set-core-firefox" type="button" ${ffAvail ? "" : "disabled title=\"Install Firefox first\""} aria-pressed="${(s.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>${ffAvail ? "Firefox" : "Firefox (Not installed)"}</span></button>
               ${!ffAvail ? `<button class="btn-secondary btn-sm" id="set-rescan-ff" type="button">Rescan</button>` : ""}
             </div>
@@ -1451,7 +1485,7 @@ function renderSettingsCoreSections() {
             })}
           </div>
           <div class="data-row">
-            <div><strong>Keep Window on Top</strong><div class="muted-copy">Float Vela above other windows while you work (${isMac ? "Window menu" : "Ctrl+Alt+T"}).</div></div>
+            <div><strong>Keep Window on Top</strong><div class="muted-copy">Float Vela above other windows while you work${isMac ? " (Window menu)" : isWin ? " (Ctrl+Alt+T)" : ""}.</div></div>
             ${switchHtml("set-always-on-top", Boolean(state?.always_on_top), "Keep window on top")}
           </div>
           <div class="data-row">
@@ -1775,7 +1809,7 @@ function renderSettingsCoreSections() {
             <span class="pill-tag">Not available</span>
           </div>
           <div class="data-row">
-            <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari. Key protection: ${esc(state?.vault_key_backend || "Windows DPAPI / OS Keyring")}.</div></div>
+            <div><strong>Vault &amp; Data Migration</strong><div class="muted-copy">Access encrypted saved logins or import from Chrome, Edge, Arc, Firefox, or Safari. Key protection: ${esc(state?.vault_key_backend || (isWin ? "Windows DPAPI" : "OS Keyring"))}.</div></div>
             <div class="row-gap">
               <button class="btn-secondary" id="set-open-vault" type="button">${icon("lock")}<span>Password Vault</span></button>
               <button class="btn-secondary" id="set-open-import" type="button">${icon("migrate")}<span>Import Data</span></button>
@@ -1895,7 +1929,7 @@ function renderSettingsCoreSections() {
             ${switchHtml("set-auto-updates", Boolean(s.auto_update_check), "Check for updates on launch (notify only)")}
           </div>
           <div class="data-row">
-            <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.4")} | ${esc(updateStatus?.message || "Check against GitHub Releases (zero telemetry).")}</div></div>
+            <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.5")} | ${esc(updateStatus?.message || "Check against GitHub Releases (zero telemetry).")}</div></div>
             <div class="row-gap">
               <button class="btn-secondary" id="set-whats-new" type="button">What's New</button>
               ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
@@ -1927,20 +1961,22 @@ function renderSettingsShell() {
 }
 
 function renderWhatsNew() {
-  const ver = state?.app_version || "0.3.4";
+  const ver = state?.app_version || "0.3.5";
   return `
     <div class="animate-in">
       <h1 class="ov-title">What's New in v${esc(ver)}</h1>
-      <div class="ov-sub">Reliability, ad blocking, PDF export, and cross-platform polish across Windows WebView2, macOS WebKit, and Linux WebKitGTK.</div>
+      <div class="ov-sub">Verified downloads, macOS WebKit icon and shortcut parity, shield pause persistence, Notes sync, and WCAG AA contrast across every built-in theme.</div>
       <div class="card">
         <strong class="card-title">${icon("vela")} Highlights</strong>
         <div class="whatsnew-list">
-          <div class="whatsnew-item"><strong>WebView2 Startup Recovery (Windows):</strong> Automatically probes and falls back to a healthy sibling EdgeWebView2 runtime if a Windows update leaves the registered folder incomplete, and shows a clear repair dialog instead of crashing.</div>
-          <div class="whatsnew-item"><strong>Smarter Password Save Prompts:</strong> Waits for login outcome checks so failed sign-ins never trigger a Save Login banner, and preserves exact username/password casing and length.</div>
-          <div class="whatsnew-item"><strong>Automatic Firefox Tab Migration:</strong> Moves stale or seeded Firefox-tagged tabs to the primary engine when Firefox is not installed, so Memory rows stay accurate and Wake works immediately.</div>
-          <div class="whatsnew-item"><strong>Native WebView2 Ad Blocker &amp; Cached Filter Engine:</strong> Intercepts ad/tracker requests directly in WebView2, caches compiled JS filter snippets for fast 110k-rule tab loads, and reloads tabs when toggling Shield per site.</div>
-          <div class="whatsnew-item"><strong>Direct PDF Export &amp; Pre-Registered Extensions:</strong> Uses native WebView2 PrintToPdf and WKWebView createPDF, pre-registers enabled Chrome extensions at Windows startup, and separates macOS LocalAuthentication Vault unlock from Passkeys.</div>
-          <div class="whatsnew-item"><strong>UI &amp; First-Run Polish:</strong> Hides iCloud Sync on Windows/Linux, updates the Keyboard Shortcuts match badge live, fixes Reload From Origin vs Reader Mode menu glyphs, prevents narrow sidebar label overlap, and asks about notify-only launch update checks during Welcome setup.</div>
+          <div class="whatsnew-item"><strong>WebKit Compass Icon (macOS/Linux):</strong> Uses a native WebKit compass icon in Settings, Welcome, Home, and Command Bar on macOS and Linux.</div>
+          <div class="whatsnew-item"><strong>Command Bar Platform Polish:</strong> Shows <code>webkit · </code> subtitles and macOS shortcuts (<code>^⌘F</code>, <code>⌥⌘I</code>, <code>⌘+</code>, <code>⌥+</code>), and hides dual-core actions when Firefox is unavailable.</div>
+          <div class="whatsnew-item"><strong>Atomic Verified Downloads:</strong> Stages every download to <code>.download</code>, protects active download tabs from hibernation, verifies size on completion, and displays real file sizes in Downloads.</div>
+          <div class="whatsnew-item"><strong>Shield Pause Persistence:</strong> Preserves per-site ad blocker pauses across reloads and navigations.</div>
+          <div class="whatsnew-item"><strong>Dark Dust Slant Error Page:</strong> Replaces raw load error views with a Dust Slant error page meeting WCAG AA contrast.</div>
+          <div class="whatsnew-item"><strong>Notes Space Sync (B-09/B-23):</strong> Keeps side-by-side Notes aligned with the active Space across switches.</div>
+          <div class="whatsnew-item"><strong>Home Space Badge Refresh (B-24):</strong> Updates the Home space badge and profile footer live on Space switch without losing search focus, draft text, or selection.</div>
+          <div class="whatsnew-item"><strong>WCAG AA Theme Contrast:</strong> Verified AA contrast across all 5 built-in themes (Dust Slant, Glass Dark, Glass Light, Night Sky, and Warm Paper).</div>
         </div>
         <div class="row-gap mt-12">
           <button class="btn-primary" id="wn-settings" type="button">Open Settings</button>
@@ -2189,7 +2225,7 @@ function wireSettingsCoreHandlers(root) {
       const q = shortcutSearch.trim().toLowerCase();
       let shown = 0;
       root.querySelectorAll("[data-sc-row]").forEach((row) => {
-        const hit = !q || row.innerText.toLowerCase().includes(q) || row.dataset.scRow.toLowerCase().includes(q);
+        const hit = !q || ((row.textContent || "") + " " + (row.innerText || "")).toLowerCase().includes(q) || row.dataset.scRow.toLowerCase().includes(q);
         row.classList.toggle("hidden", !hit);
         if (hit) shown += 1;
       });
@@ -2348,13 +2384,17 @@ function wireSettingsCoreHandlers(root) {
   if (scReset) scReset.onclick = () => { shortcutConflictMsg = ""; post("update_settings", { reset_shortcuts: true }); };
 }
 
+function nodeMatchText(el) {
+  return ((el.textContent || "") + " " + (el.innerText || "")).toLowerCase();
+}
+
 function applySettingsSearchFilter(root) {
   const q = settingsFilter.trim().toLowerCase();
   if (!q) return;
   let totalVisible = 0;
   root.querySelectorAll(".card").forEach((card) => {
     const headingText = Array.from(card.querySelectorAll(".section-label-plain, .block-heading, .card-title"))
-      .map((el) => el.textContent.toLowerCase())
+      .map((el) => nodeMatchText(el))
       .join(" ");
     const groupEl = card.closest("[data-search-group]");
     const groupKey = (groupEl?.dataset?.searchGroup || "").toLowerCase();
@@ -2363,7 +2403,7 @@ function applySettingsSearchFilter(root) {
     if (rows.length > 0) {
       let anyVisible = false;
       rows.forEach((row) => {
-        const hit = headingMatch || row.innerText.toLowerCase().includes(q);
+        const hit = headingMatch || nodeMatchText(row).includes(q);
         row.classList.toggle("hidden", !hit);
         if (hit) anyVisible = true;
       });
@@ -2376,7 +2416,7 @@ function applySettingsSearchFilter(root) {
     if (themeCards.length > 0) {
       let anyTheme = false;
       themeCards.forEach((tc) => {
-        const hit = headingMatch || tc.innerText.toLowerCase().includes(q);
+        const hit = headingMatch || nodeMatchText(tc).includes(q);
         tc.classList.toggle("hidden", !hit);
         if (hit) anyTheme = true;
       });
@@ -2384,7 +2424,7 @@ function applySettingsSearchFilter(root) {
       if (anyTheme) totalVisible += 1;
       return;
     }
-    const hit = headingMatch || card.innerText.toLowerCase().includes(q);
+    const hit = headingMatch || nodeMatchText(card).includes(q);
     card.classList.toggle("hidden", !hit);
     if (hit) totalVisible += 1;
   });
@@ -2394,7 +2434,7 @@ function applySettingsSearchFilter(root) {
     const groupMatch = Boolean(groupKey && groupKey.includes(q));
     let any = false;
     grid.querySelectorAll(".theme-preview-card").forEach((tc) => {
-      const hit = groupMatch || tc.innerText.toLowerCase().includes(q);
+      const hit = groupMatch || nodeMatchText(tc).includes(q);
       tc.classList.toggle("hidden", !hit);
       if (hit) any = true;
     });
@@ -2479,7 +2519,9 @@ function renderSettingsPane(scrollMode = "preserve") {
   }
   updateSettingsRailState();
 
-  if (scrollMode === "preserve") {
+  if (scrollMode === "top" || (q && scrollMode !== "preserve")) {
+    mainEl.scrollTop = 0;
+  } else if (scrollMode === "preserve") {
     mainEl.scrollTop = savedScroll;
   } else if (scrollMode === "section") {
     if (SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat)) {
@@ -2628,7 +2670,10 @@ function mountSettingsShell(scrollMode = "section") {
 }
 
 function render() {
-  if (state) applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
+  if (state) {
+    if (state.os_name) applyOs(state.os_name);
+    applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
+  }
   if (isSettingsView(currentView)) {
     if (ov.querySelector(".settings-layout")) {
       renderSettingsPane("preserve");
@@ -3087,6 +3132,7 @@ on("view", (d) => {
 });
 on("state", (snap) => {
   state = snap;
+  if (snap?.os_name) applyOs(snap.os_name);
   if (!initializedView) {
     initializedView = true;
     currentView = snap.active_overlay || (snap.onboarding_completed ? "home" : "welcome");
@@ -3103,6 +3149,22 @@ on("state", (snap) => {
   }
   const active = document.activeElement;
   const selectOpen = Boolean(ov.querySelector('[data-glass-select][aria-expanded="true"]'));
+  if (currentView === "home" && !selectOpen && active?.id === "home-search" && state?.active_space_id && state.active_space_id !== lastHomeSpaceId) {
+    const savedVal = active.value;
+    const savedStart = active.selectionStart;
+    const savedEnd = active.selectionEnd;
+    homeSearchDraft = savedVal;
+    render();
+    const nextInput = document.getElementById("home-search");
+    if (nextInput) {
+      nextInput.value = savedVal;
+      nextInput.focus({ preventScroll: true });
+      if (typeof savedStart === "number" && typeof savedEnd === "number") {
+        nextInput.setSelectionRange(savedStart, savedEnd);
+      }
+    }
+    return;
+  }
   if (selectOpen || (active && ov.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))) {
     applyTheme(state.settings, state.active_custom_theme, state.supports_native_glass);
     return;

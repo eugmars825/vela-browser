@@ -101,7 +101,7 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.3.4",
+    "app_version": "0.3.5",
     "supports_native_glass": True,
     "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
@@ -953,10 +953,27 @@ def main():
         ]:
             ov_click(sel, act)
 
-        # Downloads view buttons
-        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'downloads' } })")
+        # Downloads view buttons + size_bytes regression check
+        page.evaluate("""() => {
+          const orig = window.__mockStateCopy.downloads;
+          window.__origDownloads = orig;
+          window.__mockStateCopy.downloads = [
+            { id: 'dl-sized', url: 'https://example.org/v0.3.3.zip', filename: 'v0.3.3.zip', path: 'C:/Downloads/v0.3.3.zip', status: 'completed', size_bytes: 2188707, started_ms: 1700000000000 },
+            { id: 'dl-absent', url: 'https://example.org/absent.pdf', filename: 'absent.pdf', path: 'C:/Downloads/absent.pdf', status: 'completed', started_ms: 1700000000001 },
+            { id: 'dl-null', url: 'https://example.org/null.pdf', filename: 'null.pdf', path: 'C:/Downloads/null.pdf', status: 'completed', size_bytes: null, started_ms: 1700000000002 },
+            { id: 'dl-zero', url: 'https://example.org/zero.pdf', filename: 'zero.pdf', path: 'C:/Downloads/zero.pdf', status: 'completed', size_bytes: 0, started_ms: 1700000000003 },
+            { id: 'dl-inflight', url: 'https://example.org/part.zip', filename: 'part.zip', path: 'C:/Downloads/part.zip.download', status: 'downloading', size_bytes: 1024, started_ms: 1700000000004 }
+          ];
+          window.__velaReceive({ event: 'state', data: window.__mockStateCopy });
+          window.__velaReceive({ event: 'view', data: { view: 'downloads' } });
+        }""")
+        page.wait_for_selector("[data-dl-size]")
+        dl_sizes = page.evaluate("[...document.querySelectorAll('[data-dl-size]')].map(el => el.textContent.trim())")
+        assert dl_sizes == ["2.09 MB"], f"Expected only ['2.09 MB'] for size_bytes regression check, got {dl_sizes}"
+        page.evaluate("() => { window.__mockStateCopy.downloads = window.__origDownloads; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'downloads' } }); }")
         for sel, act in [("[data-dl-open]", "open_download"), ("[data-dl-reveal]", "open_download"), ("#dl-clear", "clear_downloads")]:
             ov_click(sel, act)
+        checks.append("downloads: size_bytes displays 2.09 MB when completed and omits absent/null/0/downloading OK")
 
         # Site Controls view (empty state + populated state)
         page.evaluate("window.__mockStateCopy.active_tab_id = null; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'site' } })")
@@ -1539,7 +1556,7 @@ def main():
                 assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
                 assert bad not in txt, f"Found Windows/stale copy leak '{bad}' on macOS {view_name}"
-        # Verify v0.3.4 macOS controls: Frosted/Solid materials, disabled Firefox, searchable shortcuts + live count, Touch ID vs Passkeys, What's New
+        # Verify v0.3.5 macOS controls: Frosted/Solid materials, disabled Firefox, searchable shortcuts + live count, Touch ID vs Passkeys, What's New
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-startup")
         assert page.is_disabled("#set-core-firefox"), "Expected #set-core-firefox disabled when firefox_available is False"
@@ -1555,7 +1572,7 @@ def main():
         assert badge_all != badge_filtered and int(badge_filtered.split()[0]) < int(badge_all.split()[0]), f"Expected dynamic #sc-shown-badge update, got {badge_all!r} -> {badge_filtered!r}"
         page.click("#set-whats-new")
         page.wait_for_selector("#wn-settings")
-        assert "what's new in v0.3.4" in page.inner_text("#ov").lower()
+        assert "what's new in v0.3.5" in page.inner_text("#ov").lower()
         # Windows Settings hides iCloud Sync & Handoff; Welcome shows opt-in Update Notifications
         win_ov_json = json.dumps({**MOCK_STATE, "os_name": "Windows", "mod_key": "Ctrl"})
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {win_ov_json} }})")
@@ -1718,7 +1735,7 @@ def main():
             act = page.evaluate("[...document.querySelectorAll('.settings-cat-btn.active')].map(b => b.dataset.setCat)")
             assert act == [entry_view], f"Direct entry view={entry_view} active pill mismatch: {act}"
 
-        # Unified Settings search finds Themes, Extensions, Memory, and Privacy (no empty card)
+        # Unified Settings search finds Themes, Extensions, Memory, Privacy, and macOS Vault Touch ID / Passkeys (and resets scrollTop to 0)
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         for term, must_match in [
             ("warm paper", "Warm Paper"),
@@ -1731,6 +1748,90 @@ def main():
             vis_text = page.evaluate("() => document.getElementById('settings-pane')?.innerText || ''")
             assert must_match.lower() in vis_text.lower(), f"Settings search {term!r} missed {must_match!r}"
         page.fill("#set-search", "")
+        mac_vault_json = json.dumps({**MOCK_STATE, "os_name": "macOS", "mod_key": "⌘", "vault_os_auth_available": True, "vault_os_auth_biometry": "touch_id"})
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_vault_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-sec-vault")
+        page.evaluate("document.getElementById('settings-main').scrollTop = 600;")
+        for q_term, needle in [("touch id", "Touch ID"), ("passkeys", "Passkeys")]:
+            page.evaluate("document.getElementById('settings-main').scrollTop = 500;")
+            page.fill("#set-search", q_term)
+            page.wait_for_timeout(30)
+            sr = page.evaluate("""() => ({
+              scrollTop: document.getElementById('settings-main')?.scrollTop ?? -1,
+              vaultVisible: !document.getElementById('set-sec-vault')?.classList.contains('hidden'),
+              paneText: (document.getElementById('settings-pane')?.textContent || '').toLowerCase()
+            })""")
+            assert sr["scrollTop"] == 0, f"Settings search {q_term!r} did not reset scrollTop to 0: {sr}"
+            assert sr["vaultVisible"] and needle.lower() in sr["paneText"], f"Settings search {q_term!r} failed to show Vault {needle}: {sr}"
+        page.fill("#set-search", "")
+        checks.append("settings search: Touch ID & Passkeys show Vault card and reset #settings-main.scrollTop to 0")
+
+        # macOS WebKit compass icon & Command Bar formatting / firefox_available=false checks
+        def has_chrome_spoke_js(sel):
+            return f"() => {{ const el = document.querySelector({json.dumps(sel)}); return el ? Boolean(el.querySelector('svg circle[r=\"2.6\"]')) : true; }}"
+
+        def has_webkit_compass_js(sel):
+            return f"() => {{ const el = document.querySelector({json.dumps(sel)}); return el ? Boolean(el.querySelector('svg polygon')) : false; }}"
+
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_vault_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-core-chrome")
+        assert not page.evaluate(has_chrome_spoke_js("#set-core-chrome")), "Settings #set-core-chrome showed Chrome spoke icon on macOS"
+        assert page.evaluate(has_webkit_compass_js("#set-core-chrome")), "Settings #set-core-chrome missing WebKit compass SVG on macOS"
+
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+        page.wait_for_selector("#w-core-chrome")
+        assert not page.evaluate(has_chrome_spoke_js("#w-core-chrome")), "Welcome #w-core-chrome showed Chrome spoke icon on macOS"
+        assert page.evaluate(has_webkit_compass_js("#w-core-chrome")), "Welcome #w-core-chrome missing WebKit compass SVG on macOS"
+
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.wait_for_selector("#home-core-chip")
+        assert not page.evaluate(has_chrome_spoke_js("#home-core-chip")), "Home #home-core-chip showed Chrome spoke icon on macOS"
+        assert page.evaluate(has_webkit_compass_js("#home-core-chip")), "Home #home-core-chip missing WebKit compass SVG on macOS"
+
+        page.set_viewport_size({"width": 640, "height": 420})
+        page.goto(f"{base}/commandbar.html")
+        page.wait_for_selector("#cmd-input")
+        page.evaluate("""() => {
+          document.documentElement.dataset.os = 'macos';
+          window.__velaReceive({
+            event: 'open',
+            data: {
+              os_name: 'macOS',
+              mod_key: '⌘',
+              firefox_available: false,
+              theme: 'dust-slant',
+              window_material: 'solid',
+              results: [
+                { kind: 'tab', engine: 'chrome', title: 'MDN Docs', subtitle: 'chrome · https://developer.mozilla.org/', url: 'https://developer.mozilla.org/' }
+              ]
+            }
+          });
+        }""")
+        page.wait_for_selector(".cmd-item[data-idx='0']")
+        assert not page.evaluate(has_chrome_spoke_js(".cmd-item[data-idx='0']")), "Command Bar showed Chrome spoke icon on macOS"
+        assert page.evaluate(has_webkit_compass_js(".cmd-item[data-idx='0']")), "Command Bar missing WebKit compass SVG on macOS"
+        first_sub = page.inner_text(".cmd-item[data-idx='0'] .cmd-item-sub")
+        assert first_sub.startswith("webkit · "), f"Expected 'webkit · ' subtitle, got {first_sub!r}"
+        page.fill("#cmd-input", ">")
+        page.wait_for_timeout(30)
+        cmd_titles = page.evaluate("[...document.querySelectorAll('.cmd-item-title')].map(el => el.textContent)")
+        assert any("^⌘F" in t for t in cmd_titles), f"Expected F11 mapped to ^⌘F on macOS: {cmd_titles}"
+        assert any("⌥⌘I" in t for t in cmd_titles), f"Expected F12 mapped to ⌥⌘I on macOS: {cmd_titles}"
+        assert any("⌘+" in t for t in cmd_titles), f"Expected Ctrl+ mapped to ⌘+ on macOS: {cmd_titles}"
+        assert any("⌥+" in t for t in cmd_titles), f"Expected Alt+ mapped to ⌥+ on macOS: {cmd_titles}"
+        assert not any("Compare " in t for t in cmd_titles), f"Expected compare_cores/parity hidden when firefox_available=false: {cmd_titles}"
+        assert not any("Switch Active Tab Core" in t for t in cmd_titles), f"Expected switch_engine hidden when firefox_available=false: {cmd_titles}"
+        assert "Split View" in cmd_titles and not any("Split View (" in t for t in cmd_titles), f"Expected plain 'Split View' when firefox_available=false: {cmd_titles}"
+        checks.append("macos webkit icon & commandbar: compass SVG + webkit subtitle + ^⌘F/⌥⌘I/⌘+/⌥+ + firefox_available=false hiding OK")
+
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ov_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector(".settings-rail")
 
         # Narrow window (640x820): select Memory at desktop width FIRST, then resize down
         page.set_viewport_size({"width": 1120, "height": 820})
@@ -1759,7 +1860,36 @@ def main():
         page.wait_for_timeout(30)
         focused_id = page.evaluate("() => document.activeElement?.id || ''")
         assert focused_id != "home-search", f"Expected focus_search:false not to steal focus into #home-search, got {focused_id!r}"
-        checks.append("welcome tutorial + zigzag ux: 4-step tour + misclick guard + Settings search + Browse picker + Home no-steal focus OK")
+
+        # B-24: Switching spaces while #home-search is focused preserves draft + focus AND updates Space badge/footer
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'active_space_id': 'space-personal'})} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home', focus_search: true } })")
+        page.wait_for_selector("#home-search")
+        page.focus("#home-search")
+        page.fill("#home-search", "space draft")
+        page.evaluate("() => { const inp = document.getElementById('home-search'); inp.setSelectionRange(6, 11); }")
+        assert "Personal" in page.inner_text(".space-badge")
+        assert "Default Profile" in page.inner_text(".home-mem-strip")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'active_space_id': 'space-work'})} }})")
+        page.wait_for_timeout(25)
+        b24_work = page.evaluate("""() => {
+          const inp = document.getElementById('home-search');
+          return {
+            badge: document.querySelector('.space-badge')?.textContent || '',
+            footer: document.querySelector('.home-mem-strip')?.textContent || '',
+            val: inp?.value || '',
+            focused: document.activeElement?.id === 'home-search',
+            selStart: inp?.selectionStart ?? -1,
+            selEnd: inp?.selectionEnd ?? -1
+          };
+        }""")
+        assert "Work" in b24_work["badge"] and "Isolated Session" in b24_work["footer"], f"B-24 space switch did not update Home badge/footer: {b24_work}"
+        assert b24_work["val"] == "space draft" and b24_work["focused"] and b24_work["selStart"] == 6 and b24_work["selEnd"] == 11, f"B-24 lost draft/focus/selection: {b24_work}"
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'active_space_id': 'space-personal'})} }})")
+        page.wait_for_timeout(25)
+        b24_back = page.evaluate("() => ({ badge: document.querySelector('.space-badge')?.textContent || '', footer: document.querySelector('.home-mem-strip')?.textContent || '', val: document.getElementById('home-search')?.value || '', focused: document.activeElement?.id === 'home-search' })")
+        assert "Personal" in b24_back["badge"] and "Default Profile" in b24_back["footer"] and b24_back["val"] == "space draft" and b24_back["focused"], f"B-24 failed restoring Personal on Home: {b24_back}"
+        checks.append("welcome tutorial + zigzag ux: 4-step tour + misclick guard + Settings search + Browse picker + Home no-steal focus + B-24 space switch OK")
 
         browser.close()
 

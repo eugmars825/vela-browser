@@ -14,13 +14,35 @@ export function on(event, cb) {
   listeners.get(event).push(cb);
 }
 
-function hexLuminance(hex) {
+function wcagLuminance(rgb) {
+  const lin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+}
+
+function hexToRgb(hex) {
   const clean = String(hex || "").trim().replace("#", "");
-  if (clean.length !== 6) return 0.1;
-  const r = parseInt(clean.slice(0, 2), 16) / 255;
-  const g = parseInt(clean.slice(2, 4), 16) / 255;
-  const b = parseInt(clean.slice(4, 6), 16) / 255;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (clean.length !== 6) return [16, 16, 16];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function hexLuminance(hex) {
+  return wcagLuminance(hexToRgb(hex));
+}
+
+function bestContrastText(hex) {
+  const bgL = wcagLuminance(hexToRgb(hex));
+  const boneL = wcagLuminance([246, 241, 231]);
+  const inkL = wcagLuminance([10, 10, 10]);
+  const boneRatio = (Math.max(bgL, boneL) + 0.05) / (Math.min(bgL, boneL) + 0.05);
+  const inkRatio = (Math.max(bgL, inkL) + 0.05) / (Math.min(bgL, inkL) + 0.05);
+  return boneRatio >= inkRatio ? "rgb(246, 241, 231)" : "rgb(10, 10, 10)";
 }
 
 const VALID_MATERIALS = new Set(["mica", "mica-alt", "acrylic", "solid"]);
@@ -65,7 +87,7 @@ export function applyTheme(settings, customTheme, supportsNativeGlass) {
   root.setAttribute("data-native-glass", nativeGlass ? "true" : "false");
 
   if (mapped.startsWith("custom:") && customTheme) {
-    const isDark = hexLuminance(customTheme.canvas) < 0.5;
+    const isDark = hexLuminance(customTheme.canvas) < 0.179;
     root.setAttribute("data-theme", "custom");
     root.style.colorScheme = isDark ? "dark" : "light";
     root.style.setProperty("--surface-base", customTheme.canvas);
@@ -90,11 +112,9 @@ export function applyTheme(settings, customTheme, supportsNativeGlass) {
     root.style.setProperty("--text-muted", customTheme.secondary);
     root.style.setProperty("--engine-chrome", customTheme.primary);
     root.style.setProperty("--engine-firefox", customTheme.accent);
-    const primaryDark = hexLuminance(customTheme.primary) < 0.45;
-    const boneDark = hexLuminance(customTheme.text) < 0.45;
     root.style.setProperty("--action-bone", customTheme.text);
-    root.style.setProperty("--action-bone-text", boneDark ? "rgb(246, 241, 231)" : "rgb(10, 10, 10)");
-    root.style.setProperty("--action-primary-text", primaryDark ? "rgb(246, 241, 231)" : "rgb(10, 10, 10)");
+    root.style.setProperty("--action-bone-text", bestContrastText(customTheme.text));
+    root.style.setProperty("--action-primary-text", bestContrastText(customTheme.primary));
     root.style.setProperty("--focus-ring", customTheme.primary);
   } else {
     root.removeAttribute("style");
@@ -258,7 +278,7 @@ window.addEventListener("keydown", (e) => {
   } else if (k === "p" && e.shiftKey) {
     e.preventDefault();
     post("toggle_private_space");
-  } else if (e.key === "\\" && e.shiftKey) {
+  } else if ((e.code === "Backslash" || e.key === "\\" || e.key === "|") && e.shiftKey) {
     e.preventDefault();
     post("open_overlay", { view: "tabs" });
   } else if (k === "b" && !e.shiftKey && !typing) {

@@ -1,4 +1,4 @@
-import { faviconHtml, icon } from "./icons.js";
+import { faviconHtml, icon, primaryEngineIcon } from "./icons.js";
 import { applyOs, applyTheme, on, post } from "./ipc.js";
 
 const app = document.getElementById("app");
@@ -52,7 +52,7 @@ function patchRamOnly() {
   if (sf) sf.style.width = `${Math.round((ffMb / denom) * 100)}%`;
   const wkEl = document.getElementById("ram-primary-val");
   if (wkEl) {
-    const pShort = isMacHost() ? "W" : "C";
+    const pShort = isWinHost() ? "C" : "W";
     wkEl.textContent = `${pShort} ${ram.primary_ram_available === false ? "N/A" : chromeMb.toFixed(0)}`;
   }
 }
@@ -212,7 +212,7 @@ function openTabMenu(e, tab) {
     <button class="ctx-item" data-act="peek" type="button">${icon("peek")}<span>Peek Preview</span></button>
     <button class="ctx-item" data-act="split" type="button">${icon("split")}<span>Open in Split View</span></button>
     <button class="ctx-item" data-act="mini" type="button">${icon("miniWindow")}<span>Open in Mini Window</span></button>
-    <button class="ctx-item" data-act="switch" type="button" ${switchDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon(targetEngine)}<span>Switch to ${esc(targetLbl)}</span></button>
+    <button class="ctx-item" data-act="switch" type="button" ${switchDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon(targetEngine === "firefox" ? "firefox" : primaryEngineIcon(state?.os_name))}<span>Switch to ${esc(targetLbl)}</span></button>
     ${(tab.is_playing_audio || isMuted) ? `<button class="ctx-item" data-act="mute" type="button">${icon(isMuted ? "volume" : "volumeOff")}<span>${isMuted ? "Unmute Tab" : "Mute Tab"}</span></button>` : ""}
     <div class="ctx-sep"></div>
     <button class="ctx-item" data-act="rename" type="button">${icon("notes")}<span>Rename Tab</span></button>
@@ -281,7 +281,7 @@ function openSpaceMenu(e, space) {
     : primaryCoreLabel(false);
   menu.innerHTML = `
     <button class="ctx-item" data-sp-act="rename" type="button">${icon("folder")}<span>Rename Space</span></button>
-    <button class="ctx-item" data-sp-act="eng:${nextEng}" type="button" ${nextDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon(nextEng)}<span>Default: ${esc(nextLbl)}</span></button>
+    <button class="ctx-item" data-sp-act="eng:${nextEng}" type="button" ${nextDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon(nextEng === "firefox" ? "firefox" : primaryEngineIcon(state?.os_name))}<span>Default: ${esc(nextLbl)}</span></button>
     <div class="ctx-sep"></div>
     <button class="ctx-item" data-sp-act="ico:spacePersonal" type="button">${icon("spacePersonal")}<span>Icon: Circle</span></button>
     <button class="ctx-item" data-sp-act="ico:spaceWork" type="button">${icon("spaceWork")}<span>Icon: Briefcase</span></button>
@@ -676,7 +676,7 @@ function render() {
       </div>
       <div class="ram-breakdown tabular">
         <span>H ${hostMb.toFixed(0)}</span>
-        <span id="ram-primary-val">${isMacHost() ? "W" : "C"} ${ram.primary_ram_available === false ? "N/A" : chromeMb.toFixed(0)}</span>
+        <span id="ram-primary-val">${isWinHost() ? "C" : "W"} ${ram.primary_ram_available === false ? "N/A" : chromeMb.toFixed(0)}</span>
         <span>F ${ram.firefox_running ? ffMb.toFixed(0) : "0 idle"}</span>
         <button type="button" id="btn-ram-view" class="ram-detail-btn">RAM</button>
       </div>
