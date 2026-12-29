@@ -12,28 +12,28 @@ const MATERIAL_LABELS = {
 
 const RAM_STATES = {
   startup: {
-    total: "190.6",
-    host: 6.5,
-    chrome: 184.2,
+    total: "201.2",
+    host: 7.7,
+    chrome: 193.4,
     ff: 0.0,
-    desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.",
-    meta: "Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5 | Live E2E startup: 193.15 MB (Win32 frameless, 0 leaks)",
+    desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Gecko completely unloaded.",
+    meta: "Source: tests/ram_probe.py (v0.3.5 Win11) | Awake: 0 | Hibernated: 5 | macOS startup: 61.96 MB",
   },
   "five-tabs": {
-    total: "346.9",
-    host: 7.4,
-    chrome: 339.4,
+    total: "344.9",
+    host: 7.8,
+    chrome: 337.0,
     ff: 0.0,
     desc: "Active benchmark load with 5 Chrome Core tabs awake simultaneously and 5 hibernated tabs at 0 MB.",
-    meta: "Source: tests/ram_probe.py | Awake: 5 | Hibernated: 5",
+    meta: "Source: tests/ram_probe.py (v0.3.5 Win11) | Awake: 5 | Hibernated: 5",
   },
   "post-trim": {
-    total: "277.4",
-    host: 7.4,
-    chrome: 270.0,
+    total: "274.4",
+    host: 7.7,
+    chrome: 266.6,
     ff: 0.0,
-    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 69.5 MB.",
-    meta: "Source: tests/ram_probe.py | Awake: 1 | Hibernated: 9 | Reclaimed: 69.5 MB",
+    desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 70.5 MB.",
+    meta: "Source: tests/ram_probe.py (v0.3.5 Win11) | Awake: 1 | Hibernated: 9 | Reclaimed: 70.5 MB",
   },
 };
 
@@ -52,8 +52,8 @@ const SHOT_GROUPS = [
       w: 1280,
       h: 820,
       title: "Live Compiled Dual-Core Split",
-      desc: "WebView2 Chrome Core and chromeless Mozilla Firefox running side-by-side inside Vela on Windows 11.",
-      alt: "Live compiled Vela Browser running Chrome Core and Firefox Core side-by-side",
+      desc: "WebView2 Chrome Core and chromeless Gecko running side-by-side inside Vela on Windows 11. Uses the Mozilla Firefox browser.",
+      alt: "Live compiled Vela Browser running Chrome Core and Gecko side-by-side",
     },
   ],
   [
@@ -88,8 +88,8 @@ const SHOT_GROUPS = [
       w: 1280,
       h: 820,
       title: "Dual-Core Parity Inspector",
-      desc: "Side-by-side Chrome Core vs Firefox Core metrics: viewport, scroll height, DOM nodes, broken images, and errors.",
-      alt: "Vela Browser Dual-Core Parity inspector comparing Chrome Core and Firefox Core rendering metrics",
+      desc: "Side-by-side Chrome Core vs Gecko metrics: viewport, scroll height, DOM nodes, broken images, and errors.",
+      alt: "Vela Browser Dual-Core Parity inspector comparing Chrome Core and Gecko rendering metrics",
     },
   ],
   [
@@ -129,11 +129,11 @@ const INSTALL_COMMANDS = {
       "./scripts/build_macos.sh",
       "open dist/Vela.app",
     ].join("\n"),
-    note: 'Requires macOS 12+ and Xcode Command Line Tools. Prebuilt universal .dmg on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> is <strong>ad-hoc signed (not Apple Developer notarized)</strong>. After verifying SHA256SUMS.txt and dragging Vela.app to /Applications, Gatekeeper will warn on first launch: open <strong>System Settings &gt; Privacy &amp; Security &gt; Open Anyway</strong>, or run <code>xattr -dr com.apple.quarantine /Applications/Vela.app</code>.',
+    note: 'Requires macOS 12+ and Xcode Command Line Tools. Supports 4 native NSVisualEffectView glass materials (Under Window, Sidebar, Frosted, Solid) across Glass Dark, Glass Light, and Night Sky. Prebuilt universal .dmg on <a href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> is <strong>ad-hoc signed (not Apple Developer notarized)</strong>. After verifying SHA256SUMS.txt and dragging Vela.app to /Applications, Gatekeeper will warn on first launch: open <strong>System Settings &gt; Privacy &amp; Security &gt; Open Anyway</strong>, or run <code>xattr -dr com.apple.quarantine /Applications/Vela.app</code>.',
   },
   linux: {
     cmd: [
-      "sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev pkg-config",
+      "sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev libssl-dev pkg-config",
       "git clone https://github.com/eugmars825/vela-browser.git",
       "cd vela-browser",
       "./scripts/build_linux.sh",
@@ -155,12 +155,29 @@ function updateMaterialStatus() {
   if (theme.startsWith("glass-")) {
     statusEl.textContent = MATERIAL_LABELS[material] || MATERIAL_LABELS.mica;
   } else {
-    statusEl.textContent = "Opaque theme (DWM applies to Glass Dark/Light)";
+    statusEl.textContent = "Opaque theme (native glass applies to Glass Dark/Light)";
   }
+}
+
+let lastSiteThemeKey = null;
+let siteThemeSwitchTimer = 0;
+
+function triggerSiteThemeCrossfade(nextKey) {
+  const root = document.documentElement;
+  if (lastSiteThemeKey !== null && lastSiteThemeKey !== nextKey && root.dataset.motionReady === "true") {
+    root.setAttribute("data-theme-switching", "true");
+    clearTimeout(siteThemeSwitchTimer);
+    siteThemeSwitchTimer = setTimeout(() => {
+      root.removeAttribute("data-theme-switching");
+    }, 500);
+  }
+  lastSiteThemeKey = nextKey;
 }
 
 function applyTheme(theme, interactive = false) {
   const next = VALID_THEMES.has(theme) ? theme : "dust-slant";
+  const curMat = document.documentElement.getAttribute("data-material") || "mica";
+  triggerSiteThemeCrossfade(`${next}|${curMat}`);
   document.documentElement.setAttribute("data-theme", next);
   try {
     localStorage.setItem(THEME_KEY, next);
@@ -178,6 +195,8 @@ function applyTheme(theme, interactive = false) {
 
 function applyMaterial(material, interactive = false) {
   const next = VALID_MATERIALS.has(material) ? material : "mica";
+  const curTheme = document.documentElement.getAttribute("data-theme") || "dust-slant";
+  triggerSiteThemeCrossfade(`${curTheme}|${next}`);
   document.documentElement.setAttribute("data-material", next);
   try {
     localStorage.setItem(MATERIAL_KEY, next);

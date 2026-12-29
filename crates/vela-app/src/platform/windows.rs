@@ -1537,14 +1537,13 @@ pub fn webview_attach_context_menu(
 
         if is_http_link {
             let noop = |_a: super::ContextMenuAction| {};
-            if firefox_available {
-                push_cmd(
-                    &mut insert_idx,
-                    "Vela: Open Link in Firefox Core",
-                    super::ContextMenuAction::OpenLinkInFirefox(link_uri.clone()),
-                    &noop,
-                );
-            }
+            let _ = firefox_available;
+            push_cmd(
+                &mut insert_idx,
+                "Vela: Open Link in Gecko",
+                super::ContextMenuAction::OpenLinkInFirefox(link_uri.clone()),
+                &noop,
+            );
             push_cmd(
                 &mut insert_idx,
                 "Vela: Open Link in Split View",

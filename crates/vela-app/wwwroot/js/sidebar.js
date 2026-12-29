@@ -201,18 +201,14 @@ function openTabMenu(e, tab) {
   const menu = ensureCtxMenu();
   const isPinned = tab.group_kind === "pinned";
   const isMuted = (state?.muted_tab_ids || []).includes(tab.id);
-  const ffAvail = Boolean(state?.firefox_available);
   const otherSpaces = (state?.spaces || []).filter((s) => s.id !== tab.space_id && s.id !== "space-private");
   const targetEngine = tab.engine === "chrome" ? "firefox" : "chrome";
-  const switchDisabled = targetEngine === "firefox" && !ffAvail;
-  const targetLbl = targetEngine === "firefox"
-    ? (ffAvail ? "Firefox Core" : "Firefox Core (Not installed)")
-    : primaryCoreLabel(false);
+  const targetLbl = targetEngine === "firefox" ? "Gecko" : primaryCoreLabel(false);
   menu.innerHTML = `
     <button class="ctx-item" data-act="peek" type="button">${icon("peek")}<span>Peek Preview</span></button>
     <button class="ctx-item" data-act="split" type="button">${icon("split")}<span>Open in Split View</span></button>
     <button class="ctx-item" data-act="mini" type="button">${icon("miniWindow")}<span>Open in Mini Window</span></button>
-    <button class="ctx-item" data-act="switch" type="button" ${switchDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon(targetEngine === "firefox" ? "firefox" : primaryEngineIcon(state?.os_name))}<span>Switch to ${esc(targetLbl)}</span></button>
+    <button class="ctx-item" data-act="switch" type="button">${icon(targetEngine === "firefox" ? "gecko" : primaryEngineIcon(state?.os_name))}<span>Switch to ${esc(targetLbl)}</span></button>
     ${(tab.is_playing_audio || isMuted) ? `<button class="ctx-item" data-act="mute" type="button">${icon(isMuted ? "volume" : "volumeOff")}<span>${isMuted ? "Unmute Tab" : "Mute Tab"}</span></button>` : ""}
     <div class="ctx-sep"></div>
     <button class="ctx-item" data-act="rename" type="button">${icon("notes")}<span>Rename Tab</span></button>
@@ -272,16 +268,12 @@ function openSpaceMenu(e, space) {
   e.preventDefault();
   e.stopPropagation();
   const menu = ensureCtxMenu();
-  const ffAvail = Boolean(state?.firefox_available);
   const canDelete = (state?.spaces?.length || 0) > 1;
   const nextEng = space.default_engine === "firefox" ? "chrome" : "firefox";
-  const nextDisabled = nextEng === "firefox" && !ffAvail;
-  const nextLbl = nextEng === "firefox"
-    ? (ffAvail ? "Firefox Core" : "Firefox Core (Not installed)")
-    : primaryCoreLabel(false);
+  const nextLbl = nextEng === "firefox" ? "Gecko" : primaryCoreLabel(false);
   menu.innerHTML = `
     <button class="ctx-item" data-sp-act="rename" type="button">${icon("folder")}<span>Rename Space</span></button>
-    <button class="ctx-item" data-sp-act="eng:${nextEng}" type="button" ${nextDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon(nextEng === "firefox" ? "firefox" : primaryEngineIcon(state?.os_name))}<span>Default: ${esc(nextLbl)}</span></button>
+    <button class="ctx-item" data-sp-act="eng:${nextEng}" type="button">${icon(nextEng === "firefox" ? "gecko" : primaryEngineIcon(state?.os_name))}<span>Default: ${esc(nextLbl)}</span></button>
     <div class="ctx-sep"></div>
     <button class="ctx-item" data-sp-act="ico:spacePersonal" type="button">${icon("spacePersonal")}<span>Icon: Circle</span></button>
     <button class="ctx-item" data-sp-act="ico:spaceWork" type="button">${icon("spaceWork")}<span>Icon: Briefcase</span></button>
@@ -640,15 +632,14 @@ function render() {
 
     ${state.pending_auto_heal ? (() => {
       const h = state.pending_auto_heal;
-      const tgt = h.target_engine === "firefox" ? "Firefox" : primaryCoreLabel(true);
-      const tgtDisabled = h.target_engine === "firefox" && !state?.firefox_available;
+      const tgt = h.target_engine === "firefox" ? "Gecko" : primaryCoreLabel(true);
       return `
       <div class="vault-banner" id="auto-heal-banner">
         <strong>${esc(h.host)} hit ${h.errors} error${h.errors === 1 ? "" : "s"}</strong>
-        <span class="muted-copy">${tgtDisabled ? "Firefox is not installed." : `Reload in ${tgt}, cookies kept.`}</span>
+        <span class="muted-copy">Reload in ${esc(tgt)}, cookies kept.</span>
         <div class="row-gap">
-          <button class="btn-primary btn-sm" id="btn-heal-switch" type="button" ${tgtDisabled ? "disabled" : ""}>Fix in ${esc(tgt)}</button>
-          <button class="btn-secondary btn-sm" id="btn-heal-always" type="button" ${tgtDisabled ? "disabled" : ""}>Always</button>
+          <button class="btn-primary btn-sm" id="btn-heal-switch" type="button">Fix in ${esc(tgt)}</button>
+          <button class="btn-secondary btn-sm" id="btn-heal-always" type="button">Always</button>
           <button class="btn-secondary btn-sm" id="btn-heal-dismiss" type="button">Dismiss</button>
         </div>
       </div>`;
@@ -677,7 +668,7 @@ function render() {
       <div class="ram-breakdown tabular">
         <span>H ${hostMb.toFixed(0)}</span>
         <span id="ram-primary-val">${isWinHost() ? "C" : "W"} ${ram.primary_ram_available === false ? "N/A" : chromeMb.toFixed(0)}</span>
-        <span>F ${ram.firefox_running ? ffMb.toFixed(0) : "0 idle"}</span>
+        <span>GK ${ram.firefox_running ? ffMb.toFixed(0) : "0 idle"}</span>
         <button type="button" id="btn-ram-view" class="ram-detail-btn">RAM</button>
       </div>
     </div>

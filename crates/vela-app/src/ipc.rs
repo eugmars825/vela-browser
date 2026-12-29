@@ -433,7 +433,7 @@ impl VelaState {
                     let content = format!(
                         "{}\n{}\n## Follow-Up\n- [ ] Compare broken images or layout height delta\n",
                         fmt(&rep.chrome, primary_core_label()),
-                        fmt(&rep.firefox, "Firefox Core")
+                        fmt(&rep.firefox, "Gecko")
                     );
                     let note = NoteEntry {
                         id: format!("note-{}", Uuid::new_v4()),
@@ -909,7 +909,7 @@ impl VelaState {
                     self.push_js(
                         &self.sidebar_wv,
                         "toast",
-                        json!({ "message": format!("Switched to {}{}", if next_eng == CoreEngine::Firefox { "Firefox Core" } else { primary_core_label() }, if remember { " (rule saved)" } else { "" }) }),
+                        json!({ "message": format!("Switched to {}{}", if next_eng == CoreEngine::Firefox { "Gecko" } else { primary_core_label() }, if remember { " (rule saved)" } else { "" }) }),
                     );
                     self.broadcast_state(window);
                     return json!({ "ok": true, "engine": next_eng.as_str() });
@@ -1126,7 +1126,7 @@ impl VelaState {
                         .unwrap_or_else(|| format!("https://en.wikipedia.org/wiki/Special:Search?search={enc2}"))
                 };
                 let left_eng = self.settings.default_engine;
-                let right_eng = if msg.get("dual_core").and_then(|v| v.as_bool()).unwrap_or(false) && self.firefox_available {
+                let right_eng = if msg.get("dual_core").and_then(|v| v.as_bool()).unwrap_or(false) {
                     left_eng.toggle()
                 } else {
                     left_eng
@@ -1360,7 +1360,7 @@ impl VelaState {
                         if let Err(e) = self.switch_tab_engine(&tid, rule.engine, true, window, #[cfg(target_os = "linux")] gtk_fixed) {
                             return json!({ "ok": false, "error": e });
                         }
-                        let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { primary_core_label() };
+                        let label = if rule.engine == CoreEngine::Firefox { "Gecko" } else { primary_core_label() };
                         self.push_js(&self.sidebar_wv, "toast", json!({ "message": format!("Routed to {label} ({})", rule.pattern) }));
                         return json!({ "ok": true, "url": resolved, "routed_engine": rule.engine.as_str() });
                     }
@@ -2317,12 +2317,7 @@ impl VelaState {
                 if let Some(v) = msg.get("max_total_ram_mb").and_then(|v| v.as_u64()) { self.settings.max_total_ram_mb = v.clamp(256, 8192); }
                 if let Some(v) = msg.get("auto_archive_hours").and_then(|v| v.as_u64()) { self.settings.auto_archive_hours = v; }
                 if let Some(v) = msg.get("default_engine").and_then(|v| v.as_str()) {
-                    let next = CoreEngine::from_str_lossy(v);
-                    if next == CoreEngine::Firefox && !self.firefox_available {
-                        self.push_overlay_js("toast", json!({ "message": "Install Mozilla Firefox first to enable Firefox Core." }));
-                    } else {
-                        self.settings.default_engine = next;
-                    }
+                    self.settings.default_engine = CoreEngine::from_str_lossy(v);
                 }
                 if let Some(v) = msg.get("startup_behavior").and_then(|v| v.as_str()) {
                     self.settings.startup_behavior = if v == "restore" { "restore".to_string() } else { "home".to_string() };
@@ -2656,27 +2651,110 @@ impl VelaState {
                 self.broadcast_state(window);
                 json!({ "ok": true, "removed": removed })
             }
-            "rescan_firefox" => {
-                let ff_bin = vela_core::detect_firefox_binary();
-                self.firefox_available = ff_bin.is_some();
-                self.firefox_path = ff_bin.map(|p| p.to_string_lossy().to_string());
-                if !self.firefox_available {
-                    let _ = self.db.migrate_firefox_tabs_to_primary();
-                    self.tabs = self.db.list_tabs().unwrap_or_default();
-                    self.spaces = self.db.list_spaces().unwrap_or_default();
-                    if self.settings.default_engine == CoreEngine::Firefox {
-                        self.settings.default_engine = CoreEngine::Chrome;
-                        let _ = self.db.save_settings(&self.settings);
-                    }
+            "gecko_status" => {
+                json!({ "ok": true, "gecko_setup": self.gecko_setup })
+            }
+            "gecko_retry_setup" => {
+                let override_metered = msg
+                    .get("override_metered")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if self.gecko_user_removed {
+                    self.gecko_user_removed = false;
+                    self.gecko_setup.user_removed = false;
+                    let _ = self.db.set_setting_raw("gecko_user_removed", "false");
                 }
-                let msg_txt = if self.firefox_available {
-                    "Firefox Core detected and ready."
-                } else {
-                    "Firefox is not installed yet. Install from mozilla.org/firefox."
-                };
-                self.push_overlay_js("toast", json!({ "message": msg_txt }));
+                if self.gecko_setup.state != "ready" {
+                    self.gecko_setup.error_message = None;
+                    self.start_gecko_setup(override_metered);
+                }
                 self.broadcast_state(window);
-                json!({ "ok": true, "firefox_available": self.firefox_available })
+                json!({ "ok": true, "gecko_setup": self.gecko_setup })
+            }
+            "gecko_open_in_primary" => {
+                let target_tid = self
+                    .pending_gecko_tab_id
+                    .take()
+                    .or_else(|| self.active_tab_id.clone());
+                if self.overlay_view.as_deref() == Some("gecko_preparing") {
+                    self.overlay_view = None;
+                    self.overlay_wv = None;
+                }
+                if let Some(tid) = target_tid {
+                    let _ = self.switch_tab_engine(
+                        &tid,
+                        CoreEngine::Chrome,
+                        false,
+                        window,
+                        #[cfg(target_os = "linux")]
+                        gtk_fixed,
+                    );
+                } else {
+                    self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+                    self.broadcast_state(window);
+                }
+                json!({ "ok": true, "gecko_setup": self.gecko_setup })
+            }
+            "gecko_remove_managed" => {
+                self.firefox.shutdown();
+                self.gecko_manager.cancel();
+                if let Err(err) = vela_core::remove_managed_gecko(&self.data_dir) {
+                    self.gecko_setup.error_message = Some(err.clone());
+                    self.push_js(
+                        &self.sidebar_wv,
+                        "toast",
+                        json!({ "message": format!("Could not remove managed Gecko: {err}") }),
+                    );
+                    self.broadcast_state(window);
+                    return json!({ "ok": false, "error": err, "gecko_setup": self.gecko_setup });
+                }
+                self.gecko_user_removed = true;
+                self.gecko_auto_setup_started = true;
+                self.pending_gecko_tab_id = None;
+                let _ = self.db.set_setting_raw("gecko_user_removed", "true");
+                self.gecko_setup = GeckoSetupStatus {
+                    state: "removed".to_string(),
+                    source: "none".to_string(),
+                    version: None,
+                    progress_pct: 0,
+                    downloaded_bytes: 0,
+                    download_bytes: None,
+                    installed_bytes: None,
+                    installed_bytes_exact: false,
+                    update_pending_version: None,
+                    error_message: None,
+                    user_removed: true,
+                    separate_window_platform: vela_core::separate_window_platform(),
+                    window_notice_shown: self.gecko_window_notice_shown,
+                };
+                self.firefox.set_preferred_source("none".to_string());
+                self.push_js(
+                    &self.sidebar_wv,
+                    "toast",
+                    json!({ "message": "Removed Vela's managed Gecko copy" }),
+                );
+                self.broadcast_state(window);
+                json!({ "ok": true, "gecko_setup": self.gecko_setup })
+            }
+            "gecko_dismiss_window_notice" => {
+                self.gecko_window_notice_shown = true;
+                self.gecko_setup.window_notice_shown = true;
+                let _ = self.db.set_setting_raw("gecko_window_notice_shown", "true");
+                self.broadcast_state(window);
+                json!({ "ok": true, "gecko_setup": self.gecko_setup })
+            }
+            "gecko_check_update" => {
+                self.start_gecko_update_check(true);
+                json!({ "ok": true, "gecko_setup": self.gecko_setup })
+            }
+            "rescan_firefox" => {
+                // Backward-compatible harmless alias: never touches or migrates tabs.
+                self.broadcast_state(window);
+                json!({
+                    "ok": true,
+                    "firefox_available": true,
+                    "gecko_setup": self.gecko_setup
+                })
             }
             "rename_tab" => {
                 let Some(tid) = msg.get("tab_id").and_then(|v| v.as_str()) else {

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Vela Browser: Dual-Core Ultra-Low-RAM Desktop Browser</title>
-  <meta name="description" content="Ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust with Dust Slant default theme, switchable Sheer Achromatic Glass with native Win11 DWM Mica/Mica Alt/Acrylic/Solid backdrops, live Chrome Core and Firefox Core switching, custom glass dropdowns, and 12-browser migration." />
+  <meta name="description" content="Ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust with Dust Slant default theme, switchable Sheer Glass with native Win11 DWM and macOS NSVisualEffectView 4-material backdrops, live Chrome Core and Gecko switching (uses the Mozilla Firefox browser), custom glass dropdowns, and 12-browser migration." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='rgb(10,10,10)'/%3E%3Cpath d='M17.2 5L5.5 26h6.4l4.4-9 4.2 9H26.5L17.2 5z' fill='rgb(255,75,10)'/%3E%3C/svg%3E" />
   <script>
     (function () {
@@ -125,10 +125,10 @@
       <div class="container hero-inner">
         <div class="hero-eyebrow">
           <span class="hero-eyebrow-rail" aria-hidden="true"></span>
-          <span>v0.3.5 Dust Slant Default &amp; Optional Win11 Glass</span>
+          <span>v0.3.5 Dust Slant Default &amp; Optional Native Glass (Win11 &amp; macOS)</span>
         </div>
         <h1 class="hero-title" id="hero-heading">Switch Cores. Drop The Bloat.</h1>
-        <p class="hero-lead">A Rust-built Arc-style browser for Windows 10/11, macOS, and Linux. Ships with Dust Slant by default plus optional Sheer Achromatic Glass (Win11 DWM Mica, Mica Alt, Acrylic, Solid), custom glass dropdowns (0 native &lt;select&gt;), and live Chrome Core / Firefox Core switching while Firefox rests at 0.0 MB.</p>
+        <p class="hero-lead">A Rust-built Arc-style browser for Windows 10/11, macOS, and Linux. Ships with Dust Slant by default plus optional Sheer Glass (native Win11 DWM &amp; macOS NSVisualEffectView materials), custom glass dropdowns (0 native &lt;select&gt;), and live Chrome Core / Gecko switching while Gecko rests at 0.0 MB. Uses the Mozilla Firefox browser.</p>
         <div class="hero-ctas">
           <a class="slant-btn-bone" href="https://github.com/eugmars825/vela-browser/releases/latest" target="_blank" rel="noopener noreferrer" data-roll>Download v0.3.5</a>
           <a class="slant-btn-orange" href="#install" data-roll>Build From Source</a>
@@ -143,7 +143,7 @@
             <button class="material-btn" type="button" data-material-pick="acrylic" aria-pressed="false">Acrylic</button>
             <button class="material-btn" type="button" data-material-pick="solid" aria-pressed="false">Solid</button>
           </div>
-          <span class="surface-mode-status tabular" id="material-mode-label">Opaque theme (DWM applies to Glass Dark/Light)</span>
+          <span class="surface-mode-status tabular" id="material-mode-label">Opaque theme (native glass applies to Glass Dark/Light)</span>
         </div>
       </div>
     </section>
@@ -181,23 +181,23 @@
         <div class="hero-metrics">
           <div class="metric-strip-item">
             <div class="metric-label">Startup RAM (ram_probe.py)</div>
-            <div class="metric-fig tabular">190.6<span class="unit">MB</span></div>
-            <div class="metric-note">Host 6.5 MB, Chrome 184.2 MB, Firefox 0.0 MB</div>
+            <div class="metric-fig tabular">201.2<span class="unit">MB</span></div>
+            <div class="metric-note">Host 7.7 MB, Chrome 193.4 MB, Gecko 0.0 MB</div>
           </div>
           <div class="metric-strip-item">
-            <div class="metric-label">Firefox Standby</div>
+            <div class="metric-label">Gecko Standby</div>
             <div class="metric-fig peak tabular">0.0<span class="unit">MB</span></div>
-            <div class="metric-note">Lazy-spawned only when a Firefox tab wakes</div>
+            <div class="metric-note">Lazy-spawned only when a Gecko tab wakes</div>
           </div>
           <div class="metric-strip-item">
-            <div class="metric-label">Release Binary (Windows)</div>
-            <div class="metric-fig tabular">3.57<span class="unit">MB</span></div>
-            <div class="metric-note">3,741,184 bytes, thin LTO, stripped Rust</div>
+            <div class="metric-label">Release Binary (Win / macOS)</div>
+            <div class="metric-fig tabular">4.15<span class="unit">MB</span></div>
+            <div class="metric-note">Win 4.15 MB (4,349,440 B); macOS 4.88 MB (61.96 MB start)</div>
           </div>
           <div class="metric-strip-item">
             <div class="metric-label">IPC Latency (n=20)</div>
-            <div class="metric-fig tabular">3.43<span class="unit">ms</span></div>
-            <div class="metric-note">p50 3.43 ms, p95 15.64 ms, 0 errors</div>
+            <div class="metric-fig tabular">11.82<span class="unit">ms</span></div>
+            <div class="metric-note">Win p50 11.82 ms, p95 32.05 ms; macOS p50 0.31 ms</div>
           </div>
         </div>
       </div>
@@ -206,7 +206,7 @@
     <section class="section-band" id="dual-core" aria-labelledby="dual-core-heading">
       <div class="container">
         <h2 class="section-title" id="dual-core-heading">Two Real Engines. One Quiet Shell.</h2>
-        <p class="section-intro">Run OS-shared WebView2 / Chromium and real Mozilla Firefox inside the same frameless window, styled in Dust Slant by default with switchable Sheer Achromatic Glass, Night Sky, Warm Paper, and Custom Themes.</p>
+        <p class="section-intro">Run OS-shared WebView2 / WebKit and Gecko (uses the Mozilla Firefox browser; embedded chromelessly on Windows and in a paired window on macOS/Linux), styled in Dust Slant by default with switchable Sheer Glass, Night Sky, Warm Paper, and Custom Themes.</p>
 
         <div class="dual-grid">
           <figure class="media-card">
@@ -215,15 +215,15 @@
               width="1280"
               height="820"
               loading="lazy"
-              alt="Live compiled Vela Browser running WebView2 Chrome Core on the left and chromelessly docked Mozilla Firefox on the right inside one frameless window"
+              alt="Live compiled Vela Browser running WebView2 Chrome Core on the left and chromelessly docked Gecko on the right inside one frameless window"
             />
-            <figcaption class="media-caption">Actual compiled Windows build: WebView2 Chrome Core (left) and chromelessly embedded Mozilla Firefox via WebDriver BiDi (right).</figcaption>
+            <figcaption class="media-caption">Actual compiled Windows build: WebView2 Chrome Core (left) and chromelessly embedded Gecko via WebDriver BiDi (right). Uses the Mozilla Firefox browser.</figcaption>
           </figure>
 
           <div class="spec-list">
             <div class="spec-row">
-              <h3>Dust Slant Default &amp; Optional Win11 Glass</h3>
-              <p>Ships with Dust Slant across every view by default, with switchable glass-dark and glass-light themes pairing pre-paint zero-flash hydration and native Windows 11 DWM Mica, Mica Alt, Acrylic, and Solid backdrops under a strict blur cap.</p>
+              <h3>Dust Slant Default &amp; Optional Native Glass (Win11 &amp; macOS)</h3>
+              <p>Ships with Dust Slant across every view by default, with switchable glass-dark and glass-light themes pairing pre-paint zero-flash hydration, native Windows 11 DWM materials, and native macOS NSVisualEffectView vibrancy (including macOS Night Sky glass) under a strict blur cap.</p>
             </div>
             <div class="spec-row">
               <h3>Custom Glass Dropdowns &amp; Switchable Themes</h3>
@@ -249,37 +249,37 @@
     <section class="section-band" id="memory" aria-labelledby="memory-heading">
       <div class="container">
         <h2 class="section-title" id="memory-heading">Measured Memory Board</h2>
-        <p class="section-intro">Real Windows 11 v0.3.0 baseline figures captured with tests/ram_probe.py and tests/verify_live_browser.py on dist/VelaBrowser/vela-browser.exe (3.57 MB).</p>
+        <p class="section-intro">Real Windows 11 v0.3.5 baseline figures captured with tests/ram_probe.py on target/release/vela-browser.exe (4.15 MB). macOS 26.7.5 startup: 61.96 MB (4.88 MB signed binary).</p>
 
         <div class="ram-board">
           <div class="ram-controls" role="group" aria-label="Select measured benchmark state">
-            <button class="slant-chip active" type="button" data-ram-state="startup" aria-pressed="true">Startup &middot; 190.6 MB</button>
-            <button class="slant-chip" type="button" data-ram-state="five-tabs" aria-pressed="false">5 Tabs &middot; 346.9 MB</button>
-            <button class="slant-chip" type="button" data-ram-state="post-trim" aria-pressed="false">After Trim &middot; 277.4 MB</button>
+            <button class="slant-chip active" type="button" data-ram-state="startup" aria-pressed="true">Startup &middot; 201.2 MB</button>
+            <button class="slant-chip" type="button" data-ram-state="five-tabs" aria-pressed="false">5 Tabs &middot; 344.9 MB</button>
+            <button class="slant-chip" type="button" data-ram-state="post-trim" aria-pressed="false">After Trim &middot; 274.4 MB</button>
           </div>
 
           <div class="ram-readout-grid">
             <div>
-              <div class="ram-total-big tabular" id="ram-total-val">190.6<span class="unit">MB</span></div>
-              <p class="ram-state-desc" id="ram-state-desc">Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Firefox Core completely unloaded.</p>
+              <div class="ram-total-big tabular" id="ram-total-val">201.2<span class="unit">MB</span></div>
+              <p class="ram-state-desc" id="ram-state-desc">Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Gecko completely unloaded.</p>
               <p class="ram-meta-line tabular" id="ram-state-meta">Source: tests/ram_probe.py | Awake: 0 | Hibernated: 5</p>
             </div>
 
             <div class="slant-bars-lg" aria-label="Memory breakdown by process group">
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-host-val">6.5 MB</span>
+                <span class="slant-bar-val tabular" id="bar-host-val">6.6 MB</span>
                 <div class="slant-bar-track"><div class="slant-bar-fill host" id="bar-host-fill" style="height:5%;"></div></div>
                 <span class="slant-bar-name">Host</span>
               </div>
               <div class="slant-bar-col">
-                <span class="slant-bar-val tabular" id="bar-chrome-val">184.2 MB</span>
+                <span class="slant-bar-val tabular" id="bar-chrome-val">186.2 MB</span>
                 <div class="slant-bar-track"><div class="slant-bar-fill" id="bar-chrome-fill" style="height:53%;"></div></div>
                 <span class="slant-bar-name">Chrome Core</span>
               </div>
               <div class="slant-bar-col">
                 <span class="slant-bar-val tabular" id="bar-ff-val">0.0 MB</span>
                 <div class="slant-bar-track"><div class="slant-bar-fill peak" id="bar-ff-fill" style="height:3%;"></div></div>
-                <span class="slant-bar-name">Firefox Core</span>
+                <span class="slant-bar-name">Gecko</span>
               </div>
             </div>
           </div>
@@ -299,7 +299,7 @@
             </div>
             <div class="tier-item">
               <strong>Tier 4: Core Teardown</strong>
-              <span>Stops Firefox Core when idle plus Win32 working-set trim.</span>
+              <span>Stops Gecko when idle plus Win32 working-set trim.</span>
             </div>
           </div>
         </div>
@@ -309,7 +309,7 @@
     <section class="section-band" id="showcase" aria-labelledby="showcase-heading">
       <div class="container">
         <h2 class="section-title" id="showcase-heading">Workspace Screens</h2>
-        <p class="section-intro">Every view shares centralized tokens starting with Dust Slant, plus Sheer Achromatic Glass (Dark and Light), Night Sky, Warm Paper, and user-created themes.</p>
+        <p class="section-intro">Every view shares centralized tokens starting with Dust Slant, plus Sheer Glass (Dark and Light), Night Sky, Warm Paper, and user-created themes.</p>
 
         <div class="gallery-tabs" role="tablist" aria-label="Screenshot views">
           <button class="slant-chip active" id="shot-tab-0" role="tab" type="button" data-shot="0" aria-selected="true" aria-controls="gallery-panel">Dust Slant</button>
@@ -344,12 +344,12 @@
               width="1280"
               height="820"
               loading="lazy"
-              alt="Live compiled Vela Browser running Chrome Core and Firefox Core side-by-side"
+              alt="Live compiled Vela Browser running Chrome Core and Gecko side-by-side"
             />
             <div class="workbench-bar">
               <div class="workbench-caption">
                 <h3 id="wb-title-2">Live Compiled Dual-Core Split</h3>
-                <p id="wb-desc-2">WebView2 Chrome Core and chromeless Mozilla Firefox running side-by-side inside Vela on Windows 11.</p>
+                <p id="wb-desc-2">WebView2 Chrome Core and chromeless Gecko running side-by-side inside Vela on Windows 11. Uses the Mozilla Firefox browser.</p>
               </div>
               <button class="slant-btn-quiet" id="lightbox-open-btn-2" type="button">Inspect Full Size</button>
             </div>
@@ -404,7 +404,7 @@
             <tbody id="compare-tbody">
               <tr data-cat="engine">
                 <th scope="row">Dual-Core Live Switch + Auto-Heal</th>
-                <td class="col-vela">Yes (0.0 MB idle FF)</td>
+                <td class="col-vela">Yes (0.0 MB idle Gecko)</td>
                 <td>Chromium only</td>
                 <td>Gecko only</td>
                 <td>Chromium only</td>
@@ -414,7 +414,7 @@
               </tr>
               <tr data-cat="engine">
                 <th scope="row">Idle / Standby RAM Control</th>
-                <td class="col-vela">4-tier governor + per-host policy (190.6 MB startup)</td>
+                <td class="col-vela">4-tier governor + per-host policy (201.2 MB Win startup)</td>
                 <td>Basic sleep</td>
                 <td>Gecko tab unload</td>
                 <td>Memory Saver</td>
@@ -464,7 +464,7 @@
               </tr>
               <tr data-cat="engine">
                 <th scope="row">Cross-Platform Desktop</th>
-                <td class="col-vela">Win 10/11, macOS, Linux (3.57 MB Rust shell, native DWM glass)</td>
+                <td class="col-vela">Win 10/11, macOS, Linux (4.15 MB Win / 4.88 MB macOS, native glass)</td>
                 <td>macOS (Win sunsetting)</td>
                 <td>Win, macOS, Linux</td>
                 <td>Win, macOS, Linux</td>
@@ -523,7 +523,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
               </div>
               <div class="spec-row">
                 <h3>Cross-Platform Parity</h3>
-                <p>Native DevTools and clipboard parity on macOS and Linux alongside Windows WebView2, Win11 DWM glass, and Firefox Core.</p>
+                <p>Native DevTools, clipboard parity, and NSVisualEffectView glass on macOS alongside Windows WebView2, Win11 DWM glass, and pre-set Gecko.</p>
               </div>
             </div>
           </div>
@@ -553,7 +553,7 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer" data-roll>Packaging Checklist</a>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-roll>MITNC-1.0 License</a>
       </div>
-      <div class="footer-meta">Vela Browser v0.3.5 | Dust Slant Default &amp; Optional Win11 Glass</div>
+      <div class="footer-meta">Vela Browser v0.3.5 | Dust Slant Default &amp; Optional Native Glass (Win11 &amp; macOS)</div>
     </div>
   </footer>
 

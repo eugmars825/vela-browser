@@ -305,7 +305,7 @@ pub fn webview_capture_png(
     _dest_path: std::path::PathBuf,
     on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
 ) {
-    on_done(Err("Native WebKitGTK PNG capture is unavailable on Linux; Firefox Core supports cross-platform BiDi PNG capture.".to_string()));
+    on_done(Err("Native WebKitGTK PNG capture is unavailable on Linux; Gecko supports cross-platform BiDi PNG capture.".to_string()));
 }
 
 pub fn pick_path_native(folder: bool, title: &str) -> Option<String> {

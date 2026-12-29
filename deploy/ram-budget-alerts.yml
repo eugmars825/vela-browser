@@ -15,7 +15,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Firefox Core remained resident after idle teardown window"
+          summary: "Gecko remained resident after idle teardown window"
 
       - alert: VelaIpcLatencyP95High
         expr: histogram_quantile(0.95, rate(vela_ipc_latency_ms_bucket[5m])) > 150

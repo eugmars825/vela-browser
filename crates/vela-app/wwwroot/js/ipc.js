@@ -47,6 +47,8 @@ function bestContrastText(hex) {
 
 const VALID_MATERIALS = new Set(["mica", "mica-alt", "acrylic", "solid"]);
 let motionArmed = false;
+let lastAppliedThemeKey = null;
+let themeSwitchTimer = 0;
 
 function armMotionReady() {
   if (motionArmed) return;
@@ -56,6 +58,46 @@ function armMotionReady() {
       document.documentElement.setAttribute("data-motion-ready", "true");
     });
   });
+}
+
+function spawnClickWave(x, y, size = 28) {
+  if (typeof document === "undefined" || !document.body) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const wave = document.createElement("span");
+  wave.className = "vela-click-wave";
+  const d = Math.max(22, Math.min(44, Math.round(size)));
+  wave.style.left = `${Math.round(x - d / 2)}px`;
+  wave.style.top = `${Math.round(y - d / 2)}px`;
+  wave.style.width = `${d}px`;
+  wave.style.height = `${d}px`;
+  document.body.appendChild(wave);
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    wave.remove();
+  };
+  wave.addEventListener("animationend", cleanup, { once: true });
+  setTimeout(cleanup, 340);
+}
+
+if (typeof document !== "undefined" && !window.__velaWaveWired) {
+  window.__velaWaveWired = true;
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const hit = e.target && e.target.closest ? e.target.closest("button, a[href], .tab-row, .profile-card, .all-tab-card, .home-dial-tile, .settings-cat-btn, [role='switch'], [role='option'], [role='tab']") : null;
+    if (!hit || hit.disabled || hit.getAttribute("aria-disabled") === "true") return;
+    const rect = hit.getBoundingClientRect();
+    spawnClickWave(e.clientX, e.clientY, Math.min(rect.width, rect.height, 40) * 0.85);
+  }, { passive: true });
+  document.addEventListener("click", (e) => {
+    if (e.detail !== 0) return;
+    const hit = e.target && e.target.closest ? e.target.closest("button, a[href], [role='switch'], [role='tab']") : null;
+    if (!hit || hit.disabled || hit.getAttribute("aria-disabled") === "true") return;
+    const rect = hit.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    spawnClickWave(rect.left + rect.width / 2, rect.top + rect.height / 2, Math.min(rect.width, rect.height, 40) * 0.85);
+  }, { passive: true });
 }
 
 export function applyOs(osName) {
@@ -82,6 +124,16 @@ export function applyTheme(settings, customTheme, supportsNativeGlass) {
   const nativeGlass = typeof supportsNativeGlass === "boolean"
     ? supportsNativeGlass
     : root.getAttribute("data-native-glass") === "true";
+
+  const nextKey = `${mapped}|${material}|${nativeGlass ? "1" : "0"}|${customTheme ? customTheme.id || "custom" : ""}`;
+  if (lastAppliedThemeKey !== null && lastAppliedThemeKey !== nextKey && root.dataset.motionReady === "true") {
+    root.setAttribute("data-theme-switching", "true");
+    clearTimeout(themeSwitchTimer);
+    themeSwitchTimer = setTimeout(() => {
+      root.removeAttribute("data-theme-switching");
+    }, 500);
+  }
+  lastAppliedThemeKey = nextKey;
 
   root.setAttribute("data-material", material);
   root.setAttribute("data-native-glass", nativeGlass ? "true" : "false");

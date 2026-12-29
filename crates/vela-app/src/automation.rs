@@ -129,7 +129,7 @@ fn handle_mcp_jsonrpc<E: From<AutomationRequest> + Send + 'static>(
     let result = match method {
         "initialize" => json!({
             "protocolVersion": "2024-11-05",
-            "serverInfo": { "name": "vela-browser", "version": "0.1.0" },
+            "serverInfo": { "name": "vela-browser", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} }
         }),
         "notifications/initialized" => return json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
@@ -142,7 +142,7 @@ fn handle_mcp_jsonrpc<E: From<AutomationRequest> + Send + 'static>(
                 },
                 {
                     "name": "open_tab",
-                    "description": "Open a new tab in Vela Browser using Chrome or Firefox Core.",
+                    "description": "Open a new tab in Vela Browser using Chrome or Gecko.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -184,7 +184,7 @@ fn handle_mcp_jsonrpc<E: From<AutomationRequest> + Send + 'static>(
                 },
                 {
                     "name": "switch_tab_engine",
-                    "description": "Switch a tab between primary core (Chrome Core / WebKit / WebKitGTK) and Firefox Core with optional cookie carry-over.",
+                    "description": "Switch a tab between primary core (Chrome Core / WebKit / WebKitGTK) and Gecko with optional cookie carry-over.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -196,7 +196,7 @@ fn handle_mcp_jsonrpc<E: From<AutomationRequest> + Send + 'static>(
                 },
                 {
                     "name": "get_ram_stats",
-                    "description": "Read live Host, primary core (Chrome Core / WebKit / WebKitGTK), and Firefox Core memory usage in MB.",
+                    "description": "Read live Host, primary core (Chrome Core / WebKit / WebKitGTK), and Gecko memory usage in MB.",
                     "inputSchema": { "type": "object", "properties": {} }
                 }
             ]
@@ -317,11 +317,13 @@ fn handle_client<E: From<AutomationRequest> + Send + 'static>(
         }
         ("GET", "/state") => {
             let snap = telemetry.snapshot.lock().ok().and_then(|g| g.clone());
+            let gecko_setup = snap.as_ref().map(|s| s.gecko_setup.clone());
             let docked = telemetry.firefox_docked.lock().map(|g| *g).unwrap_or(false);
             let ff_hwnd = telemetry.firefox_hwnd.lock().map(|g| *g).unwrap_or(None);
             let cw = telemetry.chrome_webviews.lock().map(|g| *g).unwrap_or(0);
             json!({
                 "snapshot": snap,
+                "gecko_setup": gecko_setup,
                 "firefox_docked": docked,
                 "firefox_hwnd": ff_hwnd,
                 "chrome_webviews": cw

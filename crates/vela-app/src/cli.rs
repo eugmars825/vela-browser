@@ -11,6 +11,7 @@ use vela_core::models::{CoreEngine, ParityPaneMetrics};
 pub(crate) enum UserEvent {
     Ipc { #[allow(dead_code)] source: String, raw: String },
     TabTitle { tab_id: String, title: String },
+    #[allow(dead_code)]
     TabNavigated { tab_id: String, url: String },
     TabCommitted { tab_id: String, url: String, #[allow(dead_code)] finished: bool },
     TabNavFailed { tab_id: String, failed_url: String, #[allow(dead_code)] error: String },
@@ -51,6 +52,8 @@ pub(crate) enum UserEvent {
     MailtoLink { url: String },
     DismissPopups,
     UpdateCheckFinished(vela_core::updater::UpdateCheckResult),
+    GeckoSetupUpdated(vela_core::models::GeckoSetupStatus),
+    GeckoStartAutoSetup,
     DockRetry,
     StartupTrim,
     Automation(AutomationRequest),

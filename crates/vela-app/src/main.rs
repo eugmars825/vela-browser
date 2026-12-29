@@ -56,7 +56,7 @@ fn main() {
     }
     let rt = Arc::new(Runtime::new().expect("tokio runtime"));
     let db = VelaDatabase::open(&cli.data_dir).expect("open VelaDatabase");
-    let mut settings = db.load_settings().unwrap_or_default();
+    let settings = db.load_settings().unwrap_or_default();
     let blocker = Arc::new(TrackerBlocker::new(settings.adblock_enabled));
     if let Ok(al) = db.load_allowlist() {
         blocker.set_allowlist(al);
@@ -125,7 +125,9 @@ fn main() {
         } else {
             tao::window::Theme::Light
         }));
-        window.set_background_color(Some((init_r, init_g, init_b, 255)));
+        if !init_glass_on {
+            window.set_background_color(Some((init_r, init_g, init_b, 255)));
+        }
     }
     let init_chrome_rgba = if init_glass_on {
         (0, 0, 0, 0)
@@ -239,13 +241,16 @@ fn main() {
     );
 
     let ff_bin = detect_firefox_binary();
-    if ff_bin.is_none() {
-        let _ = db.migrate_firefox_tabs_to_primary();
-        if settings.default_engine == CoreEngine::Firefox {
-            settings.default_engine = CoreEngine::Chrome;
-            let _ = db.save_settings(&settings);
-        }
-    }
+    let gecko_user_removed = matches!(
+        db.get_setting_raw("gecko_user_removed").ok().flatten().as_deref(),
+        Some("true") | Some("1")
+    );
+    let gecko_window_notice_shown = matches!(
+        db.get_setting_raw("gecko_window_notice_shown").ok().flatten().as_deref(),
+        Some("true") | Some("1")
+    );
+    let gecko_manager = Arc::new(vela_core::GeckoSetupManager::new(cli.data_dir.clone()));
+    let gecko_setup = gecko_manager.initial_status(gecko_user_removed, gecko_window_notice_shown);
     let spaces = db.list_spaces().unwrap_or_default();
     let folders = db.list_folders().unwrap_or_default();
     let tabs = db.list_tabs().unwrap_or_default();
@@ -300,12 +305,24 @@ fn main() {
         }
     });
 
+    if !gecko_user_removed && gecko_setup.state == "idle" {
+        let proxy_gecko = proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let _ = proxy_gecko.send_event(UserEvent::GeckoStartAutoSetup);
+        });
+    }
+
     let mut chrome_pids = HashSet::new();
     if let Some(pid) = platform::webview_browser_pid(&sidebar_wv) {
         chrome_pids.insert(pid);
     }
 
+    let rt_for_state = Arc::clone(&rt);
     let mut firefox = FirefoxCoreHost::new(rt, cli.data_dir.clone());
+    if gecko_setup.state == "ready" {
+        firefox.set_preferred_source(gecko_setup.source.clone());
+    }
     let proxy_ff_ch = proxy.clone();
     firefox.set_channel_callback(Arc::new(move |channel, payload| {
         let _ = proxy_ff_ch.send_event(UserEvent::FirefoxChannelMsg { channel, payload });
@@ -366,7 +383,7 @@ fn main() {
         closed_tabs_stack: Vec::new(),
         telemetry,
         proxy,
-        firefox_available: ff_bin.is_some(),
+        firefox_available: true,
         firefox_path: ff_bin.map(|p| p.to_string_lossy().to_string()),
         chrome_available: chrome_ok,
         last_ff_poll_ms: 0,
@@ -408,6 +425,13 @@ fn main() {
         custom_tab_titles: HashSet::new(),
         save_page_armed_tab_id: None,
         failed_tab_ids: HashSet::new(),
+        rt: rt_for_state,
+        gecko_setup,
+        gecko_manager,
+        gecko_user_removed,
+        gecko_window_notice_shown,
+        gecko_auto_setup_started: false,
+        pending_gecko_tab_id: None,
     };
 
     {
@@ -661,6 +685,12 @@ fn main() {
                         }
                         state.broadcast_state(&window);
                     }
+                }
+                if !state.gecko_auto_setup_started
+                    && !state.gecko_user_removed
+                    && state.gecko_setup.state == "idle"
+                {
+                    state.start_gecko_setup(false);
                 }
             }
             Event::UserEvent(UserEvent::TabNavFailed { tab_id, failed_url, .. }) => {
@@ -1286,6 +1316,17 @@ fn main() {
                 let payload = serde_json::to_value(&res).unwrap_or_else(|_| json!({}));
                 state.push_overlay_js("update_status", payload);
                 state.push_js(&state.sidebar_wv, "toast", json!({ "message": res.message }));
+            }
+            Event::UserEvent(UserEvent::GeckoStartAutoSetup) => {
+                if !state.gecko_auto_setup_started
+                    && !state.gecko_user_removed
+                    && state.gecko_setup.state == "idle"
+                {
+                    state.start_gecko_setup(false);
+                }
+            }
+            Event::UserEvent(UserEvent::GeckoSetupUpdated(status)) => {
+                state.on_gecko_setup_updated(status, &window, #[cfg(target_os = "linux")] &gtk_fixed);
             }
             Event::UserEvent(UserEvent::WebContextMenu(action)) => {
                 match action {

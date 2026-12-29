@@ -13,7 +13,7 @@ impl CoreEngine {
     pub fn as_str(&self) -> &'static str {
         match self {
             CoreEngine::Chrome => "chrome",
-            CoreEngine::Firefox => "firefox",
+            CoreEngine::Firefox => "gecko",
         }
     }
 
@@ -28,7 +28,7 @@ impl CoreEngine {
                     "chrome"
                 }
             }
-            CoreEngine::Firefox => "firefox",
+            CoreEngine::Firefox => "gecko",
         }
     }
 
@@ -726,6 +726,23 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct GeckoSetupStatus {
+    pub state: String, // "ready" | "idle" | "checking" | "downloading" | "verifying" | "extracting" | "paused_metered" | "paused_disk" | "offline" | "error" | "removed"
+    pub source: String, // "none" | "system" | "managed"
+    pub version: Option<String>,
+    pub progress_pct: u8, // 0..=100
+    pub downloaded_bytes: u64,
+    pub download_bytes: Option<u64>,
+    pub installed_bytes: Option<u64>,
+    pub installed_bytes_exact: bool,
+    pub update_pending_version: Option<String>,
+    pub error_message: Option<String>,
+    pub user_removed: bool,
+    pub separate_window_platform: bool,
+    pub window_notice_shown: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserSnapshot {
     pub spaces: Vec<Space>,
@@ -812,6 +829,8 @@ pub struct BrowserSnapshot {
     pub vault_os_auth_biometry: String,
     #[serde(default)]
     pub failed_tab_ids: Vec<String>,
+    #[serde(default)]
+    pub gecko_setup: GeckoSetupStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

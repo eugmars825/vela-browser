@@ -68,6 +68,7 @@ pub(crate) fn window_raw_handle_isize(window: &Window) -> isize {
     match window.window_handle() {
         Ok(h) => match h.as_raw() {
             RawWindowHandle::Win32(w) => w.hwnd.get(),
+            RawWindowHandle::AppKit(a) => a.ns_view.as_ptr() as isize,
             _ => 0,
         },
         Err(_) => 0,
@@ -97,6 +98,7 @@ pub(crate) struct AppearanceSnapshot {
 
 pub(crate) fn is_glass_theme(theme: &str) -> bool {
     matches!(theme, "glass-dark" | "glass-light" | "dark" | "light")
+        || (cfg!(target_os = "macos") && theme == "night-sky")
 }
 
 pub(crate) fn normalize_theme_id(theme: &str) -> &str {
@@ -256,6 +258,9 @@ pub(crate) fn build_styled_webview<'a>(
     #[cfg(target_os = "macos")]
     {
         let _ = window;
+        if bg_rgba.is_some() {
+            builder = builder.with_transparent(true);
+        }
         return builder.build_as_child(window);
     }
     #[cfg(target_os = "linux")]

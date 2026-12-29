@@ -6,6 +6,8 @@ pub mod distiller;
 pub mod downloads;
 pub mod extensions;
 pub mod gecko;
+pub mod gecko_pgp;
+pub mod gecko_setup;
 pub mod login_guard;
 pub mod migration;
 pub mod models;
@@ -22,7 +24,19 @@ pub use downloads::{
     FinalizedDownload, active_download_tab_ids, finalize_staged_download,
     next_available_download_path, parse_expected_content_length, staging_path_for, trim_download_history,
 };
-pub use gecko::{GeckoProfileManager, detect_chromium_binary, detect_firefox_binary};
+pub use gecko::{
+    GeckoProfileManager, detect_chromium_binary, detect_firefox_binary,
+    detect_managed_firefox_binary, detect_system_firefox_binary, read_firefox_version,
+};
+pub use gecko_pgp::{
+    MOZILLA_PINNED_FINGERPRINT, VerifiedPgpInfo, parse_sha256sums_entry,
+    verify_sha256sums_signature,
+};
+pub use gecko_setup::{
+    GeckoMeta, GeckoPaths, GeckoSetupManager, discover_latest_firefox,
+    is_metered_network, is_valid_firefox_major, remove_managed_gecko,
+    separate_window_platform,
+};
 pub use login_guard::{LoginOutcomeObservation, LoginOutcomeVerdict, evaluate_login_outcome};
 pub use migration::MigrationOrchestrator;
 pub use models::*;

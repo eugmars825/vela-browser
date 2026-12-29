@@ -185,7 +185,7 @@ def main():
 
         # Version & opt-in update check IPC smoke test
         gs_res = http_post(f"{base_api}/command", {"action": "get_state"})
-        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.3.2", gs_res.get("snapshot", {}).get("app_version")
+        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.3.5", gs_res.get("snapshot", {}).get("app_version")
         assert isinstance(gs_res["snapshot"].get("supports_native_glass"), bool), gs_res.get("snapshot")
         assert gs_res["snapshot"].get("vault_key_backend") == "Windows DPAPI", gs_res.get("snapshot", {}).get("vault_key_backend")
         upd_res = http_post(f"{base_api}/command", {"action": "check_for_updates"})
@@ -280,7 +280,7 @@ def main():
             t2_set = http_post(f"{base_api}/command", {"action": "update_settings", "default_engine": "firefox"})
             assert t2_set.get("ok") and t2_set["settings"]["default_engine"] == "firefox", t2_set
             t2_res = http_post(f"{base_api}/command", {"action": "new_tab", "url": page2})
-            assert t2_res.get("ok"), f"Firefox Core launch failed: {t2_res}"
+            assert t2_res.get("ok"), f"Gecko launch failed: {t2_res}"
             t2_id = t2_res["tab_id"]
             st_ff = http_get(f"{base_api}/state")
             t2_obj = [t for t in st_ff["snapshot"]["tabs"] if t["id"] == t2_id][0]
@@ -319,7 +319,7 @@ def main():
                 monitor_thread.join(timeout=2.0)
 
         assert len(popup_leaks) == 0, f"visible_toplevel_leaks={len(popup_leaks)}: {popup_leaks[:5]}"
-        results.append(f"5. Firefox Core BiDi active + pre-docked child HWND (visible_toplevel_leaks=0, no titlebar, overlay hide/restore OK, ff_ram={ff_persist['ram']['firefox_ram_mb']}MB)")
+        results.append(f"5. Gecko BiDi active + pre-docked child HWND (visible_toplevel_leaks=0, no titlebar, overlay hide/restore OK, ff_ram={ff_persist['ram']['firefox_ram_mb']}MB)")
 
         sp_res = http_post(f"{base_api}/command", {"action": "toggle_split", "secondary_tab_id": tab1})
         assert sp_res.get("ok") and sp_res["split"]["active"] is True, sp_res
@@ -416,7 +416,7 @@ def main():
         time.sleep(0.8)
         ram_after_ff = http_get(f"{base_api}/ram")
         assert ram_after_ff["ram"]["firefox_running"] is False and ram_after_ff["ram"]["firefox_ram_mb"] == 0, ram_after_ff
-        results.append("15. Firefox Core unloaded cleanly back to 0 MB")
+        results.append("15. Gecko unloaded cleanly back to 0 MB")
 
         http_post(f"{base_api}/command", {"action": "sleep_tab", "tab_id": tab1})
         http_post(f"{base_api}/command", {"action": "trim_ram"})

@@ -9,8 +9,8 @@ iconSlot.innerHTML = icon("search");
 const QUICK_ACTIONS = [
   { kind: "action", title: "Open Home Page", subtitle: "> home", action: "open_overlay", view: "home" },
   { kind: "action", title: "All Tabs Across Spaces", subtitle: "> tabs", action: "open_overlay", view: "tabs" },
-  { kind: "action", title: "Compare Chrome vs Firefox Split", subtitle: "> compare cores", action: "compare_cores" },
-  { kind: "action", title: "Compare Chrome vs Firefox Parity", subtitle: "> parity", action: "run_parity_check" },
+  { kind: "action", title: "Compare Chrome vs Gecko Split", subtitle: "> compare cores", action: "compare_cores" },
+  { kind: "action", title: "Compare Chrome vs Gecko Parity", subtitle: "> parity", action: "run_parity_check" },
   { kind: "action", title: "Capture Page Screenshot (Ctrl+Shift+S)", subtitle: "> screenshot", action: "capture_page" },
   { kind: "action", title: "Swap Split View Panes", subtitle: "> swap split", action: "swap_split" },
   { kind: "action", title: "Save Workspace Snapshot", subtitle: "> save snapshot", action: "save_snapshot" },
@@ -34,7 +34,7 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Toggle Reader Mode", subtitle: "> reader", action: "toggle_reader_mode" },
   { kind: "action", title: "Find on Page", subtitle: "> find", action: "open_find" },
   { kind: "action", title: "Zap Page Element", subtitle: "> zap", action: "start_zap_element" },
-  { kind: "action", title: "Split View (Chrome + Firefox)", subtitle: "> split", action: "toggle_split" },
+  { kind: "action", title: "Split View (Chrome + Gecko)", subtitle: "> split", action: "toggle_split" },
   { kind: "action", title: "Toggle Encrypted Notes", subtitle: "> notes", action: "toggle_notes" },
   { kind: "action", title: "Open Mini Window", subtitle: "> mini", action: "open_mini_window" },
   { kind: "action", title: "Open Settings", subtitle: "> settings", action: "open_overlay", view: "settings" },
@@ -66,14 +66,11 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Check for Updates", subtitle: "> updates", action: "check_for_updates" },
 ];
 
-const FIREFOX_ONLY_ACTIONS = new Set(["compare_cores", "run_parity_check", "switch_engine"]);
-
 let results = [];
 let selectedIdx = 0;
 let inOmniMode = false;
 let modKey = "Ctrl";
 let cmdOsName = "";
-let firefoxAvailable = true;
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -86,14 +83,11 @@ function effectiveOsName(osName) {
 }
 
 function availableActions() {
-  return firefoxAvailable ? QUICK_ACTIONS : QUICK_ACTIONS.filter((a) => !FIREFOX_ONLY_ACTIONS.has(a.action));
+  return QUICK_ACTIONS;
 }
 
 function formatCmdTitle(title, osName) {
   let out = String(title || "");
-  if (!firefoxAvailable && out === "Split View (Chrome + Firefox)") {
-    out = "Split View";
-  }
   const osNorm = effectiveOsName(osName).toLowerCase();
   if (modKey === "⌘" || osNorm.includes("mac")) {
     out = out
@@ -101,22 +95,21 @@ function formatCmdTitle(title, osName) {
       .replaceAll("Alt+", "⌥+")
       .replaceAll("(F11)", "(^⌘F)")
       .replaceAll("(F12)", "(⌥⌘I)")
-      .replaceAll("Chrome vs Firefox", "WebKit vs Firefox")
+      .replaceAll("Chrome vs Gecko", "WebKit vs Gecko")
       .replaceAll("Chrome", "WebKit");
   } else if (osNorm.includes("linux")) {
-    out = out.replaceAll("Chrome vs Firefox", "WebKitGTK vs Firefox").replaceAll("Chrome", "WebKitGTK");
+    out = out.replaceAll("Chrome vs Gecko", "WebKitGTK vs Gecko").replaceAll("Chrome", "WebKitGTK");
   }
   return out;
 }
 
 function formatCmdSubtitle(sub, osName) {
-  const s = String(sub || "");
+  let s = String(sub || "").replace(/^firefox\s*·/i, "gecko ·");
   const osNorm = effectiveOsName(osName).toLowerCase();
   if (osNorm.includes("mac")) {
-    return s.replace(/^chrome\s*·/i, "webkit ·");
-  }
-  if (osNorm.includes("linux")) {
-    return s.replace(/^chrome\s*·/i, "webkitgtk ·");
+    s = s.replace(/^chrome\s*·/i, "webkit ·");
+  } else if (osNorm.includes("linux")) {
+    s = s.replace(/^chrome\s*·/i, "webkitgtk ·");
   }
   return s;
 }
@@ -130,7 +123,7 @@ function renderResults() {
   resultsEl.innerHTML = results.map((r, i) => {
     const ic = r.engine === "chrome"
       ? primaryEngineIcon(curOs)
-      : (r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela"));
+      : (r.engine === "firefox" ? "gecko" : (r.engine || (r.kind === "bang" ? "search" : r.kind === "action" ? "ramTrim" : "vela")));
     return `
     <button class="cmd-item ${i === selectedIdx ? "selected" : ""}" type="button" data-idx="${i}" role="option" aria-selected="${i === selectedIdx}">
       <span class="text-muted">${icon(ic)}</span>
@@ -197,7 +190,6 @@ on("open", (data) => {
   inOmniMode = false;
   if (data.os_name) { cmdOsName = data.os_name; applyOs(data.os_name); }
   if (data.mod_key) modKey = data.mod_key;
-  if (typeof data.firefox_available === "boolean") firefoxAvailable = data.firefox_available;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.remove("hidden");
   results = [...(data.results || []), ...availableActions().slice(0, 4)];
@@ -211,7 +203,6 @@ on("omni_mode", (data) => {
   inOmniMode = true;
   if (data.os_name) { cmdOsName = data.os_name; applyOs(data.os_name); }
   if (data.mod_key) modKey = data.mod_key;
-  if (typeof data.firefox_available === "boolean") firefoxAvailable = data.firefox_available;
   applyTheme({ theme: data.theme || "dust-slant", window_material: data.window_material || "mica", ui_zoom_pct: data.ui_zoom_pct || 100 }, data.custom_theme, data.supports_native_glass);
   document.querySelector(".cmd-input-row")?.classList.add("hidden");
   results = data.results || [];

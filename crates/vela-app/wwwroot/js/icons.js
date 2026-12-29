@@ -1,8 +1,11 @@
+const GECKO_SVG = `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><polygon points="10 2.5 16.5 6.25 16.5 13.75 10 17.5 3.5 13.75 3.5 6.25"/><circle cx="10" cy="10" r="2"/></svg>`;
+
 export const ICONS = {
   vela: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.5L3 16.5h4.2l2.9-5.8 2.7 5.8H17L10.8 2.5z"/></svg>`,
   chrome: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="2.6"/><path d="M10 7.4h6.5M7.7 11.3L4.5 5.8M12.2 11.3l-3.2 5.6"/></svg>`,
   webkit: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><polygon points="13.2 6.8 11.2 11.2 6.8 13.2 8.8 8.8 13.2 6.8"/></svg>`,
-  firefox: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6.8"/><path d="M13.2 4.2c1.4 1.6 1.7 3.9.5 5.8-1 1.6-2.9 2.4-4.7 1.9-1.5-.4-2.3-1.8-1.9-3.2.3-1 1.3-1.6 2.3-1.4"/></svg>`,
+  gecko: GECKO_SVG,
+  firefox: GECKO_SVG,
   shield: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M10 2.5l6 2.5v4.6c0 4-2.6 6.8-6 7.9-3.4-1.1-6-3.9-6-7.9V5l6-2.5z"/><path d="M7.5 10l1.8 1.8 3.4-3.6"/></svg>`,
   shieldOff: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5l6 2.5v4.6c0 2.1-.7 3.8-1.8 5.2M4 5v4.6c0 4 2.6 6.8 6 7.9 1.1-.4 2-.9 2.8-1.5"/><path d="M3 3l14 14"/></svg>`,
   split: `<svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 4v12"/></svg>`,
@@ -100,7 +103,7 @@ export function faviconHtml(url, engine, defaultEngine = "chrome", title = "") {
   const osAttr = typeof document !== "undefined" ? (document.documentElement.getAttribute("data-os") || "") : "";
   const primaryTitle = osAttr === "macos" ? "WebKit" : (osAttr === "linux" ? "WebKitGTK" : "Chrome Core");
   const bar = showBar
-    ? `<span class="tab-core-bar ${engine === "firefox" ? "firefox" : "chrome"}" title="${engine === "firefox" ? "Firefox Core" : primaryTitle}"></span>`
+    ? `<span class="tab-core-bar ${engine === "firefox" ? "firefox" : "chrome"}" title="${engine === "firefox" ? "Gecko" : primaryTitle}"></span>`
     : "";
   return `<span class="tab-fav-wrap"><span class="tab-letter" aria-hidden="true">${initial}</span>${img}${bar}</span>`;
 }

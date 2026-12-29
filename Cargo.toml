@@ -9,7 +9,7 @@ members = [
 version = "0.3.5"
 edition = "2024"
 license-file = "LICENSE"
-description = "Arc-style ultra-low-RAM cross-platform browser with live Chrome Core and Firefox Core switching"
+description = "Arc-style ultra-low-RAM cross-platform browser with live Chrome / WebKit and Gecko switching"
 repository = "https://github.com/eugmars825/vela-browser"
 readme = "README.md"
 

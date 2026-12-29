@@ -30,11 +30,26 @@ hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
 plist = "1"
+rsa = { version = "0.9", features = ["sha2"] }
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+
+[dev-dependencies]
+rand = "0.8"
+tar = "0.4"
+lzma-rs = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tar = "0.4"
+lzma-rs = "0.3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Networking_NetworkListManager",
     "Win32_Security_Cryptography",
+    "Win32_Security_WinTrust",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",

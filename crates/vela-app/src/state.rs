@@ -126,6 +126,13 @@ pub(crate) struct VelaState {
     pub(crate) custom_tab_titles: HashSet<String>,
     pub(crate) save_page_armed_tab_id: Option<String>,
     pub(crate) failed_tab_ids: HashSet<String>,
+    pub(crate) rt: Arc<tokio::runtime::Runtime>,
+    pub(crate) gecko_setup: GeckoSetupStatus,
+    pub(crate) gecko_manager: Arc<vela_core::GeckoSetupManager>,
+    pub(crate) gecko_user_removed: bool,
+    pub(crate) gecko_window_notice_shown: bool,
+    pub(crate) gecko_auto_setup_started: bool,
+    pub(crate) pending_gecko_tab_id: Option<String>,
 }
 
 pub(crate) fn primary_core_label() -> &'static str {
@@ -148,7 +155,12 @@ pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u
     let _ = wv.set_theme(if dark { Theme::Dark } else { Theme::Light });
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u8), _dark: bool) {
+    platform::webview_set_chrome_transparency(wv, rgba);
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn apply_chrome_webview_appearance(wv: &WebView, rgba: (u8, u8, u8, u8), _dark: bool) {
     let _ = wv.set_background_color(rgba);
 }
@@ -784,7 +796,9 @@ impl VelaState {
             } else {
                 tao::window::Theme::Light
             }));
-            window.set_background_color(Some((r, g, b, 255)));
+            if !glass_on {
+                window.set_background_color(Some((r, g, b, 255)));
+            }
         }
         let native_glass = platform::supports_native_glass();
         if let Ok(mut snap) = self.appearance.lock() {
@@ -808,7 +822,23 @@ impl VelaState {
             if !cmd_glass {
                 platform::set_window_bg_color(cmd_raw, r, g, b);
             }
-            apply_chrome_webview_appearance(cmd_wv, chrome_rgba, is_dark);
+            #[cfg(target_os = "macos")]
+            {
+                cmd_w.set_theme(Some(if is_dark {
+                    tao::window::Theme::Dark
+                } else {
+                    tao::window::Theme::Light
+                }));
+                if !cmd_glass {
+                    cmd_w.set_background_color(Some((r, g, b, 255)));
+                }
+            }
+            let cmd_chrome_rgba = if cmd_glass || cfg!(target_os = "macos") {
+                (0, 0, 0, 0)
+            } else {
+                (r, g, b, 255)
+            };
+            apply_chrome_webview_appearance(cmd_wv, cmd_chrome_rgba, is_dark);
         }
         if let Some(ref pk) = self.peek_win {
             let pk_raw = window_raw_handle_isize(&pk.window);
@@ -823,7 +853,9 @@ impl VelaState {
                 } else {
                     tao::window::Theme::Light
                 }));
-                pk.window.set_background_color(Some((r, g, b, 255)));
+                if !pk_glass {
+                    pk.window.set_background_color(Some((r, g, b, 255)));
+                }
             }
             apply_chrome_webview_appearance(&pk.bar_wv, chrome_rgba, is_dark);
         }
@@ -840,7 +872,9 @@ impl VelaState {
                 } else {
                     tao::window::Theme::Light
                 }));
-                mn.window.set_background_color(Some((r, g, b, 255)));
+                if !mn_glass {
+                    mn.window.set_background_color(Some((r, g, b, 255)));
+                }
             }
             apply_chrome_webview_appearance(&mn.bar_wv, chrome_rgba, is_dark);
         }
@@ -922,6 +956,7 @@ impl VelaState {
             vault_os_auth_available: platform::vault_os_auth_capability().0,
             vault_os_auth_biometry: platform::vault_os_auth_capability().1.to_string(),
             failed_tab_ids: self.failed_tab_ids.iter().cloned().collect(),
+            gecko_setup: self.gecko_setup.clone(),
         }
     }
 
@@ -1826,17 +1861,7 @@ impl VelaState {
             return Err("tab not found".to_string());
         };
         let url = self.tabs[idx].url.clone();
-        let mut engine = self.tabs[idx].engine;
-        if engine == CoreEngine::Firefox && !self.firefox_available {
-            engine = CoreEngine::Chrome;
-            self.tabs[idx].engine = CoreEngine::Chrome;
-            let _ = self.db.upsert_tab(&self.tabs[idx]);
-            self.push_js(
-                &self.sidebar_wv,
-                "toast",
-                json!({ "message": format!("Firefox is not installed; opened in {}", primary_core_label()) }),
-            );
-        }
+        let engine = self.tabs[idx].engine;
         let space_id = self.tabs[idx].space_id.clone();
         let is_private = space_id == PRIVATE_SPACE_ID;
         let now = Utc::now().timestamp_millis();
@@ -2245,7 +2270,7 @@ impl VelaState {
                     .take(2)
                     .map(|s| (s.id.clone(), s.name.clone()))
                     .collect();
-                platform::webview_attach_context_menu(&wv, cm_spaces, self.firefox_available, move |action| {
+                platform::webview_attach_context_menu(&wv, cm_spaces, true, move |action| {
                     let _ = p_cm.send_event(UserEvent::WebContextMenu(action));
                 });
 
@@ -2266,12 +2291,45 @@ impl VelaState {
                 self.chrome_tabs.insert(tab_id.to_string(), wv);
             }
             CoreEngine::Firefox => {
+                if self.gecko_setup.state != "ready" {
+                    self.pending_gecko_tab_id = Some(tab_id.to_string());
+                    if self.gecko_user_removed {
+                        self.gecko_setup.state = "removed".to_string();
+                        self.gecko_setup.user_removed = true;
+                    } else {
+                        self.start_gecko_setup(false);
+                    }
+                    self.overlay_view = Some("gecko_preparing".to_string());
+                    self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
+                    self.push_overlay_js(
+                        "view",
+                        json!({ "view": "gecko_preparing", "snapshot": self.snapshot_json(window) }),
+                    );
+                    self.broadcast_state(window);
+                    return Ok(());
+                }
                 if self.tabs[idx].sleep_state == TabSleepState::Active && self.firefox.has_tab(tab_id) {
                     self.tabs[idx].last_active_ms = now;
                     return Ok(());
                 }
                 let dock_ctx = Some(self.firefox_dock_ctx(window));
+                self.firefox.set_preferred_source(self.gecko_setup.source.clone());
                 self.firefox.open_or_navigate(tab_id, &url, &space_id, dock_ctx)?;
+                if self.firefox.take_just_launched() {
+                    self.maybe_show_gecko_window_notice();
+                    // Refresh exact installed bytes after mark_health_check_passed ran.
+                    if self.gecko_setup.source == "managed" {
+                        let meta = vela_core::GeckoMeta::load(&self.data_dir);
+                        if let Some(bytes) = meta.installed_bytes {
+                            self.gecko_setup.installed_bytes = Some(bytes);
+                            self.gecko_setup.installed_bytes_exact = true;
+                        }
+                        self.gecko_setup.update_pending_version = meta.pending_update_version;
+                        if let Some(ver) = meta.installed_version {
+                            self.gecko_setup.version = Some(ver);
+                        }
+                    }
+                }
                 let prefs = self.site_prefs_for_host(&normalize_host(&url));
                 self.apply_live_site_prefs(tab_id, &prefs);
                 self.schedule_firefox_dock_retries();
@@ -2318,6 +2376,20 @@ impl VelaState {
             );
             self.refresh_ram();
             self.broadcast_state(window);
+            return Ok(());
+        }
+        let needs_gecko_prep = self
+            .tabs
+            .iter()
+            .find(|x| x.id == tab_id)
+            .is_some_and(|t| t.engine == CoreEngine::Firefox && self.gecko_setup.state != "ready");
+        if needs_gecko_prep {
+            self.active_tab_id = Some(tab_id.to_string());
+            if let Some(t) = self.tabs.iter().find(|x| x.id == tab_id) {
+                self.active_space_id = t.space_id.clone();
+                self.space_last_tab.insert(t.space_id.clone(), tab_id.to_string());
+            }
+            self.ensure_tab_loaded(tab_id, window, #[cfg(target_os = "linux")] gtk_fixed)?;
             return Ok(());
         }
         if self.overlay_view.take().is_some() {
@@ -2410,7 +2482,7 @@ impl VelaState {
             return Err(format!("Blocked by Focus Mode: {h}"));
         }
         let mut target_space = self.active_space_id.clone();
-        let mut eng = if let Some(explicit) = engine {
+        let eng = if let Some(explicit) = engine {
             explicit
         } else if let Some(rule) = match_domain_route(&resolved, &self.domain_routes).cloned() {
             if let Some(ref sp_id) = rule.space_id
@@ -2419,7 +2491,7 @@ impl VelaState {
                 target_space = sp_id.clone();
                 self.active_space_id = sp_id.clone();
             }
-            let label = if rule.engine == CoreEngine::Firefox { "Firefox Core" } else { primary_core_label() };
+            let label = if rule.engine == CoreEngine::Firefox { "Gecko" } else { primary_core_label() };
             self.push_js(
                 &self.sidebar_wv,
                 "toast",
@@ -2429,14 +2501,6 @@ impl VelaState {
         } else {
             self.settings.default_engine
         };
-        if eng == CoreEngine::Firefox && !self.firefox_available {
-            eng = CoreEngine::Chrome;
-            self.push_js(
-                &self.sidebar_wv,
-                "toast",
-                json!({ "message": format!("Firefox is not installed; opened in {}", primary_core_label()) }),
-            );
-        }
         let id = format!("tab-{}", Uuid::new_v4());
         let now = Utc::now().timestamp_millis();
         let tab = Tab {
@@ -2900,7 +2964,9 @@ impl VelaState {
             } else {
                 tao::window::Theme::Light
             }));
-            fw.set_background_color(Some((r, g, b, 255)));
+            if !fw_glass {
+                fw.set_background_color(Some((r, g, b, 255)));
+            }
         }
         let chrome_rgba = if fw_glass { (0, 0, 0, 0) } else { (r, g, b, 255) };
 
@@ -2942,7 +3008,14 @@ impl VelaState {
                 .map_err(|e| e.to_string())?
         };
         #[cfg(target_os = "macos")]
-        let bar_wv = bar_builder.build_as_child(&fw).map_err(|e| e.to_string())?;
+        let bar_wv = {
+            let wv = bar_builder
+                .with_transparent(true)
+                .build_as_child(&fw)
+                .map_err(|e| e.to_string())?;
+            apply_chrome_webview_appearance(&wv, chrome_rgba, is_dark);
+            wv
+        };
         #[cfg(target_os = "linux")]
         let bar_wv = {
             use wry::WebViewBuilderExtUnix;
@@ -3021,6 +3094,17 @@ impl VelaState {
             }
         }
 
+        // Check 24h background Gecko update (ONLY for managed copy, never user's Firefox).
+        if self.gecko_setup.source == "managed"
+            && !self.gecko_user_removed
+            && !self.gecko_manager.is_busy()
+        {
+            let meta = vela_core::GeckoMeta::load(&self.data_dir);
+            if now.saturating_sub(meta.last_update_check_ms) >= vela_core::gecko_setup::UPDATE_CHECK_INTERVAL_MS {
+                self.start_gecko_update_check(false);
+            }
+        }
+
         // Safety net: keep trying to dock Firefox if its window appeared after initial launch.
         if self.firefox.is_running() && self.firefox.dock_hwnd().is_none() {
             self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
@@ -3093,6 +3177,88 @@ impl VelaState {
         if changed {
             self.layout_viewports(window, #[cfg(target_os = "linux")] gtk_fixed);
                     self.refresh_ram();
+        }
+        self.broadcast_state(window);
+    }
+
+    pub(crate) fn start_gecko_setup(&mut self, override_metered: bool) {
+        if self.gecko_setup.state == "ready" || self.gecko_manager.is_busy() {
+            return;
+        }
+        self.gecko_auto_setup_started = true;
+        let proxy = self.proxy.clone();
+        let notice_shown = self.gecko_window_notice_shown;
+        let started = self.gecko_manager.spawn_setup(
+            Arc::clone(&self.rt),
+            override_metered,
+            notice_shown,
+            move |status| {
+                let _ = proxy.send_event(UserEvent::GeckoSetupUpdated(status));
+            },
+        );
+        if started {
+            self.gecko_setup.state = "checking".to_string();
+            self.gecko_setup.error_message = None;
+            self.gecko_setup.user_removed = false;
+        }
+    }
+
+    pub(crate) fn start_gecko_update_check(&mut self, force: bool) {
+        if self.gecko_setup.source != "managed" || self.gecko_user_removed {
+            return;
+        }
+        if !force && self.gecko_manager.is_busy() {
+            return;
+        }
+        let proxy = self.proxy.clone();
+        let notice_shown = self.gecko_window_notice_shown;
+        self.gecko_manager.spawn_update_check(notice_shown, move |status| {
+            let _ = proxy.send_event(UserEvent::GeckoSetupUpdated(status));
+        });
+    }
+
+    pub(crate) fn maybe_show_gecko_window_notice(&mut self) {
+        if !vela_core::separate_window_platform() || self.gecko_window_notice_shown {
+            return;
+        }
+        self.gecko_window_notice_shown = true;
+        self.gecko_setup.window_notice_shown = true;
+        let _ = self.db.set_setting_raw("gecko_window_notice_shown", "true");
+        let os_label = if cfg!(target_os = "macos") { "macOS" } else { "Linux" };
+        self.push_js(
+            &self.sidebar_wv,
+            "toast",
+            json!({
+                "message": format!("Gecko opens in a separate window on {os_label}, synced with Vela tabs and Spaces.")
+            }),
+        );
+    }
+
+    pub(crate) fn on_gecko_setup_updated(
+        &mut self,
+        mut status: GeckoSetupStatus,
+        window: &Window,
+        #[cfg(target_os = "linux")] gtk_fixed: &gtk::Fixed,
+    ) {
+        status.window_notice_shown = self.gecko_window_notice_shown;
+        status.user_removed = self.gecko_user_removed && status.state == "removed";
+        if status.state == "ready" {
+            self.firefox.set_preferred_source(status.source.clone());
+        }
+        self.gecko_setup = status.clone();
+        if self.overlay_view.as_deref() == Some("gecko_preparing") {
+            self.push_overlay_js("gecko_setup", serde_json::to_value(&status).unwrap_or_else(|_| json!({})));
+        }
+        if status.state == "ready"
+            && let Some(tid) = self.pending_gecko_tab_id.take()
+            && self.tabs.iter().any(|t| t.id == tid && t.engine == CoreEngine::Firefox)
+        {
+            if self.overlay_view.as_deref() == Some("gecko_preparing") {
+                self.overlay_view = None;
+                self.overlay_wv = None;
+            }
+            let _ = self.activate_tab(&tid, window, #[cfg(target_os = "linux")] gtk_fixed);
+            return;
         }
         self.broadcast_state(window);
     }

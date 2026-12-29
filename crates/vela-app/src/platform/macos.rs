@@ -2,15 +2,243 @@ use super::ViewportRect;
 use std::process::Child;
 use vela_core::models::DockMode;
 
+const GLASS_VEV_ID: &str = "vela-native-glass-vev";
+
 pub fn supports_native_glass() -> bool {
-    false
+    true
 }
-pub fn apply_window_material(_window_handle: isize, _material: &str, _dark: bool) -> bool {
-    false
+
+pub fn apply_window_material(ns_view_raw: isize, material: &str, dark: bool) -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+
+    if ns_view_raw == 0 {
+        return false;
+    }
+    let ns_view = ns_view_raw as *mut AnyObject;
+    unsafe {
+        let ns_win: *mut AnyObject = msg_send![ns_view, window];
+        if ns_win.is_null() {
+            return false;
+        }
+        let content_raw: *mut AnyObject = msg_send![ns_win, contentView];
+        let content_view = if content_raw.is_null() { ns_view } else { content_raw };
+        if content_view.is_null() {
+            return false;
+        }
+
+        let app: *mut AnyObject = if let Some(app_cls) = AnyClass::get(c"NSAppearance") {
+            let name = NSString::from_str(if dark {
+                "NSAppearanceNameDarkAqua"
+            } else {
+                "NSAppearanceNameAqua"
+            });
+            let a: *mut AnyObject = msg_send![app_cls, appearanceNamed: &*name];
+            if !a.is_null() {
+                let _: () = msg_send![ns_win, setAppearance: a];
+            }
+            a
+        } else {
+            std::ptr::null_mut()
+        };
+
+        let mut vev: *mut AnyObject = std::ptr::null_mut();
+        let subviews: *mut AnyObject = msg_send![content_view, subviews];
+        if !subviews.is_null() {
+            let count: usize = msg_send![subviews, count];
+            for i in 0..count {
+                let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+                if sub.is_null() {
+                    continue;
+                }
+                let ident: *mut NSString = msg_send![sub, identifier];
+                if !ident.is_null() && (&*ident).to_string() == GLASS_VEV_ID {
+                    vev = sub;
+                    break;
+                }
+            }
+        }
+
+        let style_mask: usize = msg_send![ns_win, styleMask];
+        let is_borderless = style_mask == 0;
+
+        if material == "solid" {
+            if !vev.is_null() {
+                let _: () = msg_send![vev, setHidden: true];
+            }
+            if !is_borderless {
+                let _: () = msg_send![ns_win, setOpaque: true];
+                let _: () = msg_send![ns_win, invalidateShadow];
+            }
+            return false;
+        }
+
+        let _: () = msg_send![ns_win, setOpaque: false];
+        if let Some(color_cls) = AnyClass::get(c"NSColor") {
+            let clear: *mut AnyObject = msg_send![color_cls, clearColor];
+            if !clear.is_null() {
+                let _: () = msg_send![ns_win, setBackgroundColor: clear];
+            }
+        }
+        let _: () = msg_send![ns_win, invalidateShadow];
+
+        if vev.is_null() {
+            let Some(vev_cls) = AnyClass::get(c"NSVisualEffectView") else {
+                return false;
+            };
+            let raw: *mut AnyObject = msg_send![vev_cls, new];
+            if raw.is_null() {
+                return false;
+            }
+            let ident_ns = NSString::from_str(GLASS_VEV_ID);
+            let _: () = msg_send![raw, setIdentifier: &*ident_ns];
+            let _: () = msg_send![raw, setTranslatesAutoresizingMaskIntoConstraints: false];
+            let nil_view: *const AnyObject = std::ptr::null();
+            let _: () = msg_send![content_view, addSubview: raw, positioned: -1isize, relativeTo: nil_view];
+
+            let l1: *mut AnyObject = msg_send![raw, leadingAnchor];
+            let l2: *mut AnyObject = msg_send![content_view, leadingAnchor];
+            if !l1.is_null() && !l2.is_null() {
+                let c: *mut AnyObject = msg_send![l1, constraintEqualToAnchor: l2];
+                if !c.is_null() {
+                    let _: () = msg_send![c, setActive: true];
+                }
+            }
+            let r1: *mut AnyObject = msg_send![raw, trailingAnchor];
+            let r2: *mut AnyObject = msg_send![content_view, trailingAnchor];
+            if !r1.is_null() && !r2.is_null() {
+                let c: *mut AnyObject = msg_send![r1, constraintEqualToAnchor: r2];
+                if !c.is_null() {
+                    let _: () = msg_send![c, setActive: true];
+                }
+            }
+            let t1: *mut AnyObject = msg_send![raw, topAnchor];
+            let t2: *mut AnyObject = msg_send![content_view, topAnchor];
+            if !t1.is_null() && !t2.is_null() {
+                let c: *mut AnyObject = msg_send![t1, constraintEqualToAnchor: t2];
+                if !c.is_null() {
+                    let _: () = msg_send![c, setActive: true];
+                }
+            }
+            let b1: *mut AnyObject = msg_send![raw, bottomAnchor];
+            let b2: *mut AnyObject = msg_send![content_view, bottomAnchor];
+            if !b1.is_null() && !b2.is_null() {
+                let c: *mut AnyObject = msg_send![b1, constraintEqualToAnchor: b2];
+                if !c.is_null() {
+                    let _: () = msg_send![c, setActive: true];
+                }
+            }
+
+            if is_borderless {
+                let _: () = msg_send![raw, setWantsLayer: true];
+                let layer: *mut AnyObject = msg_send![raw, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, setCornerRadius: 12.0_f64];
+                    let _: () = msg_send![layer, setMasksToBounds: true];
+                }
+            }
+
+            vev = raw;
+            let _: () = msg_send![raw, release];
+        }
+
+        // NSVisualEffectMaterialUnderWindowBackground = 21, Sidebar = 7, HUDWindow = 13, Popover = 6
+        let vev_mat: isize = match material {
+            "mica" => 21,
+            "mica-alt" => 7,
+            "acrylic" => {
+                if dark {
+                    13
+                } else {
+                    6
+                }
+            }
+            _ => 21,
+        };
+        let _: () = msg_send![vev, setMaterial: vev_mat];
+        let _: () = msg_send![vev, setBlendingMode: 0isize]; // BehindWindow
+        let _: () = msg_send![vev, setState: 1isize]; // Active
+        if !app.is_null() {
+            let _: () = msg_send![vev, setAppearance: app];
+        }
+        let _: () = msg_send![vev, setHidden: false];
+        true
+    }
 }
+
 pub fn apply_dark_titlebar(_window_handle: isize, _dark: bool) {}
 pub fn apply_rounded_corners(_window_handle: isize) {}
-pub fn set_window_bg_color(_window_handle: isize, _r: u8, _g: u8, _b: u8) {}
+
+pub fn set_window_bg_color(ns_view_raw: isize, r: u8, g: u8, b: u8) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+
+    if ns_view_raw == 0 {
+        return;
+    }
+    let ns_view = ns_view_raw as *mut AnyObject;
+    unsafe {
+        let ns_win: *mut AnyObject = msg_send![ns_view, window];
+        if ns_win.is_null() {
+            return;
+        }
+        let style_mask: usize = msg_send![ns_win, styleMask];
+        if style_mask != 0 {
+            let _: () = msg_send![ns_win, setOpaque: true];
+        }
+        if let Some(color_cls) = AnyClass::get(c"NSColor") {
+            let col: *mut AnyObject = msg_send![
+                color_cls,
+                colorWithSRGBRed: (r as f64) / 255.0_f64,
+                green: (g as f64) / 255.0_f64,
+                blue: (b as f64) / 255.0_f64,
+                alpha: 1.0_f64
+            ];
+            if !col.is_null() {
+                let _: () = msg_send![ns_win, setBackgroundColor: col];
+            }
+        }
+    }
+}
+
+pub fn webview_set_chrome_transparency(webview: &wry::WebView, rgba: (u8, u8, u8, u8)) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+    use wry::WebViewExtMacOS;
+
+    let _ = webview.set_background_color(rgba);
+    let wk = webview.webview();
+    unsafe {
+        if let Some(num_cls) = AnyClass::get(c"NSNumber") {
+            let draws_bg = rgba.3 != 0;
+            let num: *mut AnyObject = msg_send![num_cls, numberWithBool: draws_bg];
+            if !num.is_null() {
+                let key = NSString::from_str("drawsBackground");
+                let _: () = msg_send![&*wk, setValue: num, forKey: &*key];
+            }
+        }
+        let sel_bg = objc2::sel!(setUnderPageBackgroundColor:);
+        let can_set: bool = msg_send![&*wk, respondsToSelector: sel_bg];
+        if can_set && let Some(color_cls) = AnyClass::get(c"NSColor") {
+            let col: *mut AnyObject = if rgba.3 == 0 {
+                msg_send![color_cls, clearColor]
+            } else {
+                msg_send![
+                    color_cls,
+                    colorWithSRGBRed: (rgba.0 as f64) / 255.0_f64,
+                    green: (rgba.1 as f64) / 255.0_f64,
+                    blue: (rgba.2 as f64) / 255.0_f64,
+                    alpha: 1.0_f64
+                ]
+            };
+            if !col.is_null() {
+                let _: () = msg_send![&*wk, setUnderPageBackgroundColor: col];
+            }
+        }
+    }
+}
 
 pub struct ProcessGuard {
     pids: std::sync::Mutex<Vec<u32>>,
@@ -82,7 +310,7 @@ impl FirefoxDock {
         if !visible {
             return;
         }
-        // Best-effort macOS window bounds sync via System Events when Firefox Core is active
+        // Best-effort macOS window bounds sync via System Events when Gecko is active
         let script = format!(
             "tell application \"System Events\" to if exists process \"firefox\" then set bounds of window 1 of process \"firefox\" to {{{}, {}, {}, {}}}",
             rect.x,
@@ -842,7 +1070,7 @@ pub fn webview_capture_png(
     _dest_path: std::path::PathBuf,
     on_done: impl FnOnce(Result<std::path::PathBuf, String>) + 'static,
 ) {
-    on_done(Err("Native WKWebView PNG capture is unavailable on macOS; Firefox Core supports cross-platform BiDi PNG capture.".to_string()));
+    on_done(Err("Native WKWebView PNG capture is unavailable on macOS; Gecko supports cross-platform BiDi PNG capture.".to_string()));
 }
 
 pub fn init_macos_menu(

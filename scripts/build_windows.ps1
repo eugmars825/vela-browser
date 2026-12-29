@@ -24,7 +24,7 @@ start "" "%~dp0vela-browser.exe" %*
 Vela Browser (Portable Windows 10/11)
 Run Launch_Vela.cmd (or vela-browser.exe) to start.
 Requires Microsoft Edge WebView2 Runtime (preinstalled on Win 11).
-Install Mozilla Firefox to enable the optional Firefox Core engine (0 MB when idle).
+Vela sets up Gecko automatically in the background (0 MB when idle; uses the Mozilla Firefox browser).
 "@ | Set-Content -Encoding UTF8 (Join-Path $Dist "README.txt")
 
 Write-Host "Packaged Windows bundle at: $Dist"

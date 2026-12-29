@@ -6,10 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Runtime;
 use vela_core::bidi::{BiDiEvent, FirefoxBiDiClient};
-use vela_core::gecko::{GeckoProfileManager, detect_firefox_binary};
+use vela_core::gecko::{
+    GeckoProfileManager, detect_managed_firefox_binary, detect_system_firefox_binary,
+};
 use vela_core::models::{DockMode, PortableCookie};
 
-/// Manages the strictly lazy-spawned Firefox Core process (0 MB when idle),
+/// Manages the strictly lazy-spawned Gecko process (0 MB when idle),
 /// its WebDriver BiDi connection, 1:1 tab -> context map, and platform docking.
 pub struct FirefoxCoreHost {
     rt: Arc<Runtime>,
@@ -28,6 +30,8 @@ pub struct FirefoxCoreHost {
     last_dock_ctx: Option<(isize, ViewportRect, bool, DockMode)>,
     idle_since_ms: Option<i64>,
     last_error: Option<String>,
+    preferred_source: String,
+    just_launched: bool,
 }
 
 impl FirefoxCoreHost {
@@ -47,6 +51,29 @@ impl FirefoxCoreHost {
             last_dock_ctx: None,
             idle_since_ms: None,
             last_error: None,
+            preferred_source: "none".to_string(),
+            just_launched: false,
+        }
+    }
+
+    pub fn set_preferred_source(&mut self, source: String) {
+        self.preferred_source = source;
+    }
+
+    pub fn take_just_launched(&mut self) -> bool {
+        let v = self.just_launched;
+        self.just_launched = false;
+        v
+    }
+
+    fn resolve_firefox_binary(&self) -> Option<PathBuf> {
+        match self.preferred_source.as_str() {
+            "managed" => detect_managed_firefox_binary(&self.data_dir)
+                .or_else(detect_system_firefox_binary),
+            "system" => detect_system_firefox_binary()
+                .or_else(|| detect_managed_firefox_binary(&self.data_dir)),
+            _ => detect_managed_firefox_binary(&self.data_dir)
+                .or_else(detect_system_firefox_binary),
         }
     }
 
@@ -143,6 +170,24 @@ impl FirefoxCoreHost {
         &mut self,
         dock_ctx: Option<(isize, ViewportRect, bool, DockMode)>,
     ) -> Result<(), String> {
+        match self.ensure_started_once(dock_ctx) {
+            Ok(()) => Ok(()),
+            Err(first_err) => {
+                // If an update swap was awaiting its first BiDi health check, roll back immediately
+                // and retry the restored previous Gecko copy once.
+                if let Some(bad_ver) = vela_core::gecko_setup::rollback_failed_update(&self.data_dir) {
+                    eprintln!("Gecko update {bad_ver} failed health check ({first_err}); rolled back.");
+                    return self.ensure_started_once(dock_ctx);
+                }
+                Err(first_err)
+            }
+        }
+    }
+
+    fn ensure_started_once(
+        &mut self,
+        dock_ctx: Option<(isize, ViewportRect, bool, DockMode)>,
+    ) -> Result<(), String> {
         if dock_ctx.is_some() {
             self.last_dock_ctx = dock_ctx;
         }
@@ -152,8 +197,11 @@ impl FirefoxCoreHost {
             }
             return Ok(());
         }
-        let Some(bin) = detect_firefox_binary() else {
-            let msg = "Mozilla Firefox is not installed. Install Firefox to enable the Firefox Core engine.".to_string();
+        // Apply any staged verified update ONLY while Gecko is stopped (Change #6).
+        let _ = vela_core::gecko_setup::apply_pending_update_if_stopped(&self.data_dir);
+
+        let Some(bin) = self.resolve_firefox_binary() else {
+            let msg = "Gecko is not ready yet. Please wait while Vela finishes setting up Gecko.".to_string();
             self.last_error = Some(msg.clone());
             return Err(msg);
         };
@@ -199,7 +247,7 @@ impl FirefoxCoreHost {
                     .map_err(|e| e.to_string())
             };
             let pid = spawned.map_err(|e| {
-                let msg = format!("Failed to spawn Firefox Core: {e}");
+                let msg = format!("Failed to spawn Gecko: {e}");
                 self.last_error = Some(msg.clone());
                 msg
             })?;
@@ -240,7 +288,7 @@ impl FirefoxCoreHost {
             }
 
             let child = cmd.spawn().map_err(|e| {
-                let msg = format!("Failed to spawn Firefox Core: {e}");
+                let msg = format!("Failed to spawn Gecko: {e}");
                 self.last_error = Some(msg.clone());
                 msg
             })?;
@@ -340,7 +388,17 @@ impl FirefoxCoreHost {
                 .saturating_sub(started_at.elapsed())
                 .max(Duration::from_secs(6));
             let session_res: Result<(), String> = {
+                let fail_forced = std::env::var("VELA_GECKO_FORCE_UPDATE_FAIL_HANDSHAKE")
+                    .ok()
+                    .as_deref()
+                    == Some("1")
+                    && vela_core::GeckoMeta::load(&self.data_dir)
+                        .pending_health_check
+                        .is_some();
                 let session_fut = async {
+                    if fail_forced {
+                        return Err("Simulated update health-check failure".to_string());
+                    }
                     client.session_new().await.map_err(|e| e.to_string())?;
                     let _ = client.subscribe_default_events().await;
                     let preload_fn = r#"(ch) => {
@@ -576,6 +634,9 @@ impl FirefoxCoreHost {
                 self.bidi = Some(Arc::new(client));
                 self.idle_since_ms = None;
                 self.last_error = None;
+                self.just_launched = true;
+                // Change #3: confirm healthy managed update and delete engines/firefox-prev immediately.
+                let _ = vela_core::gecko_setup::mark_health_check_passed(&self.data_dir);
                 Ok(())
             }
             Err(e) => {
@@ -807,7 +868,7 @@ impl FirefoxCoreHost {
         self.dock.set_visible(false);
     }
 
-    /// Cleanly closes Firefox Core and releases all Gecko RAM back to 0 MB.
+    /// Cleanly closes Gecko and releases all Gecko RAM back to 0 MB.
     pub fn shutdown(&mut self) {
         if let Some(bidi) = self.bidi.take() {
             let rt = Arc::clone(&self.rt);

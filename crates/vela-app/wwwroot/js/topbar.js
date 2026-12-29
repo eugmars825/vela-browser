@@ -47,7 +47,6 @@ function mount() {
   const isMac = String(state?.os_name || "").toLowerCase().includes("mac") || state?.mod_key === "⌘";
   const isWin = String(state?.os_name || "").toLowerCase().includes("win");
   const primaryLabel = isMac ? "WebKit" : (isWin ? "Chrome" : "WebKitGTK");
-  const ffAvail = Boolean(state?.firefox_available);
   const mod = isMac ? "⌘" : "Ctrl";
   const alt = isMac ? "Option" : "Alt";
   root.innerHTML = `
@@ -74,8 +73,8 @@ function mount() {
       <button class="tb-chip store-cta hidden" id="tb-install-ext" type="button" title="Install extension directly into Vela">${icon("extensions")}<span>Install</span></button>
       <div class="tb-ext-pins" id="tb-ext-pins" aria-label="Pinned extensions"></div>
       <button class="tb-chip icon-only" id="tb-downloads" type="button" title="Downloads" aria-label="Open Downloads">${icon("download")}<span class="tb-dl-badge hidden" id="tb-dl-badge">0</span></button>
-      <button class="tb-chip icon-only" id="tb-compare" type="button" ${ffAvail ? "" : "disabled"} title="${ffAvail ? `Compare ${primaryLabel} and Firefox side-by-side` : "Install Firefox to compare engines side-by-side"}" aria-label="Compare ${primaryLabel} and Firefox">${icon("compare")}</button>
-      <button class="tb-chip hidden" id="tb-parity" type="button" title="Inspect ${primaryLabel} vs Firefox DOM and error parity" aria-label="Check parity">Parity</button>
+      <button class="tb-chip icon-only" id="tb-compare" type="button" title="Compare ${primaryLabel} and Gecko side-by-side" aria-label="Compare ${primaryLabel} and Gecko">${icon("compare")}</button>
+      <button class="tb-chip hidden" id="tb-parity" type="button" title="Inspect ${primaryLabel} vs Gecko DOM and error parity" aria-label="Check parity">Parity</button>
       <button class="tb-chip icon-only" id="tb-reader" type="button" title="Reader mode (${mod}+Shift+R)" aria-label="Toggle Reader mode">${icon("reader")}</button>
       <button class="tb-chip icon-only" id="tb-capture" type="button" title="Capture page PNG (${mod}+Shift+S)" aria-label="Capture page screenshot">${icon("camera")}</button>
       <button class="tb-chip icon-only" id="tb-peek" type="button" title="Peek preview (Shift+Click link)" aria-label="Open Peek preview">${icon("peek")}</button>
@@ -335,18 +334,17 @@ function update() {
   const isMac = String(state.os_name || "").toLowerCase().includes("mac") || state.mod_key === "⌘";
   const isWin = String(state.os_name || "").toLowerCase().includes("win");
   const primaryLabel = isMac ? "WebKit" : (isWin ? "Chrome" : "WebKitGTK");
-  const ffAvail = Boolean(state.firefox_available);
   const mod = isMac ? "⌘" : "Ctrl";
   const alt = isMac ? "Option" : "Alt";
   const cmpBtn = document.getElementById("tb-compare");
   if (cmpBtn) {
-    cmpBtn.disabled = !ffAvail;
-    cmpBtn.title = ffAvail ? `Compare ${primaryLabel} and Firefox side-by-side` : "Install Firefox to compare engines side-by-side";
-    cmpBtn.setAttribute("aria-label", `Compare ${primaryLabel} and Firefox`);
+    cmpBtn.disabled = false;
+    cmpBtn.title = `Compare ${primaryLabel} and Gecko side-by-side`;
+    cmpBtn.setAttribute("aria-label", `Compare ${primaryLabel} and Gecko`);
   }
   const parityBtnLbl = document.getElementById("tb-parity");
   if (parityBtnLbl) {
-    parityBtnLbl.title = `Inspect ${primaryLabel} vs Firefox DOM and error parity`;
+    parityBtnLbl.title = `Inspect ${primaryLabel} vs Gecko DOM and error parity`;
   }
   const titleMap = {
     "tb-sidebar-toggle": `${state.sidebar_mini ? "Expand" : "Collapse"} sidebar (${mod}+B)`,
@@ -394,7 +392,7 @@ function update() {
   if (storeBtn) {
     const isChromeStore = lastUrl.includes("chromewebstore.google.com/detail/") || lastUrl.includes("chrome.google.com/webstore/detail/");
     const isAmo = lastUrl.includes("addons.mozilla.org/");
-    const canInstall = (isChromeStore && isWin) || (isAmo && ffAvail);
+    const canInstall = (isChromeStore && isWin) || isAmo;
     storeBtn.classList.toggle("hidden", !canInstall);
   }
 

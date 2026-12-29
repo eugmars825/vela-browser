@@ -1837,7 +1837,7 @@ fn core_engine_display_short_and_command_bar_subtitle() {
         "chrome"
     };
     assert_eq!(CoreEngine::Chrome.display_short(), expected);
-    assert_eq!(CoreEngine::Firefox.display_short(), "firefox");
+    assert_eq!(CoreEngine::Firefox.display_short(), "gecko");
 
     let dir = TempDir::new("cmd-subtitle");
     let db = VelaDatabase::open(dir.path()).unwrap();
@@ -2241,4 +2241,625 @@ fn early_close_http_response_is_rejected_and_partial_file_deleted() {
     assert!(!src.exists(), "1024-byte partial staging file must be deleted");
     assert!(!dst.exists(), "truncated final file must never exist");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// =====================================================================
+// Task 2: Pre-Set Gecko Engine unit tests
+// =====================================================================
+
+fn encode_pgp_mpi(bytes: &[u8]) -> Vec<u8> {
+    let mut i = 0;
+    while i < bytes.len() && bytes[i] == 0 {
+        i += 1;
+    }
+    let trimmed = &bytes[i..];
+    if trimmed.is_empty() {
+        return vec![0, 0];
+    }
+    let leading_zeros = trimmed[0].leading_zeros() as usize;
+    let bits = (trimmed.len() * 8 - leading_zeros) as u16;
+    let mut out = Vec::with_capacity(2 + trimmed.len());
+    out.extend_from_slice(&bits.to_be_bytes());
+    out.extend_from_slice(trimmed);
+    out
+}
+
+fn encode_pgp_packet_old(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(body.len() + 5);
+    if body.len() <= u16::MAX as usize {
+        out.push(0x80 | (tag << 2) | 1);
+        out.extend_from_slice(&(body.len() as u16).to_be_bytes());
+    } else {
+        out.push(0x80 | (tag << 2) | 2);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    }
+    out.extend_from_slice(body);
+    out
+}
+
+fn encode_pgp_subpkt(stype: u8, data: &[u8]) -> Vec<u8> {
+    let len = (1 + data.len()) as u8;
+    let mut out = Vec::with_capacity(2 + data.len());
+    out.push(len);
+    out.push(stype);
+    out.extend_from_slice(data);
+    out
+}
+
+fn build_v4_pubkey_body(created: u32, key: &rsa::RsaPublicKey) -> Vec<u8> {
+    use rsa::traits::PublicKeyParts;
+    let mut body = Vec::new();
+    body.push(4); // v4
+    body.extend_from_slice(&created.to_be_bytes());
+    body.push(1); // RSA Encrypt or Sign
+    body.extend_from_slice(&encode_pgp_mpi(&key.n().to_bytes_be()));
+    body.extend_from_slice(&encode_pgp_mpi(&key.e().to_bytes_be()));
+    body
+}
+
+fn v4_fp(pubkey_body: &[u8]) -> [u8; 20] {
+    use sha1::{Digest as _, Sha1};
+    let mut h = Sha1::new();
+    h.update([0x99]);
+    h.update((pubkey_body.len() as u16).to_be_bytes());
+    h.update(pubkey_body);
+    let d = h.finalize();
+    let mut fp = [0u8; 20];
+    fp.copy_from_slice(&d);
+    fp
+}
+
+fn build_v4_sig_body(
+    signer: &rsa::RsaPrivateKey,
+    signer_fp: &[u8; 20],
+    sig_type: u8,
+    created: u32,
+    key_expires_delta: Option<u32>,
+    key_flags: Option<u8>,
+    data_chunks: &[&[u8]],
+) -> Vec<u8> {
+    use rsa::Pkcs1v15Sign;
+    use sha2::{Digest as _, Sha256};
+
+    let mut hashed = Vec::new();
+    hashed.extend_from_slice(&encode_pgp_subpkt(2, &created.to_be_bytes()));
+    let mut issuer_fp_data = Vec::with_capacity(21);
+    issuer_fp_data.push(4);
+    issuer_fp_data.extend_from_slice(signer_fp);
+    hashed.extend_from_slice(&encode_pgp_subpkt(33, &issuer_fp_data));
+    if let Some(exp) = key_expires_delta {
+        hashed.extend_from_slice(&encode_pgp_subpkt(9, &exp.to_be_bytes()));
+    }
+    if let Some(flags) = key_flags {
+        hashed.extend_from_slice(&encode_pgp_subpkt(27, &[flags]));
+    }
+
+    let mut prefix = Vec::new();
+    prefix.push(4); // v4
+    prefix.push(sig_type);
+    prefix.push(1); // RSA
+    prefix.push(8); // SHA-256
+    prefix.extend_from_slice(&(hashed.len() as u16).to_be_bytes());
+    prefix.extend_from_slice(&hashed);
+
+    let mut hasher = Sha256::new();
+    for chunk in data_chunks {
+        hasher.update(chunk);
+    }
+    hasher.update(&prefix);
+    hasher.update([0x04, 0xFF]);
+    hasher.update((prefix.len() as u32).to_be_bytes());
+    let digest = hasher.finalize();
+
+    let sig_bytes = signer
+        .sign(Pkcs1v15Sign::new::<Sha256>(), &digest)
+        .expect("rsa sign");
+
+    let mut body = prefix;
+    body.extend_from_slice(&0u16.to_be_bytes()); // unhashed len
+    body.extend_from_slice(&[digest[0], digest[1]]);
+    body.extend_from_slice(&encode_pgp_mpi(&sig_bytes));
+    body
+}
+
+fn armor_pgp(label: &str, bytes: &[u8]) -> String {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+    let b64 = B64.encode(bytes);
+    let mut out = format!("-----BEGIN PGP {label}-----\n\n");
+    for chunk in b64.as_bytes().chunks(64) {
+        out.push_str(std::str::from_utf8(chunk).unwrap());
+        out.push('\n');
+    }
+    out.push_str(&format!("-----END PGP {label}-----\n"));
+    out
+}
+
+fn fp_hex_upper(fp: &[u8; 20]) -> String {
+    fp.iter().map(|b| format!("{b:02X}")).collect()
+}
+
+fn build_subkey_packet_and_binding(
+    primary_priv: &rsa::RsaPrivateKey,
+    primary_body: &[u8],
+    primary_fp: &[u8; 20],
+    sub_pub: &rsa::RsaPublicKey,
+    sub_created: u32,
+    key_expires: Option<u32>,
+    key_flags: u8,
+) -> Vec<u8> {
+    let sub_body = build_v4_pubkey_body(sub_created, sub_pub);
+    let p_hdr = [0x99, ((primary_body.len() >> 8) as u8), (primary_body.len() as u8)];
+    let s_hdr = [0x99, ((sub_body.len() >> 8) as u8), (sub_body.len() as u8)];
+    let bind_body = build_v4_sig_body(
+        primary_priv,
+        primary_fp,
+        0x18,
+        sub_created,
+        key_expires,
+        Some(key_flags),
+        &[&p_hdr, primary_body, &s_hdr, &sub_body],
+    );
+    let mut out = Vec::new();
+    out.extend_from_slice(&encode_pgp_packet_old(14, &sub_body));
+    out.extend_from_slice(&encode_pgp_packet_old(2, &bind_body));
+    out
+}
+
+#[test]
+fn gecko_pgp_rotated_expired_revoked_wrong_primary_and_tampered() {
+    use rand::rngs::OsRng;
+    use rsa::{RsaPrivateKey, RsaPublicKey};
+    use vela_core::gecko_pgp::{
+        MOZILLA_PINNED_E, MOZILLA_PINNED_FINGERPRINT, MOZILLA_PINNED_N,
+        parse_sha256sums_entry, verify_sha256sums_signature_with_pin,
+    };
+
+    assert_eq!(MOZILLA_PINNED_FINGERPRINT.len(), 40);
+    assert_eq!(MOZILLA_PINNED_N.len(), 512);
+    assert_eq!(MOZILLA_PINNED_E, [0x01, 0x00, 0x01]);
+
+    let mut rng = OsRng;
+    let primary_priv = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+    let primary_pub = RsaPublicKey::from(&primary_priv);
+    let sub_valid_priv = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+    let sub_valid_pub = RsaPublicKey::from(&sub_valid_priv);
+    let sub_exp_priv = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+    let sub_exp_pub = RsaPublicKey::from(&sub_exp_priv);
+    let sub_rev_priv = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+    let sub_rev_pub = RsaPublicKey::from(&sub_rev_priv);
+    let rogue_priv = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+    let rogue_pub = RsaPublicKey::from(&rogue_priv);
+
+    let now = 1_800_000_000u64;
+    let p_body = build_v4_pubkey_body(1_700_000_000, &primary_pub);
+    let p_fp = v4_fp(&p_body);
+    let p_fp_hex = fp_hex_upper(&p_fp);
+
+    let sub_valid_body = build_v4_pubkey_body(1_790_000_000, &sub_valid_pub);
+    let sub_valid_fp = v4_fp(&sub_valid_body);
+
+    let sub_exp_body = build_v4_pubkey_body(1_700_000_000, &sub_exp_pub);
+    let sub_exp_fp = v4_fp(&sub_exp_body);
+
+    let sub_rev_body = build_v4_pubkey_body(1_790_000_000, &sub_rev_pub);
+    let sub_rev_fp = v4_fp(&sub_rev_body);
+
+    let mut key_bytes = Vec::new();
+    key_bytes.extend_from_slice(&encode_pgp_packet_old(6, &p_body));
+    // Newly rotated valid signing subkey
+    key_bytes.extend_from_slice(&build_subkey_packet_and_binding(
+        &primary_priv,
+        &p_body,
+        &p_fp,
+        &sub_valid_pub,
+        1_790_000_000,
+        Some(63_072_000),
+        0x02,
+    ));
+    // Expired subkey (created 1.7e9, expires +1000s)
+    key_bytes.extend_from_slice(&build_subkey_packet_and_binding(
+        &primary_priv,
+        &p_body,
+        &p_fp,
+        &sub_exp_pub,
+        1_700_000_000,
+        Some(1_000),
+        0x02,
+    ));
+    // Revoked subkey (valid binding followed by 0x28 revocation)
+    key_bytes.extend_from_slice(&build_subkey_packet_and_binding(
+        &primary_priv,
+        &p_body,
+        &p_fp,
+        &sub_rev_pub,
+        1_790_000_000,
+        Some(63_072_000),
+        0x02,
+    ));
+    let p_hdr = [0x99, ((p_body.len() >> 8) as u8), (p_body.len() as u8)];
+    let sr_hdr = [0x99, ((sub_rev_body.len() >> 8) as u8), (sub_rev_body.len() as u8)];
+    let rev_body = build_v4_sig_body(
+        &primary_priv,
+        &p_fp,
+        0x28,
+        1_790_000_100,
+        None,
+        None,
+        &[&p_hdr, &p_body, &sr_hdr, &sub_rev_body],
+    );
+    key_bytes.extend_from_slice(&encode_pgp_packet_old(2, &rev_body));
+
+    let key_armor = armor_pgp("PUBLIC KEY BLOCK", &key_bytes);
+    let sums = b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  win64/en-US/Firefox Setup 162.0.2.exe\n";
+    let sums_str = std::str::from_utf8(sums).unwrap();
+    assert_eq!(
+        parse_sha256sums_entry(sums_str, "win64/en-US/Firefox Setup 162.0.2.exe").as_deref(),
+        Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(parse_sha256sums_entry(sums_str, "other/file.exe"), None);
+
+    // 1. Valid rotated subkey passes
+    let good_sig_body = build_v4_sig_body(
+        &sub_valid_priv,
+        &sub_valid_fp,
+        0x00,
+        1_795_000_000,
+        None,
+        None,
+        &[sums],
+    );
+    let good_sig_armor = armor_pgp("SIGNATURE", &encode_pgp_packet_old(2, &good_sig_body));
+    let info = verify_sha256sums_signature_with_pin(&p_fp_hex, &key_armor, &good_sig_armor, sums, now)
+        .expect("rotated subkey validly signed by primary key must pass");
+    assert!(info.used_subkey);
+    assert_eq!(info.primary_fingerprint, p_fp_hex);
+
+    // 2. Tampered SHA256SUMS fails
+    let tampered = b"baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  win64/en-US/Firefox Setup 162.0.2.exe\n";
+    assert!(verify_sha256sums_signature_with_pin(&p_fp_hex, &key_armor, &good_sig_armor, tampered, now).is_err());
+
+    // 3. Expired subkey rejected
+    let exp_sig_body = build_v4_sig_body(
+        &sub_exp_priv,
+        &sub_exp_fp,
+        0x00,
+        1_700_000_500,
+        None,
+        None,
+        &[sums],
+    );
+    let exp_sig_armor = armor_pgp("SIGNATURE", &encode_pgp_packet_old(2, &exp_sig_body));
+    assert!(verify_sha256sums_signature_with_pin(&p_fp_hex, &key_armor, &exp_sig_armor, sums, now).is_err());
+
+    // 4. Revoked subkey (0x28) rejected
+    let rev_sig_body = build_v4_sig_body(
+        &sub_rev_priv,
+        &sub_rev_fp,
+        0x00,
+        1_795_000_000,
+        None,
+        None,
+        &[sums],
+    );
+    let rev_sig_armor = armor_pgp("SIGNATURE", &encode_pgp_packet_old(2, &rev_sig_body));
+    assert!(verify_sha256sums_signature_with_pin(&p_fp_hex, &key_armor, &rev_sig_armor, sums, now).is_err());
+
+    // 5. Wrong primary key rejected
+    let r_body = build_v4_pubkey_body(1_790_000_000, &rogue_pub);
+    let r_fp = v4_fp(&r_body);
+    let mut rogue_key_bytes = Vec::new();
+    rogue_key_bytes.extend_from_slice(&encode_pgp_packet_old(6, &r_body));
+    rogue_key_bytes.extend_from_slice(&build_subkey_packet_and_binding(
+        &rogue_priv,
+        &r_body,
+        &r_fp,
+        &sub_valid_pub,
+        1_790_000_000,
+        Some(63_072_000),
+        0x02,
+    ));
+    let rogue_key_armor = armor_pgp("PUBLIC KEY BLOCK", &rogue_key_bytes);
+    assert!(verify_sha256sums_signature_with_pin(&p_fp_hex, &rogue_key_armor, &good_sig_armor, sums, now).is_err());
+
+    // 6. Expired primary key rejected even when its signing subkey is valid and unexpired
+    let uid_bytes = b"Mozilla Test <releng@example.com>";
+    let p_hdr_exp = [0x99, ((p_body.len() >> 8) as u8), (p_body.len() as u8)];
+    let u_len_exp = (uid_bytes.len() as u32).to_be_bytes();
+    let u_hdr_exp = [0xB4, u_len_exp[0], u_len_exp[1], u_len_exp[2], u_len_exp[3]];
+    let primary_self_exp = build_v4_sig_body(
+        &primary_priv,
+        &p_fp,
+        0x13,
+        1_700_000_000,
+        Some(1_000), // primary created at 1.7e9, expires +1000s (well before now = 1.8e9)
+        Some(0x03),
+        &[&p_hdr_exp, &p_body, &u_hdr_exp, uid_bytes],
+    );
+    let mut exp_primary_key_bytes = Vec::new();
+    exp_primary_key_bytes.extend_from_slice(&encode_pgp_packet_old(6, &p_body));
+    exp_primary_key_bytes.extend_from_slice(&encode_pgp_packet_old(13, uid_bytes));
+    exp_primary_key_bytes.extend_from_slice(&encode_pgp_packet_old(2, &primary_self_exp));
+    exp_primary_key_bytes.extend_from_slice(&build_subkey_packet_and_binding(
+        &primary_priv,
+        &p_body,
+        &p_fp,
+        &sub_valid_pub,
+        1_790_000_000,
+        Some(63_072_000),
+        0x02,
+    ));
+    let exp_primary_key_armor = armor_pgp("PUBLIC KEY BLOCK", &exp_primary_key_bytes);
+    let exp_primary_err = verify_sha256sums_signature_with_pin(
+        &p_fp_hex,
+        &exp_primary_key_armor,
+        &good_sig_armor,
+        sums,
+        now,
+    )
+    .unwrap_err();
+    assert!(
+        exp_primary_err.contains("primary key has expired"),
+        "unexpected error: {exp_primary_err}"
+    );
+}
+
+#[test]
+fn gecko_resumable_download_206_200_and_416() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener as StdTcpListener;
+    use std::sync::atomic::AtomicBool;
+    use vela_core::gecko_setup::download_with_resume;
+
+    unsafe {
+        std::env::set_var("VELA_GECKO_ALLOW_LOCAL_HTTP", "1");
+    }
+
+    let payload: Vec<u8> = (0..1024u32).map(|i| (i % 251) as u8).collect();
+
+    // Case A: 206 Partial Content resume append
+    {
+        let dir = TempDir::new("gecko-dl-206");
+        let part = dir.path().join("fx.part");
+        let st = dir.path().join("state.json");
+        std::fs::write(&part, &payload[..256]).unwrap();
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}/fx.bin");
+        std::fs::write(
+            &st,
+            serde_json::json!({
+                "url": url,
+                "version": "162.0.2",
+                "etag": "\"e1\"",
+                "expected_bytes": payload.len(),
+                "downloaded_bytes": 256
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let data = payload.clone();
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut req = [0u8; 2048];
+            let n = s.read(&mut req).unwrap();
+            let txt = String::from_utf8_lossy(&req[..n]);
+            assert!(txt.contains("bytes=256-"), "missing Range header: {txt}");
+            assert!(txt.contains("If-Range: \"e1\""), "missing If-Range header: {txt}");
+            let rest = &data[256..];
+            let hdr = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 256-{}/{}\r\nContent-Length: {}\r\nETag: \"e1\"\r\nConnection: close\r\n\r\n",
+                data.len() - 1,
+                data.len(),
+                rest.len()
+            );
+            s.write_all(hdr.as_bytes()).unwrap();
+            s.write_all(rest).unwrap();
+        });
+        let cancel = AtomicBool::new(false);
+        let got = download_with_resume(&url, "162.0.2", Some(payload.len() as u64), Some("\"e1\""), &part, &st, &cancel, |_, _| {}).unwrap();
+        srv.join().unwrap();
+        assert_eq!(got, payload.len() as u64);
+        assert_eq!(std::fs::read(&part).unwrap(), payload);
+        assert!(!st.exists());
+    }
+
+    // Case B: 200 OK resets and overwrites stale partial
+    {
+        let dir = TempDir::new("gecko-dl-200");
+        let part = dir.path().join("fx.part");
+        let st = dir.path().join("state.json");
+        std::fs::write(&part, b"STALE-GARBAGE").unwrap();
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}/fx.bin");
+        std::fs::write(
+            &st,
+            serde_json::json!({
+                "url": url,
+                "version": "162.0.2",
+                "etag": "\"old\"",
+                "expected_bytes": payload.len(),
+                "downloaded_bytes": 13
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let data = payload.clone();
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut req = [0u8; 2048];
+            let _ = s.read(&mut req).unwrap();
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"new\"\r\nConnection: close\r\n\r\n",
+                data.len()
+            );
+            s.write_all(hdr.as_bytes()).unwrap();
+            s.write_all(&data).unwrap();
+        });
+        let cancel = AtomicBool::new(false);
+        let got = download_with_resume(&url, "162.0.2", Some(payload.len() as u64), Some("\"old\""), &part, &st, &cancel, |_, _| {}).unwrap();
+        srv.join().unwrap();
+        assert_eq!(got, payload.len() as u64);
+        assert_eq!(std::fs::read(&part).unwrap(), payload);
+    }
+
+    // Case C: 416 Range Not Satisfiable recovers cleanly from byte 0
+    {
+        let dir = TempDir::new("gecko-dl-416");
+        let part = dir.path().join("fx.part");
+        let st = dir.path().join("state.json");
+        std::fs::write(&part, vec![0xEE; 2048]).unwrap();
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}/fx.bin");
+        std::fs::write(
+            &st,
+            serde_json::json!({
+                "url": url,
+                "version": "162.0.2",
+                "etag": "\"e2\"",
+                "expected_bytes": payload.len(),
+                "downloaded_bytes": 2048
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let data = payload.clone();
+        let srv = std::thread::spawn(move || {
+            // Request 1: return 416
+            {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut req = [0u8; 2048];
+                let _ = s.read(&mut req).unwrap();
+                s.write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            }
+            // Request 2: clean 200 OK full body
+            {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut req = [0u8; 2048];
+                let _ = s.read(&mut req).unwrap();
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    data.len()
+                );
+                s.write_all(hdr.as_bytes()).unwrap();
+                s.write_all(&data).unwrap();
+            }
+        });
+        let cancel = AtomicBool::new(false);
+        let got = download_with_resume(&url, "162.0.2", Some(payload.len() as u64), Some("\"e2\""), &part, &st, &cancel, |_, _| {}).unwrap();
+        srv.join().unwrap();
+        assert_eq!(got, payload.len() as u64);
+        assert_eq!(std::fs::read(&part).unwrap(), payload);
+    }
+}
+
+#[test]
+fn gecko_update_swap_health_cleanup_and_rollback() {
+    use vela_core::gecko_setup::{
+        GeckoMeta, GeckoPaths, apply_pending_update_if_stopped, mark_health_check_passed,
+        rollback_failed_update,
+    };
+
+    let write_fake_bin = |dir: &std::path::Path, content: &[u8]| {
+        #[cfg(target_os = "windows")]
+        let bin = dir.join("core").join("firefox.exe");
+        #[cfg(target_os = "macos")]
+        let bin = dir.join("Firefox.app").join("Contents").join("MacOS").join("firefox");
+        #[cfg(target_os = "linux")]
+        let bin = dir.join("firefox").join("firefox");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, content).unwrap();
+        bin
+    };
+
+    // Scenario 1: Healthy update deletes firefox-prev immediately
+    {
+        let dir = TempDir::new("gecko-swap-ok");
+        let paths = GeckoPaths::new(dir.path());
+        write_fake_bin(&paths.active_dir, b"old-binary");
+        write_fake_bin(&paths.staging_version_dir("163.0.0"), b"new-binary-longer");
+        let meta = GeckoMeta {
+            installed_version: Some("162.0.2".into()),
+            pending_update_version: Some("163.0.0".into()),
+            ..Default::default()
+        };
+        meta.save(dir.path()).unwrap();
+
+        assert_eq!(apply_pending_update_if_stopped(dir.path()).as_deref(), Some("163.0.0"));
+        assert!(paths.prev_dir.exists(), "backup must exist before health check");
+        let exact = mark_health_check_passed(dir.path()).unwrap();
+        assert_eq!(exact, b"new-binary-longer".len() as u64);
+        assert!(!paths.prev_dir.exists(), "firefox-prev must be deleted immediately after healthy check");
+        let after = GeckoMeta::load(dir.path());
+        assert_eq!(after.installed_version.as_deref(), Some("163.0.0"));
+        assert!(after.pending_health_check.is_none());
+    }
+
+    // Scenario 2: Failed health check rolls back firefox-prev -> firefox and skips bad version
+    {
+        let dir = TempDir::new("gecko-swap-rollback");
+        let paths = GeckoPaths::new(dir.path());
+        let active_bin = write_fake_bin(&paths.active_dir, b"good-v1");
+        write_fake_bin(&paths.staging_version_dir("164.0.0"), b"bad-v2");
+        let meta = GeckoMeta {
+            installed_version: Some("162.0.2".into()),
+            pending_update_version: Some("164.0.0".into()),
+            ..Default::default()
+        };
+        meta.save(dir.path()).unwrap();
+
+        assert_eq!(apply_pending_update_if_stopped(dir.path()).as_deref(), Some("164.0.0"));
+        assert_eq!(std::fs::read(&active_bin).unwrap(), b"bad-v2");
+        assert_eq!(rollback_failed_update(dir.path()).as_deref(), Some("164.0.0"));
+        assert_eq!(std::fs::read(&active_bin).unwrap(), b"good-v1");
+        assert!(!paths.prev_dir.exists());
+        let after = GeckoMeta::load(dir.path());
+        assert!(after.failed_versions.contains(&"164.0.0".to_string()));
+        assert!(after.pending_health_check.is_none());
+    }
+}
+
+#[test]
+fn gecko_disk_guard_version_parse_tar_safety_and_remove_scope() {
+    use vela_core::gecko::parse_firefox_version_from_ini;
+    use vela_core::gecko_setup::{
+        GeckoPaths, GeckoSetupManager, is_valid_firefox_major, remove_managed_gecko,
+        required_disk_bytes, validate_tar_rel_path,
+    };
+
+    // Disk guard math
+    let req = required_disk_bytes(90 * 1024 * 1024, 350 * 1024 * 1024);
+    assert_eq!(req, (90 + 700 + 256) * 1024 * 1024);
+
+    // Version parsing & >= 128 check
+    let ini = "[App]\nVendor=Mozilla\nName=Firefox\nVersion=162.0.2\n";
+    assert_eq!(parse_firefox_version_from_ini(ini).as_deref(), Some("162.0.2"));
+    assert!(is_valid_firefox_major("128.0"));
+    assert!(is_valid_firefox_major("162.0.2"));
+    assert!(!is_valid_firefox_major("127.9.1"));
+    assert!(!is_valid_firefox_major("115.12.0esr"));
+
+    // Tar path traversal rejection
+    assert!(validate_tar_rel_path(std::path::Path::new("firefox/firefox")).is_ok());
+    assert!(validate_tar_rel_path(std::path::Path::new("../evil")).is_err());
+    assert!(validate_tar_rel_path(std::path::Path::new("firefox/../../evil")).is_err());
+    assert!(validate_tar_rel_path(std::path::Path::new("/etc/passwd")).is_err());
+
+    // user_removed prevents auto-setup initial state & remove_managed_gecko scopes strictly to engines/firefox*
+    let dir = TempDir::new("gecko-remove");
+    let paths = GeckoPaths::new(dir.path());
+    std::fs::create_dir_all(&paths.active_dir).unwrap();
+    std::fs::write(paths.active_dir.join("marker.txt"), "managed").unwrap();
+    let keep = dir.path().join("engines").join("keep-me.txt");
+    std::fs::write(&keep, "untouched").unwrap();
+    remove_managed_gecko(dir.path()).unwrap();
+    assert!(!paths.active_dir.exists());
+    assert!(keep.is_file());
+
+    let mgr = GeckoSetupManager::new(dir.path().to_path_buf());
+    let st = mgr.initial_status(true, false);
+    assert_eq!(st.state, "removed");
+    assert_eq!(st.source, "none");
+    assert!(st.user_removed);
 }

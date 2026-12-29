@@ -13,12 +13,16 @@ pub enum GeckoError {
 pub struct GeckoProfileManager;
 
 impl GeckoProfileManager {
-    pub const USER_JS: &'static str = r#"// Vela Browser: Low-RAM Chromeless Firefox Core Profile
+    pub const USER_JS: &'static str = r#"// Vela Browser: Low-RAM Chromeless Gecko Profile
 user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 user_pref("browser.tabs.inTitlebar", 0);
 user_pref("browser.tabs.drawInTitlebar", false);
 user_pref("widget.windows.mica", false);
 user_pref("browser.compactmode.show", true);
+
+// Disable browser self-updater inside Vela's profile (Vela manages its own copy)
+user_pref("app.update.auto", false);
+user_pref("app.update.enabled", false);
 
 // Low-RAM process & cache caps
 user_pref("dom.ipc.processCount", 2);
@@ -131,7 +135,28 @@ user_pref("dom.webdriver.enabled", false);
     }
 }
 
-pub fn detect_firefox_binary() -> Option<PathBuf> {
+pub fn detect_managed_firefox_binary(data_dir: &Path) -> Option<PathBuf> {
+    let base = data_dir.join("engines").join("firefox");
+    #[cfg(target_os = "windows")]
+    let candidates = [base.join("core").join("firefox.exe"), base.join("firefox.exe")];
+    #[cfg(target_os = "macos")]
+    let candidates = [
+        base.join("Firefox.app")
+            .join("Contents")
+            .join("MacOS")
+            .join("firefox"),
+    ];
+    #[cfg(target_os = "linux")]
+    let candidates = [base.join("firefox").join("firefox"), base.join("firefox")];
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let candidates: [PathBuf; 0] = [];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn detect_system_firefox_binary() -> Option<PathBuf> {
+    if std::env::var("VELA_GECKO_SKIP_SYSTEM").ok().as_deref() == Some("1") {
+        return None;
+    }
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     #[cfg(target_os = "windows")]
@@ -177,6 +202,84 @@ pub fn detect_firefox_binary() -> Option<PathBuf> {
     }
 
     candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn detect_firefox_binary() -> Option<PathBuf> {
+    detect_system_firefox_binary()
+}
+
+pub fn parse_firefox_version_from_ini(text: &str) -> Option<String> {
+    let mut in_app = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_app = trimmed.eq_ignore_ascii_case("[App]");
+            continue;
+        }
+        if in_app
+            && let Some((k, v)) = trimmed.split_once('=')
+            && k.trim().eq_ignore_ascii_case("Version")
+        {
+            let ver = v.trim();
+            if !ver.is_empty() {
+                return Some(ver.to_string());
+            }
+        }
+    }
+    // Fallback if file omits section headers
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some((k, v)) = trimmed.split_once('=')
+            && k.trim().eq_ignore_ascii_case("Version")
+        {
+            let ver = v.trim();
+            if !ver.is_empty() && ver.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                return Some(ver.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn read_firefox_version(bin: &Path) -> Option<String> {
+    let mut ini_candidates: Vec<PathBuf> = Vec::new();
+    if let Some(parent) = bin.parent() {
+        ini_candidates.push(parent.join("application.ini"));
+        // macOS bundle: Firefox.app/Contents/MacOS/firefox -> Contents/Resources/application.ini
+        if let Some(contents) = parent.parent() {
+            ini_candidates.push(contents.join("Resources").join("application.ini"));
+        }
+    }
+    for ini in ini_candidates {
+        if ini.is_file()
+            && let Ok(text) = std::fs::read_to_string(&ini)
+            && let Some(ver) = parse_firefox_version_from_ini(&text)
+        {
+            return Some(ver);
+        }
+    }
+    // Fallback: invoke `<bin> --version`
+    let mut cmd = std::process::Command::new(bin);
+    cmd.arg("--version");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().ok()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let combined = if stdout.trim().is_empty() {
+        String::from_utf8_lossy(&out.stderr).to_string()
+    } else {
+        stdout.to_string()
+    };
+    for tok in combined.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+        if clean.chars().next().is_some_and(|c| c.is_ascii_digit()) && clean.contains('.') {
+            return Some(clean.to_string());
+        }
+    }
+    None
 }
 
 pub fn detect_chromium_binary() -> Option<PathBuf> {

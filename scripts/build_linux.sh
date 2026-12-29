@@ -14,7 +14,7 @@ chmod +x "$DIST/bin/vela-browser"
 cat > "$DIST/share/applications/vela-browser.desktop" << 'EOF'
 [Desktop Entry]
 Name=Vela Browser
-Comment=Arc-style dual-core (Chrome + Firefox) ultra-low-RAM browser
+Comment=Arc-style dual-core (WebKitGTK + Gecko) ultra-low-RAM browser
 Exec=vela-browser %u
 Terminal=false
 Type=Application

@@ -32,6 +32,7 @@ let packFeedback = "";
 let packError = "";
 let welcomeStep = 0;
 let welcomeSkipConfirm = false;
+let lastWelcomeStep = -1;
 let settingsFilter = "";
 let shortcutSearch = "";
 let activeSettingsCat = "set-sec-general";
@@ -39,6 +40,7 @@ let settingsHistory = [];
 let settingsScrollBySection = Object.create(null);
 let extDataLoaded = false;
 let settingsRailResizeObs = null;
+let settingsProgrammaticScrollUntil = 0;
 let shortcutConflictMsg = "";
 let homeOmniItems = [];
 let homeOmniIdx = -1;
@@ -61,6 +63,32 @@ const SETTINGS_PANEL_CATS = [
   ["extensions", "Extensions", "extensions"],
   ["ram", "Memory", "ramTrim"],
 ];
+const SETTINGS_SECTION_ALIASES = Object.freeze({
+  general: "set-sec-general",
+  tabs: "set-sec-tabs",
+  search: "set-sec-search",
+  privacy: "set-sec-privacy",
+  vault: "set-sec-vault",
+  backup: "set-sec-vault",
+  ai: "set-sec-ai",
+  shortcuts: "set-sec-shortcuts",
+  about: "set-sec-about",
+  "set-sec-general": "set-sec-general",
+  "set-sec-tabs": "set-sec-tabs",
+  "set-sec-search": "set-sec-search",
+  "set-sec-privacy": "set-sec-privacy",
+  "set-sec-vault": "set-sec-vault",
+  "set-sec-ai": "set-sec-ai",
+  "set-sec-shortcuts": "set-sec-shortcuts",
+  "set-sec-about": "set-sec-about",
+});
+
+function pulseSoftFade(el) {
+  if (!el) return;
+  el.classList.remove("soft-fade-in");
+  void el.offsetWidth;
+  el.classList.add("soft-fade-in");
+}
 
 function isSettingsView(v) {
   return v === "settings" || SETTINGS_EMBEDDED_VIEWS.has(v);
@@ -153,10 +181,112 @@ function primaryCoreLabel(short = false) {
 }
 
 function engineDisplay(eng) {
-  if (eng === "firefox") return "Firefox";
+  if (eng === "firefox") return "gecko";
   if (isMacHost()) return "webkit";
   if (!isWinHost()) return "webkitgtk";
   return "chrome";
+}
+
+function geckoWelcomeLine(gs) {
+  const g = gs || state?.gecko_setup || {};
+  if (g.source === "system") {
+    return "Gecko uses your installed Mozilla Firefox browser (0 MB extra disk space).";
+  }
+  if (g.user_removed) {
+    return "Gecko is set up on demand when you pick it. Uses the Mozilla Firefox browser.";
+  }
+  const dl = Number(g.download_bytes || 0);
+  const disk = Number(g.installed_bytes || 0);
+  if (dl > 0 && disk > 0) {
+    const dlMb = Math.round(dl / 1000000);
+    const diskMb = Math.round(disk / 1000000);
+    return `Vela also sets up Gecko (${dlMb} MB download, about ${diskMb} MB on disk). Uses the Mozilla Firefox browser.`;
+  }
+  return "Vela also sets up Gecko in the background when online. Uses the Mozilla Firefox browser.";
+}
+
+function geckoStatusSummary(gs) {
+  const g = gs || state?.gecko_setup || {};
+  const st = g.state || "idle";
+  const src = g.source || "none";
+  const pending = g.update_pending_version ? " (update waiting for next start)" : "";
+  if (st === "ready" && src === "system") {
+    const v = g.version ? ` v${g.version}` : "";
+    return `Using installed Mozilla Firefox${v}`;
+  }
+  if (st === "ready" && src === "managed") {
+    const v = g.version ? ` v${g.version}` : "";
+    const disk = Number(g.installed_bytes || 0);
+    const mb = disk > 0 ? ` (${Math.round(disk / 1000000)} MB)` : "";
+    return `Ready${v}${mb}${pending}`;
+  }
+  if (st === "ready") return `Ready${pending}`;
+  if (st === "downloading" || st === "checking" || st === "verifying" || st === "extracting") {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(g.progress_pct || 0))));
+    return `Preparing Gecko... ${pct}%`;
+  }
+  if (st === "paused_metered") return "Paused on metered connection";
+  if (st === "paused_disk") return "Paused (needs more disk space)";
+  if (st === "offline") return "Offline (will retry automatically)";
+  if (st === "removed") return "Removed (sets up when you pick Gecko)";
+  if (st === "error") return g.error_message || "Setup paused (will retry)";
+  return "Setting up in background";
+}
+
+function isGeckoActiveOrPaused(gs) {
+  const st = gs?.state || "idle";
+  return ["downloading", "checking", "verifying", "extracting", "paused_metered", "paused_disk", "offline", "error"].includes(st);
+}
+
+function renderGeckoPreparing() {
+  const g = state?.gecko_setup || {};
+  const st = g.state || "checking";
+  const pct = Math.max(0, Math.min(100, Math.round(Number(g.progress_pct || 0))));
+  const dlDoneMb = Math.round(Number(g.downloaded_bytes || 0) / 1000000);
+  const dlTotalMb = Math.round(Number(g.download_bytes || 0) / 1000000);
+  const pFull = primaryCoreLabel(false);
+  const isRemoved = st === "removed" || Boolean(g.user_removed);
+  const isBusy = !isRemoved && ["checking", "downloading", "verifying", "extracting", "idle"].includes(st);
+  const isMetered = !isRemoved && st === "paused_metered";
+  const isRetryable = !isRemoved && ["offline", "paused_disk", "error"].includes(st);
+  const cardTitle = isRemoved ? "Gecko Copy Removed" : "Preparing Gecko";
+  const statusText = isRemoved
+    ? `Vela's managed Gecko copy was removed and will not re-download automatically. Click Set up Gecko to download it again, or open this tab in ${pFull}.`
+    : isMetered
+      ? "Setup is paused on a metered connection to save mobile data."
+      : isRetryable
+        ? (g.error_message || (st === "offline" ? "No internet connection right now. Vela will retry when you are back online." : st === "paused_disk" ? "More free disk space is needed to set up Gecko." : "Gecko setup hit an error and can be retried."))
+        : st === "ready"
+          ? "Gecko is ready."
+          : `Preparing Gecko... ${pct}%`;
+  const sizeLine = isBusy && dlTotalMb > 0 ? `${dlDoneMb} / ${dlTotalMb} MB` : "";
+  const retryLabel = isRemoved
+    ? (dlTotalMb > 0 ? `Set up Gecko (${dlTotalMb} MB)` : "Set up Gecko")
+    : (isMetered && dlTotalMb > 0 ? `Download anyway (${dlTotalMb} MB)` : (isMetered ? "Download anyway" : "Retry"));
+  return `
+    <div class="animate-in">
+      <div class="card gecko-prep-card" id="gecko-preparing-card">
+        <div class="gecko-prep-head">
+          ${icon("gecko")}
+          <h1 class="ov-title gecko-prep-title">${esc(cardTitle)}</h1>
+        </div>
+        <p class="ov-sub gecko-prep-sub">Uses the Mozilla Firefox browser.</p>
+        <p class="gecko-prep-status" id="gp-status">${esc(statusText)}</p>
+        ${isBusy ? `
+          <div class="gecko-progress-track" role="progressbar" aria-label="Gecko setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+            <div class="gecko-progress-fill" style="width:${pct}%"></div>
+          </div>
+          <div class="gecko-prep-meta tabular">
+            <span>${pct}%</span>
+            ${sizeLine ? `<span>${esc(sizeLine)}</span>` : ""}
+          </div>
+        ` : ""}
+        <div class="row-gap gecko-prep-actions">
+          ${(isRemoved || isMetered || isRetryable) ? `<button class="btn-primary" id="gp-retry" type="button" data-override-metered="${isMetered ? "1" : "0"}">${esc(retryLabel)}</button>` : ""}
+          <button class="btn-secondary" id="gp-open-primary" type="button">Open in ${esc(pFull)} instead</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 function displayTitle(title, url) {
@@ -168,7 +298,9 @@ function displayTitle(title, url) {
 function materialOptions() {
   if (isMacHost()) {
     return [
-      { id: "acrylic", name: "Frosted", desc: "Soft translucent tint with subtle blur on Sheer Glass themes." },
+      { id: "mica", name: "Under Window", desc: "Wallpaper-tinted macOS glass (default)." },
+      { id: "mica-alt", name: "Sidebar", desc: "Deeper vibrancy with stronger chrome contrast." },
+      { id: "acrylic", name: "Frosted", desc: "Live behind-window frosted blur with subtle film grain." },
       { id: "solid", name: "Solid", desc: "Opaque matte palette with zero blur." },
     ];
   }
@@ -275,6 +407,7 @@ function renderPageBar() {
     vault: ["Password Vault", "lock"],
     site: ["Site Controls", "shield"],
     parity: ["Dual-Core Parity", "compare"],
+    gecko_preparing: ["Preparing Gecko", "gecko"],
     whatsnew: ["What's New", "vela"],
   };
   const [label, ico] = metaMap[currentView] || ["Vela", "vela"];
@@ -447,23 +580,21 @@ function renderSiteControls() {
   };
   const allowlisted = (state?.adblock_allowlist || []).includes(host);
   const matchedRule = (state?.domain_routes || []).find((r) => r.enabled && (r.pattern === host || r.pattern === `*.${host}`));
-  const ffAvail = Boolean(state?.firefox_available);
   const pFull = primaryCoreLabel(false);
   const pShort = primaryCoreLabel(true);
-  const curEngLbl = tab.engine === "firefox" ? "Firefox Core" : pFull;
-  const switchTargetLbl = tab.engine === "firefox" ? pShort : (ffAvail ? "Firefox" : "Firefox (Not installed)");
-  const switchDisabled = tab.engine !== "firefox" && !ffAvail;
+  const curEngLbl = tab.engine === "firefox" ? "Gecko" : pFull;
+  const switchTargetLbl = tab.engine === "firefox" ? pShort : "Gecko";
   return `
     <div class="animate-in">
       <h1 class="ov-title">Site Controls</h1>
       <div class="ov-sub">${esc(host)} (${esc(curEngLbl)}) <span class="container-badge">${esc(spaceContainerLabel(state?.active_space_id))}</span></div>
       <div class="card">
         <div class="data-row">
-          <div><strong>Browser Engine</strong><div class="muted-copy">${ffAvail ? `Switch this tab live between ${pFull} and Firefox Core with cookies carried over.` : `${pFull} is active. Install Mozilla Firefox to enable Firefox Core switching.`}</div></div>
+          <div><strong>Browser Engine</strong><div class="muted-copy">Switch this tab live between ${pFull} and Gecko with cookies carried over. Uses the Mozilla Firefox browser.</div></div>
           <div class="row-gap">
-            <button class="btn-primary" id="site-switch-core" type="button" ${switchDisabled ? "disabled title=\"Install Firefox first\"" : ""}>Switch to ${esc(switchTargetLbl)}</button>
-            <button class="btn-secondary" id="site-compare-cores" type="button" ${ffAvail ? "" : "disabled title=\"Install Firefox first\""}>${icon("compare")}<span>Compare Both</span></button>
-            <button class="btn-secondary" id="site-always-ff" type="button" ${ffAvail ? "" : "disabled title=\"Install Firefox first\""}>${icon("route")}<span>Always Firefox</span></button>
+            <button class="btn-primary" id="site-switch-core" type="button">Switch to ${esc(switchTargetLbl)}</button>
+            <button class="btn-secondary" id="site-compare-cores" type="button">${icon("compare")}<span>Compare Both</span></button>
+            <button class="btn-secondary" id="site-always-ff" type="button">${icon("route")}<span>Always Gecko</span></button>
             <button class="btn-secondary" id="site-always-chrome" type="button">${icon("route")}<span>Always ${esc(pShort)}</span></button>
           </div>
         </div>
@@ -508,7 +639,7 @@ function renderSiteControls() {
 
       <div class="card">
         <strong class="card-title">${icon("boost")} Site Boost (Font, Tint &amp; CSS)</strong>
-        <p class="muted-copy mb-10">Persistent per-host appearance tweaks applied live on both ${esc(primaryCoreLabel(false))} and Firefox Core.</p>
+        <p class="muted-copy mb-10">Persistent per-host appearance tweaks applied live on both ${esc(primaryCoreLabel(false))} and Gecko.</p>
         <div class="data-row">
           <strong>Font Override</strong>
           <div class="row-gap" role="group" aria-label="Font override">
@@ -600,7 +731,7 @@ function renderHomeRecentHtml() {
   return `
     ${todayTabs.map((t) => `
       <button class="data-row clickable" type="button" data-home-tab="${esc(t.id)}">
-        <span class="tab-dot ${esc(t.engine)}">${icon(t.engine === "firefox" ? "firefox" : primaryEngineIconOverlay())}</span>
+        <span class="tab-dot ${esc(t.engine)}">${icon(t.engine === "firefox" ? "gecko" : primaryEngineIconOverlay())}</span>
         <div class="flex-fill-min"><div class="truncate-title">${esc(displayTitle(t.title, t.url))}</div><div class="truncate-sub">${esc(cleanHost(t.url))}</div></div>
         <span class="pill-tag">${t.sleep_state === "hibernated" ? "0 MB" : "open"}</span>
       </button>`).join("")}
@@ -650,7 +781,7 @@ function renderHome() {
             <span class="slant-chip space-badge">${esc(space?.name || "Personal")}</span>
             <span class="container-badge">${esc(spaceContainerLabel(space?.id))}</span>
           </div>
-          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng === "firefox" ? "firefox" : primaryEngineIconOverlay())}<span>${curEng === "firefox" ? "Firefox Core" : primaryCoreLabel(false)}</span></button>
+          <button class="slant-chip ${curEng === "firefox" ? "peak" : ""}" id="home-core-chip" type="button" title="Change default core in Settings">${icon(curEng === "firefox" ? "gecko" : primaryEngineIconOverlay())}<span>${curEng === "firefox" ? "Gecko" : primaryCoreLabel(false)}</span></button>
         </div>
         <h1 class="home-greeting">${greetingLabel()}</h1>
         <div class="omni-wrap">
@@ -707,99 +838,38 @@ function renderHome() {
     </div>`;
 }
 
-function renderWelcomeTour() {
-  const isMac = isMacHost();
-  const modKey = isMac ? "⌘" : "Ctrl";
-  const optKey = isMac ? "⌥" : "Alt";
-  const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
-  const curTheme = state?.settings?.theme || "dust-slant";
-  const stepTitles = [
-    "Find Anything Fast",
-    "Pick Your Look & Size",
-    "Bring Your Old Browser",
-    "Everyday Shortcuts",
-  ];
-  let stepBody = "";
-  if (welcomeStep === 0) {
-    stepBody = `
-      <p class="muted-copy mb-10">Type a website or search in the top bar, or press <kbd class="kbd-cap">${modKey}</kbd> + <kbd class="kbd-cap">K</kbd> from anywhere to jump to tabs, bookmarks, and quick actions. Your sidebar stays pinned on the left, and one click shrinks it into a slim rail.</p>
-      <div class="row-gap">
-        <button class="btn-primary" id="w-try-cmd" type="button">${icon("search")}<span>Try Quick Actions (${modKey}+K)</span></button>
-        <button class="btn-secondary" id="w-try-mini" type="button">${icon("collapse")}<span>Try Mini Sidebar</span></button>
-      </div>`;
-  } else if (welcomeStep === 1) {
-    stepBody = `
-      <p class="muted-copy mb-10">Choose a theme and adjust text size right now so Vela feels comfortable on your screen. Interface zoom stays separate from webpage zoom.</p>
-      <div class="row-gap mb-10" role="group" aria-label="Quick theme picker">
-        ${[["dust-slant", "Dust Slant"], ["glass-dark", "Glass Dark"], ["night-sky", "Night Sky"], ["warm-paper", "Warm Paper"]].map(([tid, lbl]) => `
-          <button class="slant-chip ${curTheme === tid ? "active" : ""}" type="button" data-tour-theme="${tid}" aria-pressed="${curTheme === tid}">${lbl}</button>`).join("")}
-      </div>
-      <div class="row-between">
-        <div><strong>Interface Zoom</strong> <span class="muted-copy">(${modKey}+${optKey}+- / + / 0)</span></div>
-        <div class="ui-zoom-stepper" role="group" aria-label="Tutorial interface zoom controls">
-          <button class="btn-secondary btn-sm" id="w-tour-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
-          <button class="btn-secondary btn-sm tabular" id="w-tour-zoom-reset" type="button" aria-label="Reset interface zoom">${uiZoom}%</button>
-          <button class="btn-secondary btn-sm" id="w-tour-zoom-in" type="button" aria-label="Zoom in interface" ${uiZoom >= 150 ? "disabled" : ""}>+</button>
-        </div>
-      </div>`;
-  } else if (welcomeStep === 2) {
-    const migrateCopy = isMac
-      ? "Move your bookmarks, history, tabs, and saved logins from Safari, Chrome, Firefox, Arc, or Brave in seconds. Every import can be undone in one click. Vela runs on native WebKit on macOS and can also launch Firefox Core (0 MB while idle) if installed."
-      : "Move your bookmarks, history, tabs, and saved logins from Chrome, Edge, Firefox, Brave, Arc, or Safari in seconds. Every import can be undone in one click. You can also keep both Chrome Core and Firefox Core in one window (Firefox uses 0 MB until you open a tab with it).";
-    stepBody = `
-      <p class="muted-copy mb-10">${migrateCopy}</p>
-      <div class="row-gap">
-        <button class="btn-primary" id="w-tour-import" type="button">${icon("migrate")}<span>Import from Another Browser</span></button>
-        <button class="btn-secondary" id="w-tour-settings" type="button">${icon("settings")}<span>Open Settings</span></button>
-      </div>`;
-  } else {
-    stepBody = `
-      <div class="tour-kbd-grid">
-        <div class="tour-kbd-item"><span>New tab</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">T</kbd></span></div>
-        <div class="tour-kbd-item"><span>Address bar</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">L</kbd></span></div>
-        <div class="tour-kbd-item"><span>Quick actions</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">K</kbd></span></div>
-        <div class="tour-kbd-item"><span>Mini sidebar</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">B</kbd></span></div>
-        <div class="tour-kbd-item"><span>Bookmark page</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">D</kbd></span></div>
-        <div class="tour-kbd-item"><span>UI zoom</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">${optKey}</kbd> <kbd class="kbd-cap">+/-/0</kbd></span></div>
-      </div>`;
-  }
+const WELCOME_STEP_LABELS = ["Banner", "1", "2", "3", "4", "5", "6", "Start"];
 
-  const confirmBar = welcomeSkipConfirm
-    ? `<div class="tour-confirm" role="alertdialog" aria-label="End quick tour confirmation">
-        <span>End the quick tour? You can reopen it anytime from Help or Settings.</span>
-        <div class="row-gap">
-          <button class="btn-primary btn-sm" id="w-tour-keep" type="button">Keep Going</button>
-          <button class="btn-secondary btn-sm" id="w-tour-confirm-skip" type="button">Skip to Home</button>
-        </div>
-      </div>`
-    : "";
-
+function renderWelcomeDots() {
   return `
-    <section class="card tour-card" id="w-tour-card" aria-label="Getting Started Tutorial">
-      <div class="tour-hdr">
-        <div class="row-gap">
-          <span class="pill-tag tabular">Step ${welcomeStep + 1} of 4</span>
-          <strong class="tour-title">${stepTitles[welcomeStep]}</strong>
-        </div>
-        <div class="row-gap">
-          <div class="tour-dots" role="tablist" aria-label="Tutorial steps">
-            ${[0, 1, 2, 3].map((i) => `<button class="tour-dot ${i === welcomeStep ? "active" : ""}" type="button" data-tour-dot="${i}" role="tab" aria-selected="${i === welcomeStep}" aria-label="Go to step ${i + 1}"></button>`).join("")}
-          </div>
-          ${welcomeStep < 3 ? `<button class="btn-secondary btn-sm" id="w-tour-skip" type="button">Skip Tour</button>` : ""}
-        </div>
-      </div>
-      ${confirmBar}
-      <div class="tour-body">${stepBody}</div>
-      <div class="tour-footer">
-        ${welcomeStep > 0 ? `<button class="btn-secondary btn-sm" id="w-tour-prev" type="button">Back</button>` : `<span></span>`}
-        ${welcomeStep < 3
-          ? `<button class="btn-primary btn-sm" id="w-tour-next" type="button">Next</button>`
-          : `<button class="btn-primary btn-sm" id="w-tour-finish" type="button">Start Browsing</button>`}
-      </div>
-    </section>`;
+    <div class="tour-dots" role="tablist" aria-label="Welcome pages">
+      ${WELCOME_STEP_LABELS.map((lbl, i) => `<button class="tour-dot ${i === welcomeStep ? "active" : ""}" type="button" data-tour-dot="${i}" role="tab" aria-selected="${i === welcomeStep}" aria-label="Go to ${esc(lbl)}"></button>`).join("")}
+    </div>`;
 }
 
-function renderWelcome() {
+function renderWelcomeConfirmBar() {
+  if (!welcomeSkipConfirm) return "";
+  return `
+    <div class="tour-confirm" role="alertdialog" aria-label="End quick tour confirmation">
+      <span>End the quick tour? You can reopen it anytime from Help or Settings.</span>
+      <div class="row-gap">
+        <button class="btn-primary btn-sm" id="w-tour-keep" type="button">Keep Going</button>
+        <button class="btn-secondary btn-sm" id="w-tour-confirm-skip" type="button">Skip to Home</button>
+      </div>
+    </div>`;
+}
+
+function renderWelcomeViewport() {
+  const isMac = isMacHost();
+  const isWin = isWinHost();
+  const modKey = isMac ? "⌘" : "Ctrl";
+  const optKey = isMac ? "⌥" : "Alt";
+  const pFull = primaryCoreLabel(false);
+  const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
+  const curTheme = state?.settings?.theme || "dust-slant";
+  const curEngine = state?.settings?.default_engine || "chrome";
+  const vaultBackend = esc(state?.vault_key_backend || (isWin ? "Windows DPAPI" : "OS Keyring"));
+
   const ram = state?.ram || {};
   const total = Number(ram.total_ram_mb || 0);
   const host = Number(ram.host_ram_mb || 0);
@@ -810,9 +880,9 @@ function renderWelcome() {
   const cPct = Math.max(10, Math.round((chrome / maxVal) * 100));
   const fPct = ff > 0 ? Math.max(12, Math.round((ff / maxVal) * 100)) : 8;
 
-  return `
-    <div class="animate-in">
-      <div class="poster-sheet">
+  if (welcomeStep === 0) {
+    return `
+      <div class="poster-sheet welcome-hero-page">
         <div class="poster-streak poster-streak-1"></div>
         <div class="poster-streak poster-streak-2"></div>
         <div class="poster-streak poster-streak-3"></div>
@@ -829,53 +899,263 @@ function renderWelcome() {
         </div>
         <div class="poster-center">
           <h1 class="poster-slogan">Switch Cores.<br/>Drop The Bloat.</h1>
-          <div class="poster-sub">Fast, ultra-low-RAM browsing with ${esc(primaryCoreLabel(false))} &amp; Firefox cores, private notes, split view, and 1-click import.</div>
+          <div class="poster-sub">Fast, ultra-low-RAM browsing with ${esc(pFull)} and Gecko engines.</div>
+          <div class="poster-sub welcome-gecko-sub" id="w-gecko-size">${esc(geckoWelcomeLine(state?.gecko_setup))}</div>
         </div>
         <div class="poster-cta-row">
           <button class="poster-well" id="w-settings-well" type="button" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
-          <button class="start-disc" id="w-launch" type="button">Start</button>
           <button class="poster-well" id="w-mig-well" type="button" title="Import old browser" aria-label="Import old browser">${icon("migrate")}</button>
         </div>
       </div>
+      ${renderWelcomeConfirmBar()}`;
+  }
 
-      <div class="ov-inner">
-        ${renderWelcomeTour()}
-        <div class="grid-2 card-stretch">
-          <div class="card">
-            <div class="stat-label">Live Memory Breakdown</div>
-            <div class="ram-hero-row">
-              <div>
-                <div class="stat-val tabular">${total.toFixed(0)}<span class="unit">MB</span></div>
-                <div class="text-sub mt-4">Firefox Core: ${ram.firefox_running ? `${ff.toFixed(0)} MB` : "0 MB standby"}</div>
-              </div>
-              <div class="slant-bars ram-bars-w">
-                <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${hPct}%"></div><span class="slant-bar-lbl">Host</span></div>
-                <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${cPct}%"></div><span class="slant-bar-lbl">${isWinHost() ? "Chr" : "WK"}</span></div>
-                <div class="slant-bar-col"><div class="slant-bar-fill ${ff > 0 ? "peak" : ""}" style="height:${fPct}%"></div><span class="slant-bar-lbl">FF</span></div>
-              </div>
-            </div>
-          </div>
-          <div class="card card-col-between">
-            <div>
-              <div class="stat-label">Browser Core &amp; Quick Setup</div>
-              <p class="text-sub mt-6">Choose your browser engine here or anytime in Settings. Firefox stays at 0 MB when idle.</p>
-              <div class="row-gap-8 mt-10" role="group" aria-label="Default browser core">
-                <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${(state?.settings?.default_engine || "chrome") === "chrome"}">${icon(primaryEngineIconOverlay())}<span>${esc(primaryCoreLabel(false))}</span></button>
-                <button class="slant-chip ${(state?.settings?.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="w-core-firefox" type="button" ${state?.firefox_available ? "" : "disabled title=\"Install Firefox first\""} aria-pressed="${(state?.settings?.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>${state?.firefox_available ? "Firefox Core" : "Firefox (Not installed)"}</span></button>
-              </div>
-              <div class="data-row mt-10">
-                <div><strong>Update Notifications (Optional)</strong><div class="muted-copy">Check GitHub Releases on launch and show a notice when a newer version is out. Off by default; never auto-installs.</div></div>
-                ${switchHtml("w-auto-updates", Boolean(state?.settings?.auto_update_check), "Check for updates on launch (notify only)")}
-              </div>
-            </div>
-            <div class="slant-pair">
-              <button class="slant-btn-primary" id="w-open-tab" type="button"><span>Open Home</span></button>
-              <button class="slant-btn-secondary" id="w-migrate" type="button">${icon("migrate")}<span>Import Data</span></button>
-            </div>
+  if (welcomeStep === 7) {
+    return `
+      <div class="poster-sheet welcome-hero-page welcome-finish-sheet">
+        <div class="poster-streak poster-streak-1"></div>
+        <div class="poster-streak poster-streak-2"></div>
+        <div class="poster-streak poster-streak-3"></div>
+        <div class="poster-streak poster-streak-4"></div>
+        <div class="poster-streak poster-streak-5"></div>
+        ${runnerSilhouettesSvg()}
+        <div class="poster-top">
+          <button class="poster-well" id="w-themes-well" type="button" title="Themes" aria-label="Open Themes">${icon("themes")}</button>
+          <span class="poster-wordmark">VELA BROWSER</span>
+          <div class="row-gap">
+            <button class="poster-well" id="w-ext-well" type="button" title="Extensions" aria-label="Open Extensions">${icon("extensions")}</button>
+            <button class="poster-well" id="ov-close" type="button" title="Close Welcome" aria-label="Close Welcome">${icon("close")}</button>
           </div>
         </div>
+        <div class="poster-center">
+          <h1 class="poster-slogan">Ready To Browse.</h1>
+          <div class="poster-sub">Your workspace is ready. Uses the Mozilla Firefox browser for Gecko.</div>
+        </div>
+        <div class="poster-cta-row">
+          <button class="poster-well" id="w-settings-well" type="button" title="Settings" aria-label="Open Settings">${icon("settings")}</button>
+          <button class="poster-well" id="w-mig-well" type="button" title="Import old browser" aria-label="Import old browser">${icon("migrate")}</button>
+        </div>
+      </div>
+      <div class="card welcome-update-card">
+        <div class="data-row">
+          <div>
+            <strong>Update Notifications (Optional)</strong>
+            <div class="muted-copy">Check GitHub Releases on launch and show a notice when a newer version is out. Off by default; never auto-installs.</div>
+          </div>
+          ${switchHtml("w-auto-updates", Boolean(state?.settings?.auto_update_check), "Check for updates on launch (notify only)")}
+        </div>
+      </div>`;
+  }
+
+  const stepMeta = {
+    1: { title: "Two Engines, Zero Bloat", desc: `Switch any tab live between ${pFull} and Gecko (uses the Mozilla Firefox browser). Gecko stays at 0 MB standby RAM when idle.` },
+    2: { title: "Find Anything Fast", desc: `Type a URL or search in the address bar, press ${modKey}+K for the Command Bar from anywhere, or collapse the sidebar into a slim rail.` },
+    3: { title: "Spaces, Split View & Notes", desc: "Keep work, personal, and dev browsing organized without extra windows or browser bloat." },
+    4: { title: "Privacy Shield & Local Vault", desc: "Built-in protection runs on your device with zero cloud account and zero telemetry." },
+    5: { title: "Pick Your Look & Size", desc: "Choose a theme and tune interface zoom right now. Webpage zoom stays separate." },
+    6: { title: "Bring Your Old Browser & Shortcuts", desc: "Move your data safely in one click with full undo, and keep six everyday shortcuts handy." },
+  };
+  const info = stepMeta[welcomeStep] || stepMeta[1];
+  let stepBody = "";
+
+  if (welcomeStep === 1) {
+    stepBody = `
+      <div class="row-gap-8" role="group" aria-label="Default browser core">
+        <button class="slant-chip ${curEngine === "chrome" ? "active" : ""}" id="w-core-chrome" type="button" aria-pressed="${curEngine === "chrome"}">${icon(primaryEngineIconOverlay())}<span>${esc(pFull)}</span></button>
+        <button class="slant-chip ${curEngine === "firefox" ? "peak" : ""}" id="w-core-firefox" type="button" aria-pressed="${curEngine === "firefox"}">${icon("gecko")}<span>Gecko</span></button>
+      </div>
+      <p class="text-sub gecko-welcome-line" id="w-gecko-size">${esc(geckoWelcomeLine(state?.gecko_setup))}</p>
+      <div class="welcome-ram-inline">
+        <div>
+          <div class="stat-label">Live Memory Breakdown</div>
+          <div class="stat-val tabular">${total.toFixed(0)}<span class="unit">MB</span></div>
+          <div class="text-sub mt-4">Gecko: ${ram.firefox_running ? `${ff.toFixed(0)} MB` : "0 MB standby"}</div>
+        </div>
+        <div class="slant-bars ram-bars-w">
+          <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${hPct}%"></div><span class="slant-bar-lbl">Host</span></div>
+          <div class="slant-bar-col"><div class="slant-bar-fill orange" style="height:${cPct}%"></div><span class="slant-bar-lbl">${isWin ? "Chr" : "WK"}</span></div>
+          <div class="slant-bar-col"><div class="slant-bar-fill ${ff > 0 ? "peak" : ""}" style="height:${fPct}%"></div><span class="slant-bar-lbl">GK</span></div>
+        </div>
+      </div>`;
+  } else if (welcomeStep === 2) {
+    stepBody = `
+      <p class="muted-copy">Jump to open tabs, history, bookmarks, or quick actions with <kbd class="kbd-cap">${modKey}</kbd> + <kbd class="kbd-cap">K</kbd>. Click the sidebar toggle or press <kbd class="kbd-cap">${modKey}</kbd> + <kbd class="kbd-cap">B</kbd> to switch to the compact icon rail.</p>
+      <div class="row-gap">
+        <button class="btn-primary" id="w-try-cmd" type="button">${icon("search")}<span>Try Quick Actions (${modKey}+K)</span></button>
+        <button class="btn-secondary" id="w-try-mini" type="button">${icon("collapse")}<span>Try Mini Sidebar</span></button>
+      </div>`;
+  } else if (welcomeStep === 3) {
+    stepBody = `
+      <div class="welcome-pillars">
+        <div class="welcome-pillar">
+          <div class="welcome-pillar-ico">${icon("spaceWork")}</div>
+          <strong>Isolated Spaces</strong>
+          <p class="muted-copy">Separate cookies, pinned tabs, and sessions for Personal, Work, and Dev inside one window.</p>
+        </div>
+        <div class="welcome-pillar">
+          <div class="welcome-pillar-ico">${icon("split")}</div>
+          <strong>Split View</strong>
+          <p class="muted-copy">Compare two sites or both engines side-by-side with scroll sync, ratio toggle, and link-to-right.</p>
+        </div>
+        <div class="welcome-pillar">
+          <div class="welcome-pillar-ico">${icon("notes")}</div>
+          <strong>Encrypted Notes</strong>
+          <p class="muted-copy">Keep private AES-256-GCM Markdown notes and checklists synced to your active Space.</p>
+        </div>
+      </div>`;
+  } else if (welcomeStep === 4) {
+    stepBody = `
+      <div class="welcome-pillars">
+        <div class="welcome-pillar">
+          <div class="welcome-pillar-ico">${icon("shield")}</div>
+          <strong>Tracker Shield</strong>
+          <p class="muted-copy">Blocks ads and trackers at the network layer with per-site pause controls that persist across reloads.</p>
+        </div>
+        <div class="welcome-pillar">
+          <div class="welcome-pillar-ico">${icon("check")}</div>
+          <strong>Cookie Auto-Reject</strong>
+          <p class="muted-copy">Automatically selects Reject or Necessary Only on consent banners instead of Accept All.</p>
+        </div>
+        <div class="welcome-pillar">
+          <div class="welcome-pillar-ico">${icon("lock")}</div>
+          <strong>Local Vault</strong>
+          <p class="muted-copy">Encrypted Password Vault protected by ${vaultBackend} with zero cloud account required.</p>
+        </div>
+      </div>
+      <div class="row-gap">
+        <button class="btn-secondary" id="w-tour-settings" type="button">${icon("settings")}<span>Open Privacy &amp; Settings</span></button>
+      </div>`;
+  } else if (welcomeStep === 5) {
+    const themeChoices = [
+      ["dust-slant", "Dust Slant"],
+      ["glass-dark", "Glass Dark"],
+      ["glass-light", "Glass Light"],
+      ["night-sky", "Night Sky"],
+      ["warm-paper", "Warm Paper"],
+    ];
+    stepBody = `
+      <div class="row-gap" role="group" aria-label="Quick theme picker">
+        ${themeChoices.map(([tid, lbl]) => `
+          <button class="slant-chip ${curTheme === tid ? "active" : ""}" type="button" data-tour-theme="${tid}" aria-pressed="${curTheme === tid}">${lbl}</button>`).join("")}
+      </div>
+      <div class="data-row">
+        <div><strong>Interface Zoom</strong> <span class="muted-copy">(${modKey}+${optKey}+- / + / 0)</span></div>
+        <div class="ui-zoom-stepper" role="group" aria-label="Tutorial interface zoom controls">
+          <button class="btn-secondary btn-sm" id="w-tour-zoom-out" type="button" aria-label="Zoom out interface" ${uiZoom <= 75 ? "disabled" : ""}>-</button>
+          <button class="btn-secondary btn-sm tabular" id="w-tour-zoom-reset" type="button" aria-label="Reset interface zoom">${uiZoom}%</button>
+          <button class="btn-secondary btn-sm" id="w-tour-zoom-in" type="button" aria-label="Zoom in interface" ${uiZoom >= 150 ? "disabled" : ""}>+</button>
+        </div>
+      </div>`;
+  } else if (welcomeStep === 6) {
+    const migrateCopy = "Import bookmarks, history, tabs, and saved logins from Chrome, Edge, Safari, Firefox, Arc, or Brave with 1-click undo.";
+    stepBody = `
+      <p class="muted-copy">${migrateCopy}</p>
+      <div class="tour-kbd-grid">
+        <div class="tour-kbd-item"><span>New tab</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">T</kbd></span></div>
+        <div class="tour-kbd-item"><span>Address bar</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">L</kbd></span></div>
+        <div class="tour-kbd-item"><span>Quick actions</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">K</kbd></span></div>
+        <div class="tour-kbd-item"><span>Mini sidebar</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">B</kbd></span></div>
+        <div class="tour-kbd-item"><span>Bookmark page</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">D</kbd></span></div>
+        <div class="tour-kbd-item"><span>UI zoom</span><span><kbd class="kbd-cap">${modKey}</kbd> <kbd class="kbd-cap">${optKey}</kbd> <kbd class="kbd-cap">+/-/0</kbd></span></div>
+      </div>
+      <div class="row-gap">
+        <button class="btn-primary" id="w-tour-import" type="button">${icon("migrate")}<span>Import from Another Browser</span></button>
+      </div>`;
+  }
+
+  return `
+    <div class="welcome-step-shell">
+      <div class="welcome-step-top">
+        <div class="row-gap">
+          <span class="poster-wordmark welcome-wordmark-plain">VELA BROWSER</span>
+          <span class="pill-tag tabular">Feature ${welcomeStep} of 6</span>
+        </div>
+        <button class="btn-secondary ov-close-icon" id="ov-close" type="button" title="Close Welcome" aria-label="Close Welcome">${icon("close")}</button>
+      </div>
+      <div class="welcome-step-center">
+        <section class="card tour-card welcome-tour-card" id="w-tour-card" aria-label="Feature ${welcomeStep} of 6">
+          <h1 class="ov-title welcome-step-title">${esc(info.title)}</h1>
+          <p class="ov-sub welcome-step-desc">${esc(info.desc)}</p>
+          ${renderWelcomeConfirmBar()}
+          <div class="welcome-step-body">${stepBody}</div>
+        </section>
       </div>
     </div>`;
+}
+
+function renderWelcomeStepBarInner() {
+  const left = welcomeStep === 0
+    ? `<button class="btn-secondary btn-sm" id="w-tour-skip" type="button">Skip</button>`
+    : welcomeStep === 7
+      ? `<button class="btn-secondary btn-sm" id="w-tour-prev" type="button">Back</button>`
+      : `<button class="btn-secondary btn-sm" id="w-tour-prev" type="button">Back</button><button class="btn-secondary btn-sm" id="w-tour-skip" type="button">Skip</button>`;
+  const right = welcomeStep === 7
+    ? `<button class="btn-primary welcome-nav-cta" id="w-launch" type="button">Start</button>`
+    : `<button class="btn-primary welcome-nav-cta" id="w-tour-next" type="button">Next</button>`;
+  return `
+    <div class="welcome-bar-left">${left}</div>
+    ${renderWelcomeDots()}
+    <div class="welcome-bar-right">${right}</div>`;
+}
+
+function renderWelcome() {
+  return `
+    <div class="welcome-stage">
+      <div class="welcome-viewport" id="welcome-viewport">${renderWelcomeViewport()}</div>
+      <div class="welcome-step-bar" id="welcome-step-bar">${renderWelcomeStepBarInner()}</div>
+    </div>`;
+}
+
+function wireWelcomeHandlers() {
+  const closeBtn = document.getElementById("ov-close");
+  if (closeBtn) closeBtn.onclick = () => post("close_overlay");
+  const wLaunch = document.getElementById("w-launch");
+  if (wLaunch) wLaunch.onclick = () => post("complete_onboarding");
+  const wSetWell = document.getElementById("w-settings-well");
+  if (wSetWell) wSetWell.onclick = () => switchView("settings", true, undefined, "general");
+  const wCoreCr = document.getElementById("w-core-chrome");
+  if (wCoreCr) wCoreCr.onclick = () => post("update_settings", { default_engine: "chrome" });
+  const wCoreFf = document.getElementById("w-core-firefox");
+  if (wCoreFf) wCoreFf.onclick = () => post("update_settings", { default_engine: "firefox" });
+  const wAutoUpd = document.getElementById("w-auto-updates");
+  if (wAutoUpd) wAutoUpd.onclick = () => post("update_settings", { auto_update_check: !state?.settings?.auto_update_check });
+  const wMigWell = document.getElementById("w-mig-well");
+  if (wMigWell) wMigWell.onclick = () => switchView("migrate");
+  const wThemesWell = document.getElementById("w-themes-well");
+  if (wThemesWell) wThemesWell.onclick = () => switchView("themes");
+  const wExtWell = document.getElementById("w-ext-well");
+  if (wExtWell) wExtWell.onclick = () => switchView("extensions");
+
+  const tSkip = document.getElementById("w-tour-skip");
+  if (tSkip) tSkip.onclick = () => { welcomeSkipConfirm = true; render(); };
+  const tKeep = document.getElementById("w-tour-keep");
+  if (tKeep) tKeep.onclick = () => { welcomeSkipConfirm = false; render(); };
+  const tConfirmSkip = document.getElementById("w-tour-confirm-skip");
+  if (tConfirmSkip) tConfirmSkip.onclick = () => { welcomeSkipConfirm = false; post("complete_onboarding"); };
+  const tPrev = document.getElementById("w-tour-prev");
+  if (tPrev) tPrev.onclick = () => { welcomeStep = Math.max(0, welcomeStep - 1); welcomeSkipConfirm = false; render(); };
+  const tNext = document.getElementById("w-tour-next");
+  if (tNext) tNext.onclick = () => { welcomeStep = Math.min(7, welcomeStep + 1); welcomeSkipConfirm = false; render(); };
+  ov.querySelectorAll("[data-tour-dot]").forEach((b) => {
+    b.onclick = () => { welcomeStep = Math.max(0, Math.min(7, Number(b.dataset.tourDot || 0))); welcomeSkipConfirm = false; render(); };
+  });
+  const tryCmd = document.getElementById("w-try-cmd");
+  if (tryCmd) tryCmd.onclick = () => post("open_command_bar");
+  const tryMini = document.getElementById("w-try-mini");
+  if (tryMini) tryMini.onclick = () => post("toggle_sidebar");
+  const tourImp = document.getElementById("w-tour-import");
+  if (tourImp) tourImp.onclick = () => switchView("migrate");
+  const tourSet = document.getElementById("w-tour-settings");
+  if (tourSet) tourSet.onclick = () => switchView("settings", true, undefined, "privacy");
+  ov.querySelectorAll("[data-tour-theme]").forEach((b) => {
+    b.onclick = () => post("set_theme", { theme: b.dataset.tourTheme });
+  });
+  const tZo = document.getElementById("w-tour-zoom-out");
+  const tZr = document.getElementById("w-tour-zoom-reset");
+  const tZi = document.getElementById("w-tour-zoom-in");
+  if (tZo) tZo.onclick = () => post("set_ui_zoom", { delta: -1 });
+  if (tZr) tZr.onclick = () => post("set_ui_zoom", { reset: true });
+  if (tZi) tZi.onclick = () => post("set_ui_zoom", { delta: 1 });
 }
 
 function isMacHost() {
@@ -891,21 +1171,20 @@ function isWinHost() {
 function renderThemesContent() {
   const rawCur = state?.settings?.theme || "dust-slant";
   const cur = rawCur === "dark" ? "glass-dark" : rawCur === "light" ? "glass-light" : rawCur;
-  const curMat = state?.settings?.window_material || (isWinHost() ? "mica" : isMacHost() ? "acrylic" : "solid");
-  const effectiveMat = !isWinHost() && !isMacHost()
-    ? "solid"
-    : (isMacHost() && (curMat === "mica" || curMat === "mica-alt") ? "acrylic" : curMat);
+  const curMat = state?.settings?.window_material || (isWinHost() || isMacHost() ? "mica" : "solid");
+  const effectiveMat = !isWinHost() && !isMacHost() ? "solid" : curMat;
   const nativeGlass = Boolean(state?.supports_native_glass);
   const customs = state?.custom_themes || [];
   const materials = materialOptions();
   const builtins = [
     { id: "dust-slant", name: "Dust Slant", desc: "Default theme: blazing orange poster, magenta peaks, bone on ink.", sw: ["sw-ds-canvas", "sw-ds-panel", "sw-ds-poster", "sw-ds-accent"] },
-    { id: "glass-dark", name: "Sheer Glass Dark", desc: nativeGlass ? "Achromatic dark glass with Win11 DWM backdrops and sheer blue actions." : "Achromatic dark glass with sheer surfaces and translucent blue actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
-    { id: "glass-light", name: "Sheer Glass Light", desc: "Airy daylight frosted glass with crystal blue actions.", sw: ["sw-gl-canvas", "sw-gl-panel", "sw-gl-primary", "sw-gl-accent"] },
-    { id: "night-sky", name: "Night Sky", desc: "Deep charcoal navy cardstock with soft indigo accent.", sw: ["sw-ns-canvas", "sw-ns-panel", "sw-ns-primary", "sw-ns-accent"] },
+    { id: "glass-dark", name: "Sheer Glass Dark", desc: nativeGlass ? (isMacHost() ? "Achromatic dark glass with native macOS vibrancy and Dust Slant orange actions." : "Achromatic dark glass with Win11 DWM backdrops and Dust Slant orange actions.") : "Achromatic dark glass with sheer surfaces and Dust Slant orange actions.", sw: ["sw-gd-canvas", "sw-gd-panel", "sw-gd-primary", "sw-gd-accent"] },
+    { id: "glass-light", name: "Sheer Glass Light", desc: "Airy daylight frosted glass with Dust Slant orange actions.", sw: ["sw-gl-canvas", "sw-gl-panel", "sw-gl-primary", "sw-gl-accent"] },
+    { id: "night-sky", name: "Night Sky", desc: isMacHost() && nativeGlass ? "Midnight navy frosted glass with native macOS vibrancy and periwinkle accent." : "Deep charcoal navy cardstock with soft indigo accent.", sw: ["sw-ns-canvas", "sw-ns-panel", "sw-ns-primary", "sw-ns-accent"] },
     { id: "warm-paper", name: "Warm Paper", desc: "Off-white daylight paper with slate sidebar.", sw: ["sw-wp-canvas", "sw-wp-panel", "sw-wp-primary", "sw-wp-accent"] },
   ];
-  const statusActive = nativeGlass && curMat !== "solid" && cur.startsWith("glass-");
+  const isGlassCur = cur.startsWith("glass-") || (isMacHost() && cur === "night-sky");
+  const statusActive = nativeGlass && effectiveMat !== "solid" && isGlassCur;
   const uiZoom = Number(state?.settings?.ui_zoom_pct || 100);
   const zoomHint = isMacHost() ? "⌘+⌥+- / + / 0" : "Ctrl+Alt+- / + / 0";
   const tok = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -917,15 +1196,15 @@ function renderThemesContent() {
   return `
     <div data-search-group="themes">
       <h2 class="settings-pane-title">Themes</h2>
-      <div class="ov-sub">${nativeGlass ? "Dust Slant is the default theme. Switch to Sheer Achromatic Glass (with Win11 DWM materials) or any of the 5 built-in themes below." : "Dust Slant is the default theme. Switch to Sheer Achromatic Glass or any of the 5 built-in themes below."}</div>
+      <div class="ov-sub">${nativeGlass ? (isMacHost() ? "Dust Slant is the default theme. Switch to Sheer Glass (with native macOS vibrancy) or any of the 5 built-in themes below." : "Dust Slant is the default theme. Switch to Sheer Glass (with Win11 DWM materials) or any of the 5 built-in themes below.") : "Dust Slant is the default theme. Switch to Sheer Glass or any of the 5 built-in themes below."}</div>
 
       <div class="card">
         <div class="row-between">
           <div>
             <strong>Window Material</strong>
-            <div class="muted-copy">${nativeGlass ? "Controls native Windows 11 DWM backdrop translucency for Sheer Glass themes." : (isMacHost() ? "Surface style for Sheer Glass themes on macOS." : "Surface style for Sheer Glass themes.")}</div>
+            <div class="muted-copy">${nativeGlass ? (isMacHost() ? "Controls native macOS vibrancy translucency for Sheer Glass themes." : "Controls native Windows 11 DWM backdrop translucency for Sheer Glass themes.") : (isMacHost() ? "Surface style for Sheer Glass themes on macOS." : "Surface style for Sheer Glass themes.")}</div>
           </div>
-          <span class="material-status-pill ${statusActive ? "is-native" : ""}" id="material-status-pill">${statusActive ? "Win11 DWM Active" : (isMacHost() ? (effectiveMat === "solid" ? "Solid" : "Frosted") : (isWinHost() ? "Solid / Fallback" : "Solid"))}</span>
+          <span class="material-status-pill ${statusActive ? "is-native" : ""}" id="material-status-pill">${statusActive ? (isMacHost() ? "macOS Glass Active" : "Win11 DWM Active") : (isMacHost() ? (effectiveMat === "solid" ? "Solid" : "Frosted") : (isWinHost() ? "Solid / Fallback" : "Solid"))}</span>
         </div>
         <div class="material-grid" role="group" aria-label="Window surface material">
           ${materials.map((m) => `
@@ -1007,17 +1286,16 @@ function renderThemesContent() {
 function renderExtensionsContent() {
   const isWin = isWinHost();
   const isMac = isMacHost();
-  const ffAvail = Boolean(state?.firefox_available);
   const curated = [
-    { name: "uBlock Origin", store: "firefox", ref: "ublock-origin", desc: "Full MV2 ad & tracker blocker on Firefox Core." },
+    { name: "uBlock Origin", store: "firefox", ref: "ublock-origin", desc: "Full MV2 ad & tracker blocker on Gecko." },
     { name: "Dark Reader", store: "chrome", ref: "eimadpbcbfnmbkopoojfekhnkhdbieeh", desc: "Adaptive dark themes on Chrome Core." },
     { name: "Bitwarden", store: "chrome", ref: "nngceckbapebfimnlniiiahkandclblb", desc: "Open-source password manager." },
-    { name: "Privacy Badger", store: "firefox", ref: "privacy-badger17", desc: "Automatic tracker learning on Firefox Core." },
+    { name: "Privacy Badger", store: "firefox", ref: "privacy-badger17", desc: "Automatic tracker learning on Gecko." },
   ].filter((c) => isWin || c.store !== "chrome");
   const userscriptsCard = `
       <div class="card">
         <strong class="block-heading">Userscripts &amp; CSS Boosts</strong>
-        <p class="muted-copy mb-8">Runs natively inside ${esc(primaryCoreLabel(false))} and Firefox Core on every platform. Pick a 1-click preset or write your own JS/CSS boost.</p>
+        <p class="muted-copy mb-8">Runs natively inside ${esc(primaryCoreLabel(false))} and Gecko on every platform. Pick a 1-click preset or write your own JS/CSS boost.</p>
         <div class="boost-preset-grid">
           ${BOOST_PRESETS.map((bp, idx) => `
             <div class="all-tab-card ext-curated-card">
@@ -1039,36 +1317,33 @@ function renderExtensionsContent() {
   return `
     <div data-search-group="extensions">
       <h2 class="settings-pane-title">Extensions</h2>
-      <div class="ov-sub">${isWin ? "Install from Chrome Web Store or Firefox Add-ons, load local folders/.xpi files, or write custom JS/CSS boosts." : `Run native Userscripts & CSS Boosts inside ${esc(primaryCoreLabel(false))}, or install Firefox .xpi add-ons when Firefox is installed.`}</div>
+      <div class="ov-sub">${isWin ? "Install from Chrome Web Store or Gecko Add-ons (.xpi), load local folders/.xpi files, or write custom JS/CSS boosts. Uses the Mozilla Firefox browser." : `Run native Userscripts & CSS Boosts inside ${esc(primaryCoreLabel(false))}, or install Gecko .xpi add-ons. Uses the Mozilla Firefox browser.`}</div>
       ${extBusy ? `<div class="loading-bar" aria-label="Installing extension"></div>` : ""}
       ${feedbackMsg ? `<div class="ok-box mb-12">${esc(feedbackMsg)}</div>` : ""}
       ${extError ? `<div class="err-box mb-12">${esc(extError)}</div>` : ""}
-      ${!isWin ? `<div class="ext-note-box"><strong>${isMac ? "macOS WebKit Note" : "Linux WebKitGTK Note"}:</strong> ${isMac ? "Chrome Web Store and unpacked Chrome extension folders require WKWebExtension (macOS 15.4+ Objective-C/Swift API), which is not exposed in wry 0.58.2. Use Userscripts & CSS Boosts below (or Firefox Core .xpi add-ons when Firefox is installed)." : "Chrome Web Store and unpacked Chrome folders hot-load on Windows WebView2 only. Use Userscripts & CSS Boosts below or Firefox .xpi add-ons."}</div>` : ""}
+      ${!isWin ? `<div class="ext-note-box"><strong>${isMac ? "macOS WebKit Note" : "Linux WebKitGTK Note"}:</strong> ${isMac ? "Chrome Web Store and unpacked Chrome extension folders require WKWebExtension (macOS 15.4+ Objective-C/Swift API), which is not exposed in wry 0.58.2. Use Userscripts & CSS Boosts below (or Gecko .xpi add-ons)." : "Chrome Web Store and unpacked Chrome folders hot-load on Windows WebView2 only. Use Userscripts & CSS Boosts below or Gecko .xpi add-ons."}</div>` : ""}
       ${!isWin ? userscriptsCard : ""}
 
       <div class="card">
-        <strong class="card-title">${isWin ? "1-Click Store Install" : "Firefox Add-ons Store"}</strong>
-        <p class="muted-copy mb-8">${isWin ? "Paste any Chrome Web Store URL / 32-character ID or Firefox Add-ons URL / slug." : (ffAvail ? "Paste a Firefox Add-ons URL or slug to install into Firefox Core." : "Install Mozilla Firefox first to enable Firefox Add-ons (.xpi) inside Vela.")}</p>
-        ${!ffAvail ? `<div class="row-gap mb-10">
-          <button class="btn-secondary" id="ext-get-firefox" type="button">${icon("firefox")}<span>Get Firefox</span></button>
-          <button class="btn-secondary" id="ext-rescan-firefox" type="button">${icon("reload")}<span>Rescan Firefox</span></button>
-        </div>` : ""}
+        <strong class="card-title">${isWin ? "1-Click Store Install" : "Gecko Add-ons Store"}</strong>
+        <p class="muted-copy mb-8">${isWin ? "Paste any Chrome Web Store URL / 32-character ID or Gecko add-on URL / slug. Uses the Mozilla Firefox browser." : "Paste an add-on URL or slug to install into Gecko. Uses the Mozilla Firefox browser."}</p>
         <div class="row-gap">
-          <input id="ext-store-url" class="field-input flex-field-wide" type="text" placeholder="${isWin ? "https://chromewebstore.google.com/detail/... or ublock-origin" : "ublock-origin or addons.mozilla.org/..."}" aria-label="Extension store URL or ID" ${(!isWin && !ffAvail) ? "disabled" : ""} />
+          <input id="ext-store-url" class="field-input flex-field-wide" type="text" placeholder="${isWin ? "https://chromewebstore.google.com/detail/... or ublock-origin" : "ublock-origin or addons.mozilla.org/..."}" aria-label="Extension store URL or ID" />
           ${isWin ? `<button class="btn-primary" id="ext-store-chrome-btn" type="button" ${extBusy ? "disabled" : ""}>${icon("chrome")}<span>Install Chrome</span></button>` : ""}
-          <button class="btn-secondary" id="ext-store-ff-btn" type="button" ${(extBusy || !ffAvail) ? "disabled title=\"Install Firefox first\"" : ""}>${icon("firefox")}<span>Install Firefox</span></button>
+          <button class="btn-secondary" id="ext-store-ff-btn" type="button" ${extBusy ? "disabled" : ""}>${icon("gecko")}<span>Install for Gecko</span></button>
         </div>
         <div class="all-tabs-grid mt-12">
           ${curated.map((c) => {
-            const cDisabled = extBusy || (c.store === "firefox" && !ffAvail);
+            const cDisabled = extBusy;
+            const badge = c.store === "firefox" ? "gecko" : c.store;
             return `
             <div class="all-tab-card ext-curated-card">
               <div class="row-between w-full">
                 <strong>${esc(c.name)}</strong>
-                <span class="pill-tag ${esc(c.store)}">${esc(c.store)}</span>
+                <span class="pill-tag ${esc(c.store)}">${esc(badge)}</span>
               </div>
-              <div class="muted-copy">${esc(c.desc)}${c.store === "firefox" && !ffAvail ? " Requires Firefox." : ""}</div>
-              <button class="btn-secondary" type="button" data-curated-store="${esc(c.store)}" data-curated-ref="${esc(c.ref)}" ${cDisabled ? "disabled title=\"Install Firefox first\"" : ""}>${icon("download")}<span>${c.store === "firefox" && !ffAvail ? "Needs Firefox" : "Install"}</span></button>
+              <div class="muted-copy">${esc(c.desc)}</div>
+              <button class="btn-secondary" type="button" data-curated-store="${esc(c.store)}" data-curated-ref="${esc(c.ref)}" ${cDisabled ? "disabled" : ""}>${icon("download")}<span>Install</span></button>
             </div>`;
           }).join("")}
         </div>
@@ -1085,13 +1360,13 @@ function renderExtensionsContent() {
           <div class="mt-8"><button class="btn-secondary" id="ext-chrome-btn" type="button">${icon("chrome")}<span>Install Folder</span></button></div>
         </div>` : ""}
         <div class="card">
-          <strong class="block-heading mb-6">Install Firefox Add-on (.xpi)</strong>
-          <p class="text-sub-sm mb-8">${ffAvail ? "Copied into your Firefox Core profile and loaded live via BiDi when Firefox is active." : "Requires Mozilla Firefox installed on this computer."}</p>
+          <strong class="block-heading mb-6">Gecko Extension (.xpi)</strong>
+          <p class="text-sub-sm mb-8">Copied into your Gecko profile and loaded live via BiDi when Gecko is active. Uses the Mozilla Firefox browser.</p>
           <div class="row-gap">
-            <input id="ext-ff-path" class="field-input flex-field" type="text" placeholder="${isWin ? "C:\\path\\to\\addon.xpi" : isMac ? "/Users/you/Downloads/addon.xpi" : "/home/you/addon.xpi"}" aria-label="Firefox XPI add-on file path" ${ffAvail ? "" : "disabled"} />
-            <button class="btn-secondary" type="button" data-pick-target="ext-ff-path" data-pick-folder="0" data-pick-title="Choose Firefox .xpi file" ${ffAvail ? "" : "disabled"}>Browse...</button>
+            <input id="ext-ff-path" class="field-input flex-field" type="text" placeholder="${isWin ? "C:\\path\\to\\addon.xpi" : isMac ? "/Users/you/Downloads/addon.xpi" : "/home/you/addon.xpi"}" aria-label="Gecko XPI add-on file path" />
+            <button class="btn-secondary" type="button" data-pick-target="ext-ff-path" data-pick-folder="0" data-pick-title="Choose Gecko .xpi file">Browse...</button>
           </div>
-          <div class="mt-8"><button class="btn-secondary" id="ext-ff-btn" type="button" ${ffAvail ? "" : "disabled title=\"Install Firefox first\""}>${icon("firefox")}<span>Install .xpi</span></button></div>
+          <div class="mt-8"><button class="btn-secondary" id="ext-ff-btn" type="button">${icon("gecko")}<span>Install .xpi for Gecko</span></button></div>
         </div>
       </div>
 
@@ -1217,7 +1492,6 @@ function renderRamContent() {
   const ram = state?.ram || {};
   const s = state?.settings || {};
   const ffActive = Boolean(ram.firefox_running && Number(ram.firefox_ram_mb || 0) > 0);
-  const ffAvail = Boolean(state?.firefox_available);
   const pFull = primaryCoreLabel(false);
   const pAvail = ram.primary_ram_available !== false;
   const peak = Math.max(Number(state?.ram_peak_mb ?? ram.peak_ram_mb ?? ram.total_ram_mb ?? 0), 1);
@@ -1226,13 +1500,13 @@ function renderRamContent() {
   const curPct = Math.max(4, Math.min(100, Math.round((cur / peak) * 100)));
   const recPct = Math.max(0, Math.min(100 - curPct, Math.round((reclaimed / peak) * 100)));
   return `
-    <div data-search-group="ram memory">
+    <div data-search-group="ram memory gecko">
       <h2 class="settings-pane-title">Memory</h2>
-      <div class="ov-sub">Inactive tabs sleep automatically to keep your laptop fast and quiet. Firefox uses 0 MB until you open a Firefox tab.</div>
+      <div class="ov-sub">Inactive tabs sleep automatically to keep your laptop fast and quiet. Gecko uses 0 MB until you open a Gecko tab.</div>
       <div class="grid-3">
         <div class="stat-card"><div class="stat-label">App Shell</div><div class="stat-val tabular">${Number(ram.host_ram_mb || 0).toFixed(1)}<span class="unit">MB</span></div></div>
         <div class="stat-card"><div class="stat-label">${esc(pFull)} (${ram.chrome_process_count || 0})</div><div class="stat-val tabular">${pAvail ? `${Number(ram.chrome_ram_mb || 0).toFixed(1)}<span class="unit">MB</span>` : `<span class="unit">Not available</span>`}</div></div>
-        <div class="stat-card"><div class="stat-label">Firefox Core (${ram.firefox_process_count || 0})</div><div class="stat-val ${ffActive ? "peak" : ""} tabular">${ffActive ? Number(ram.firefox_ram_mb).toFixed(1) : "0.0"}<span class="unit">MB</span></div></div>
+        <div class="stat-card"><div class="stat-label">Gecko (${ram.firefox_process_count || 0})</div><div class="stat-val ${ffActive ? "peak" : ""} tabular">${ffActive ? Number(ram.firefox_ram_mb).toFixed(1) : "0.0"}<span class="unit">MB</span></div></div>
       </div>
       <div class="card mt-12">
         <div class="row-between mb-10">
@@ -1265,7 +1539,7 @@ function renderRamContent() {
         <div class="slant-pair mt-14">
           <button class="slant-btn-secondary" id="ram-trim-all" type="button">${icon("ramTrim")}<span>Hibernate Idle & Trim Now</span></button>
           <button class="btn-secondary" id="ram-sleep-stale" type="button">${icon("sleep")}<span>Sleep Idle (&gt;10m)</span></button>
-          ${(state?.firefox_available || ffActive) ? `<button class="btn-secondary" id="ram-unload-ff" type="button">${icon("firefox")}<span>Unload Firefox Core (0 MB)</span></button>` : ""}
+          <button class="btn-secondary" id="ram-unload-ff" type="button">${icon("gecko")}<span>Unload Gecko (0 MB)</span></button>
         </div>
       </div>
       <div class="card">
@@ -1281,7 +1555,7 @@ function renderRamContent() {
               <span class="pill-tag">${esc(t.sleep_state)}</span>
             </div>
             <div class="row-gap">
-              ${ffAvail ? `<button class="btn-secondary" data-ram-switch="${esc(t.id)}" type="button">Switch</button>` : ""}
+              <button class="btn-secondary" data-ram-switch="${esc(t.id)}" type="button">Switch</button>
               ${t.sleep_state !== "hibernated" ? `<button class="btn-secondary" data-ram-sleep="${esc(t.id)}" type="button">Sleep</button>` : `<button class="btn-secondary" data-ram-wake="${esc(t.id)}" type="button">Wake</button>`}
             </div>
           </div>`;
@@ -1382,7 +1656,11 @@ function renderSettingsCoreSections() {
   const s = state?.settings || {};
   const isMac = isMacHost();
   const isWin = isWinHost();
-  const ffAvail = Boolean(state?.firefox_available);
+  const gs = state?.gecko_setup || {};
+  const canRemoveGecko = gs.source === "managed" && gs.state !== "removed";
+  const geckoRemoved = gs.state === "removed" || Boolean(gs.user_removed);
+  const geckoNeedsRetry = ["paused_metered", "offline", "paused_disk", "error"].includes(gs.state);
+  const showWindowNoticeDismiss = Boolean(gs.separate_window_platform && !gs.window_notice_shown && state?.ram?.firefox_running);
   const pFull = primaryCoreLabel(false);
   const pShort = primaryCoreLabel(true);
   const modKey = isMac ? "⌘" : "Ctrl";
@@ -1399,12 +1677,15 @@ function renderSettingsCoreSections() {
   const allowlist = state?.adblock_allowlist || [];
   const sitePerms = state?.site_permissions || [];
   const mcpPort = s.mcp_port || 3847;
-  const curMat = s.window_material || (isWin ? "mica" : isMac ? "acrylic" : "solid");
-  const matVal = !isWin && !isMac
-    ? "solid"
-    : (isMac && (curMat === "mica" || curMat === "mica-alt") ? "acrylic" : curMat);
+  const curMat = s.window_material || (isWin || isMac ? "mica" : "solid");
+  const matVal = !isWin && !isMac ? "solid" : curMat;
   const matSelectOpts = isMac
-    ? [{ value: "acrylic", label: "Frosted" }, { value: "solid", label: "Solid" }]
+    ? [
+        { value: "mica", label: "Under Window" },
+        { value: "mica-alt", label: "Sidebar" },
+        { value: "acrylic", label: "Frosted" },
+        { value: "solid", label: "Solid" },
+      ]
     : (!isWin
       ? [{ value: "solid", label: "Solid" }]
       : [
@@ -1419,7 +1700,7 @@ function renderSettingsCoreSections() {
     !scQ || act.toLowerCase().includes(scQ) || lbl.toLowerCase().includes(scQ) || def.toLowerCase().includes(scQ)
   );
   return `
-        <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. ${primaryEngineLine} Firefox Core: ${ffAvail ? "Detected" : "Not installed"}.</div>
+        <div class="ov-sub">Platform: ${esc(state?.os_name || "Desktop")}. ${primaryEngineLine} Gecko: ${esc(geckoStatusSummary(gs))}.</div>
         <section class="card" id="set-sec-general">
           <div class="section-label-plain">General &amp; Appearance</div>
           <div class="data-row">
@@ -1436,15 +1717,23 @@ function renderSettingsCoreSections() {
             })}
           </div>
           <div class="data-row">
-            <div><strong>Browser Core</strong><div class="muted-copy">${ffAvail ? `Choose the engine used for new tabs (${pFull} or Firefox Core).` : `${pFull} is active. Install Mozilla Firefox to enable Firefox Core.`}</div></div>
+            <div>
+              <strong>Browser Core</strong>
+              <div class="muted-copy">Choose the engine used for new tabs (${pFull} or Gecko). Uses the Mozilla Firefox browser.</div>
+              ${gs.update_pending_version ? `<div class="muted-copy mt-4" id="set-gecko-pending">Security update v${esc(gs.update_pending_version)} applies next time Gecko starts.</div>` : ""}
+              ${gs.state === "paused_metered" ? `<div class="muted-copy mt-4">Setup paused on metered connection.</div>` : ""}
+              ${(gs.state === "error" || gs.state === "offline" || gs.state === "paused_disk") && gs.error_message ? `<div class="muted-copy mt-4">${esc(gs.error_message)}</div>` : ""}
+            </div>
             <div class="row-gap">
               <button class="slant-chip ${(s.default_engine || "chrome") === "chrome" ? "active" : ""}" id="set-core-chrome" type="button" aria-pressed="${(s.default_engine || "chrome") === "chrome"}">${icon(primaryEngineIconOverlay())}<span>${esc(pShort)}</span></button>
-              <button class="slant-chip ${(s.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="set-core-firefox" type="button" ${ffAvail ? "" : "disabled title=\"Install Firefox first\""} aria-pressed="${(s.default_engine || "chrome") === "firefox"}">${icon("firefox")}<span>${ffAvail ? "Firefox" : "Firefox (Not installed)"}</span></button>
-              ${!ffAvail ? `<button class="btn-secondary btn-sm" id="set-rescan-ff" type="button">Rescan</button>` : ""}
+              <button class="slant-chip ${(s.default_engine || "chrome") === "firefox" ? "peak" : ""}" id="set-core-firefox" type="button" aria-pressed="${(s.default_engine || "chrome") === "firefox"}">${icon("gecko")}<span>Gecko</span></button>
+              ${geckoRemoved ? `<button class="btn-secondary btn-sm" id="set-gecko-retry" type="button" data-override-metered="0">Set up Gecko</button>` : (geckoNeedsRetry ? `<button class="btn-secondary btn-sm" id="set-gecko-retry" type="button" data-override-metered="${gs.state === "paused_metered" ? "1" : "0"}">Retry</button>` : "")}
+              ${gs.source === "managed" && gs.state === "ready" ? `<button class="btn-secondary btn-sm" id="set-gecko-check-update" type="button">Check update</button>` : ""}
+              ${canRemoveGecko ? `<button class="btn-secondary btn-sm btn-danger" id="set-gecko-remove" type="button">Remove Vela's Gecko Copy</button>` : ""}
             </div>
           </div>
           <div class="data-row">
-            <div><strong>Window Material</strong><div class="muted-copy">${nativeGlass ? "Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes." : (isMac ? "Surface style for Sheer Glass themes on macOS." : "Surface style for Sheer Glass themes.")}</div></div>
+            <div><strong>Window Material</strong><div class="muted-copy">${nativeGlass ? (isMac ? "Switch native macOS vibrancy translucency for Sheer Glass themes." : "Switch native Windows 11 DWM backdrop translucency for Sheer Glass themes.") : (isMac ? "Surface style for Sheer Glass themes on macOS." : "Surface style for Sheer Glass themes.")}</div></div>
             ${glassSelectHtml({
               id: "set-window-material",
               value: matVal,
@@ -1532,8 +1821,8 @@ function renderSettingsCoreSections() {
         <section class="card" id="set-sec-tabs">
           <div class="section-label-plain">Tabs &amp; Browsing</div>
           <div class="data-row">
-            <div><strong>Switch Active Tab Core</strong><div class="text-sub-sm">${ffAvail ? `Moves the currently open tab between ${pFull} and Firefox Core with cookies carried over.` : "Install Firefox to switch tabs to Firefox Core."}</div></div>
-            <button class="btn-secondary" id="set-switch-active-core" type="button" ${ffAvail ? "" : "disabled title=\"Install Firefox first\""}>Switch Active Tab</button>
+            <div><strong>Switch Active Tab Core</strong><div class="text-sub-sm">Moves the currently open tab between ${pFull} and Gecko with cookies carried over.</div></div>
+            <button class="btn-secondary" id="set-switch-active-core" type="button">Switch Active Tab</button>
           </div>
           <div class="data-row">
             <div><strong>Media Auto-Play</strong><div class="text-sub-sm">Control whether websites can auto-play audio and video automatically.</div></div>
@@ -1568,8 +1857,8 @@ function renderSettingsCoreSections() {
               className: "field-w-md",
             })}
           </div>
-          <div class="data-row">
-            <div><strong>Firefox Docking Mode</strong><div class="text-sub-sm">Embed inside window or Synced Overlay fallback.</div></div>
+          ${isWin ? `<div class="data-row">
+            <div><strong>Gecko Docking Mode</strong><div class="text-sub-sm">Embed inside window or Synced Overlay fallback.</div></div>
             ${glassSelectHtml({
               id: "set-dock-mode",
               value: s.dock_mode === "overlay" ? "overlay" : "embed",
@@ -1577,10 +1866,13 @@ function renderSettingsCoreSections() {
                 { value: "embed", label: "Embed" },
                 { value: "overlay", label: "Synced Overlay" },
               ],
-              ariaLabel: "Firefox docking mode",
+              ariaLabel: "Gecko docking mode",
               className: "field-w-md",
             })}
-          </div>
+          </div>` : `<div class="data-row" id="set-gecko-window-note">
+            <div><strong>Gecko Window Mode</strong><div class="muted-copy">Gecko opens in a separate window on ${isMac ? "macOS" : "Linux"}, synced with Vela tabs and Spaces.</div></div>
+            ${showWindowNoticeDismiss ? `<button class="btn-secondary btn-sm" id="set-gecko-dismiss-notice" type="button">Got it</button>` : ""}
+          </div>`}
           <div class="data-row">
             <div><strong>Protect Audio Tabs</strong><div class="muted-copy">Keeps tabs playing sound awake so your music or video never cuts out.</div></div>
             ${switchHtml("set-audio", s.protect_audio_tabs, "Protect audio tabs")}
@@ -1733,14 +2025,14 @@ function renderSettingsCoreSections() {
         <div id="set-sec-search">
           <div class="card">
             <strong class="card-title">${icon("route")} Core Traffic Control</strong>
-            <p class="muted-copy mb-10">${ffAvail ? `Automatically open matching domains in ${pFull} or Firefox Core and optionally route them into a Space.` : `Route matching domains into a specific Space. Install Firefox to enable Firefox Core routing.`}</p>
+            <p class="muted-copy mb-10">Automatically open matching domains in ${pFull} or Gecko and optionally route them into a Space.</p>
             <div class="row-gap mb-10">
               <input id="tc-pattern" class="field-input flex-field" type="text" placeholder="reddit.com or *.google.com" aria-label="Domain pattern" />
               ${glassSelectHtml({
                 id: "tc-engine",
-                value: ffAvail ? "firefox" : "chrome",
+                value: "firefox",
                 options: [
-                  ...(ffAvail ? [{ value: "firefox", label: "Firefox Core" }] : [{ value: "firefox", label: "Firefox (Not installed)", disabled: true }]),
+                  { value: "firefox", label: "Gecko" },
                   { value: "chrome", label: pFull },
                 ],
                 ariaLabel: "Target browser core",
@@ -1942,19 +2234,22 @@ function renderSettingsCoreSections() {
 function renderSettingsShell() {
   return `
     <div class="settings-layout">
-      <aside class="settings-rail" aria-label="Settings sections">
-        ${SETTINGS_CORE_CATS.map(([id, lbl, ico]) => `
-          <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
-        <div class="settings-rail-sep" aria-hidden="true"></div>
-        ${SETTINGS_PANEL_CATS.map(([id, lbl, ico]) => `
-          <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
-      </aside>
-      <div class="settings-main" id="settings-main">
+      <div class="settings-sidebar">
         <div class="settings-search-wrap">
-          <div class="card set-search-bar">
-            <input id="set-search" class="field-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings, themes, extensions, memory..." aria-label="Search settings" />
+          <div class="settings-rail-search">
+            ${icon("search")}
+            <input id="set-search" class="settings-rail-input" type="search" value="${esc(settingsFilter)}" placeholder="Search settings..." aria-label="Search settings" />
           </div>
         </div>
+        <aside class="settings-rail" aria-label="Settings sections">
+          ${SETTINGS_CORE_CATS.map(([id, lbl, ico]) => `
+            <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
+          <div class="settings-rail-sep" aria-hidden="true"></div>
+          ${SETTINGS_PANEL_CATS.map(([id, lbl, ico]) => `
+            <button class="settings-cat-btn ${activeSettingsCat === id ? "active" : ""}" type="button" data-set-cat="${id}">${icon(ico)}<span>${lbl}</span></button>`).join("")}
+        </aside>
+      </div>
+      <div class="settings-main" id="settings-main">
         <div id="settings-pane"></div>
       </div>
     </div>`;
@@ -1969,8 +2264,9 @@ function renderWhatsNew() {
       <div class="card">
         <strong class="card-title">${icon("vela")} Highlights</strong>
         <div class="whatsnew-list">
+          <div class="whatsnew-item"><strong>Pre-Set Gecko Engine:</strong> Both engines are always ready to pick in Welcome, Settings, Site Controls, and Command Bar. Vela sets up Gecko automatically in the background (Uses the Mozilla Firefox browser.) with a plain geometric icon and zero manual setup prompts.</div>
           <div class="whatsnew-item"><strong>WebKit Compass Icon (macOS/Linux):</strong> Uses a native WebKit compass icon in Settings, Welcome, Home, and Command Bar on macOS and Linux.</div>
-          <div class="whatsnew-item"><strong>Command Bar Platform Polish:</strong> Shows <code>webkit · </code> subtitles and macOS shortcuts (<code>^⌘F</code>, <code>⌥⌘I</code>, <code>⌘+</code>, <code>⌥+</code>), and hides dual-core actions when Firefox is unavailable.</div>
+          <div class="whatsnew-item"><strong>Command Bar Platform Polish:</strong> Shows <code>webkit · </code> and <code>gecko · </code> subtitles with macOS shortcuts (<code>^⌘F</code>, <code>⌥⌘I</code>, <code>⌘+</code>, <code>⌥+</code>), keeping dual-core actions visible everywhere.</div>
           <div class="whatsnew-item"><strong>Atomic Verified Downloads:</strong> Stages every download to <code>.download</code>, protects active download tabs from hibernation, verifies size on completion, and displays real file sizes in Downloads.</div>
           <div class="whatsnew-item"><strong>Shield Pause Persistence:</strong> Preserves per-site ad blocker pauses across reloads and navigations.</div>
           <div class="whatsnew-item"><strong>Dark Dust Slant Error Page:</strong> Replaces raw load error views with a Dust Slant error page meeting WCAG AA contrast.</div>
@@ -2005,14 +2301,14 @@ function renderParity() {
   return `
     <div class="animate-in">
       <h1 class="ov-title">Dual-Core Parity</h1>
-      <div class="ov-sub">Compare real ${esc(pFull)} and Firefox Core rendering metrics side-by-side for QA and web dev verification.</div>
+      <div class="ov-sub">Compare real ${esc(pFull)} and Gecko rendering metrics side-by-side for QA and web dev verification. Uses the Mozilla Firefox browser.</div>
       <div class="row-gap mb-14">
         <button class="btn-primary" id="parity-rerun" type="button">${icon("reload")}<span>Re-run Inspection</span></button>
         <button class="btn-secondary" id="parity-save-note" type="button" ${rep ? "" : "disabled"}>${icon("notes")}<span>Save Report to Note</span></button>
       </div>
       <div class="grid-2">
         ${col(rep?.chrome, pFull)}
-        ${col(rep?.firefox, "Firefox Core")}
+        ${col(rep?.firefox, "Gecko")}
       </div>
     </div>`;
 }
@@ -2080,10 +2376,6 @@ function wireExtensionsHandlers(root) {
   root.querySelectorAll("[data-curated-store]").forEach((b) => {
     b.onclick = () => runStore(b.dataset.curatedStore, b.dataset.curatedRef);
   });
-  const getFf = root.querySelector("#ext-get-firefox");
-  if (getFf) getFf.onclick = () => post("new_tab", { url: "https://www.mozilla.org/firefox/new/" });
-  const rescanFf = root.querySelector("#ext-rescan-firefox");
-  if (rescanFf) rescanFf.onclick = () => post("rescan_firefox");
   const cBtn = root.querySelector("#ext-chrome-btn");
   if (cBtn) cBtn.onclick = () => {
     const path = root.querySelector("#ext-chrome-path").value.trim();
@@ -2148,8 +2440,14 @@ function wireSettingsCoreHandlers(root) {
   if (setCoreCr) setCoreCr.onclick = () => post("update_settings", { default_engine: "chrome" });
   const setCoreFf = root.querySelector("#set-core-firefox");
   if (setCoreFf) setCoreFf.onclick = () => post("update_settings", { default_engine: "firefox" });
-  const setRescanFf = root.querySelector("#set-rescan-ff");
-  if (setRescanFf) setRescanFf.onclick = () => post("rescan_firefox");
+  const setGeckoRemove = root.querySelector("#set-gecko-remove");
+  if (setGeckoRemove) setGeckoRemove.onclick = () => post("gecko_remove_managed", {});
+  const setGeckoRetry = root.querySelector("#set-gecko-retry");
+  if (setGeckoRetry) setGeckoRetry.onclick = () => post("gecko_retry_setup", { override_metered: setGeckoRetry.dataset.overrideMetered === "1" });
+  const setGeckoChkUpd = root.querySelector("#set-gecko-check-update");
+  if (setGeckoChkUpd) setGeckoChkUpd.onclick = () => post("gecko_check_update", {});
+  const setGeckoDismiss = root.querySelector("#set-gecko-dismiss-notice");
+  if (setGeckoDismiss) setGeckoDismiss.onclick = () => post("gecko_dismiss_window_notice", {});
   const setSwAct = root.querySelector("#set-switch-active-core");
   if (setSwAct) setSwAct.onclick = () => post("switch_engine", { carry_cookies: true });
   const defPageZoom = root.querySelector("#set-default-page-zoom");
@@ -2519,6 +2817,10 @@ function renderSettingsPane(scrollMode = "preserve") {
   }
   updateSettingsRailState();
 
+  if (scrollMode !== "preserve") {
+    pulseSoftFade(pane);
+  }
+  settingsProgrammaticScrollUntil = Date.now() + 200;
   if (scrollMode === "top" || (q && scrollMode !== "preserve")) {
     mainEl.scrollTop = 0;
   } else if (scrollMode === "preserve") {
@@ -2531,8 +2833,7 @@ function renderSettingsPane(scrollMode = "preserve") {
     } else {
       const target = document.getElementById(activeSettingsCat);
       if (target) {
-        const stickyH = mainEl.querySelector(".settings-search-wrap")?.getBoundingClientRect().height || 0;
-        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - stickyH - 8;
+        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - 8;
         mainEl.scrollTop = Math.max(0, delta);
       }
     }
@@ -2542,15 +2843,12 @@ function renderSettingsPane(scrollMode = "preserve") {
     } else if (!SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat) && activeSettingsCat !== "set-sec-general") {
       const target = document.getElementById(activeSettingsCat);
       if (target) {
-        const stickyH = mainEl.querySelector(".settings-search-wrap")?.getBoundingClientRect().height || 0;
-        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - stickyH - 8;
+        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - 8;
         mainEl.scrollTop = Math.max(0, delta);
       }
     } else {
       mainEl.scrollTop = 0;
     }
-  } else if (scrollMode === "top") {
-    mainEl.scrollTop = 0;
   }
 }
 
@@ -2589,11 +2887,14 @@ function selectSettingsSection(nextCat, { pushHistory = true, fromBack = false, 
     updateSettingsRailState();
     const target = document.getElementById(nextCat);
     if (mainEl) {
+      if (nextCat !== prevCat) {
+        pulseSoftFade(document.getElementById("settings-pane"));
+      }
+      settingsProgrammaticScrollUntil = Date.now() + 200;
       if (nextCat === "set-sec-general") {
         mainEl.scrollTop = 0;
       } else if (target) {
-        const stickyH = mainEl.querySelector(".settings-search-wrap")?.getBoundingClientRect().height || 0;
-        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - stickyH - 8;
+        const delta = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - 8;
         mainEl.scrollTop = Math.max(0, delta);
       }
       settingsScrollBySection[nextCat] = mainEl.scrollTop;
@@ -2652,6 +2953,28 @@ function mountSettingsShell(scrollMode = "section") {
     };
   }
   renderSettingsPane(scrollMode);
+  const mainEl = document.getElementById("settings-main");
+  if (mainEl) {
+    mainEl.addEventListener("scroll", () => {
+      if (Date.now() < settingsProgrammaticScrollUntil) return;
+      if (settingsFilter.trim()) return;
+      if (SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat)) return;
+      let nextCat = "set-sec-general";
+      if (mainEl.scrollTop > 12) {
+        const threshold = mainEl.getBoundingClientRect().top + 48;
+        for (const [id] of SETTINGS_CORE_CATS) {
+          const el = document.getElementById(id);
+          if (el && el.getBoundingClientRect().top <= threshold) {
+            nextCat = id;
+          }
+        }
+      }
+      if (nextCat !== activeSettingsCat) {
+        activeSettingsCat = nextCat;
+        updateSettingsRailState();
+      }
+    }, { passive: true });
+  }
   const railEl = ov.querySelector(".settings-rail");
   if (settingsRailResizeObs) {
     settingsRailResizeObs.disconnect();
@@ -2683,6 +3006,30 @@ function render() {
     lastRenderedView = currentView;
     return;
   }
+  if (currentView === "welcome") {
+    const existingStage = ov.querySelector(".welcome-stage");
+    if (existingStage && lastRenderedView === "welcome") {
+      const vp = document.getElementById("welcome-viewport");
+      const bar = document.getElementById("welcome-step-bar");
+      const stepChanged = lastWelcomeStep !== welcomeStep;
+      if (vp) {
+        vp.innerHTML = renderWelcomeViewport();
+        if (stepChanged) {
+          vp.scrollTop = 0;
+          pulseSoftFade(vp.firstElementChild);
+        }
+      }
+      if (bar) bar.innerHTML = renderWelcomeStepBarInner();
+      lastWelcomeStep = welcomeStep;
+      wireWelcomeHandlers();
+      return;
+    }
+    ov.innerHTML = `<main class="ov-body full-bleed">${renderWelcome()}</main><div class="ov-scroll-fade" aria-hidden="true"></div>`;
+    lastWelcomeStep = welcomeStep;
+    lastRenderedView = "welcome";
+    wireWelcomeHandlers();
+    return;
+  }
   const prevScroll = ov.querySelector(".ov-body")?.scrollTop || 0;
   let body = "";
   let fullBleed = false;
@@ -2694,6 +3041,7 @@ function render() {
   else if (currentView === "vault") body = renderVault();
   else if (currentView === "history") body = renderHistory();
   else if (currentView === "parity") body = renderParity();
+  else if (currentView === "gecko_preparing") body = renderGeckoPreparing();
   else if (currentView === "whatsnew") body = renderWhatsNew();
   else { body = renderWelcome(); fullBleed = true; }
 
@@ -2792,11 +3140,11 @@ function render() {
     const bmImport = document.getElementById("home-bm-import");
     if (bmImport) bmImport.onclick = () => switchView("migrate");
     const coreChip = document.getElementById("home-core-chip");
-    if (coreChip) coreChip.onclick = () => switchView("settings");
+    if (coreChip) coreChip.onclick = () => switchView("settings", true, undefined, "general");
     const goImport = document.getElementById("home-go-import");
     if (goImport) goImport.onclick = () => switchView("migrate");
     const goBackup = document.getElementById("home-go-backup");
-    if (goBackup) goBackup.onclick = () => switchView("settings");
+    if (goBackup) goBackup.onclick = () => switchView("settings", true, undefined, "vault");
   } else if (currentView === "tabs") {
     const tf = document.getElementById("tabs-filter");
     if (tf) {
@@ -2861,7 +3209,7 @@ function render() {
     const goHome = document.getElementById("site-go-home");
     if (goHome) goHome.onclick = () => switchView("home");
     const goSet = document.getElementById("site-open-settings");
-    if (goSet) goSet.onclick = () => switchView("settings");
+    if (goSet) goSet.onclick = () => switchView("settings", true, undefined, "privacy");
     if (tab && host) {
       const prefs = (state?.site_prefs || []).find((p) => p.host === host) || {
         host, zoom_pct: 100, dark_page: false, compat_mode: false, cookie_reject: true, zapped_selectors: []
@@ -2914,50 +3262,7 @@ function render() {
       if (rstPerms) rstPerms.onclick = () => post("reset_site_permissions", { host });
     }
   } else if (currentView === "welcome") {
-    document.getElementById("w-launch").onclick = () => post("complete_onboarding");
-    document.getElementById("w-settings-well").onclick = () => switchView("settings");
-    document.getElementById("w-core-chrome").onclick = () => post("update_settings", { default_engine: "chrome" });
-    document.getElementById("w-core-firefox").onclick = () => post("update_settings", { default_engine: "firefox" });
-    const wAutoUpd = document.getElementById("w-auto-updates");
-    if (wAutoUpd) wAutoUpd.onclick = () => post("update_settings", { auto_update_check: !state?.settings?.auto_update_check });
-    document.getElementById("w-open-tab").onclick = () => post("complete_onboarding");
-    document.getElementById("w-migrate").onclick = () => switchView("migrate");
-    document.getElementById("w-mig-well").onclick = () => switchView("migrate");
-    document.getElementById("w-themes-well").onclick = () => switchView("themes");
-    document.getElementById("w-ext-well").onclick = () => switchView("extensions");
-
-    const tSkip = document.getElementById("w-tour-skip");
-    if (tSkip) tSkip.onclick = () => { welcomeSkipConfirm = true; render(); };
-    const tKeep = document.getElementById("w-tour-keep");
-    if (tKeep) tKeep.onclick = () => { welcomeSkipConfirm = false; render(); };
-    const tConfirmSkip = document.getElementById("w-tour-confirm-skip");
-    if (tConfirmSkip) tConfirmSkip.onclick = () => { welcomeSkipConfirm = false; post("complete_onboarding"); };
-    const tPrev = document.getElementById("w-tour-prev");
-    if (tPrev) tPrev.onclick = () => { welcomeStep = Math.max(0, welcomeStep - 1); welcomeSkipConfirm = false; render(); };
-    const tNext = document.getElementById("w-tour-next");
-    if (tNext) tNext.onclick = () => { welcomeStep = Math.min(3, welcomeStep + 1); welcomeSkipConfirm = false; render(); };
-    const tFinish = document.getElementById("w-tour-finish");
-    if (tFinish) tFinish.onclick = () => post("complete_onboarding");
-    ov.querySelectorAll("[data-tour-dot]").forEach((b) => {
-      b.onclick = () => { welcomeStep = Number(b.dataset.tourDot || 0); welcomeSkipConfirm = false; render(); };
-    });
-    const tryCmd = document.getElementById("w-try-cmd");
-    if (tryCmd) tryCmd.onclick = () => post("open_command_bar");
-    const tryMini = document.getElementById("w-try-mini");
-    if (tryMini) tryMini.onclick = () => post("toggle_sidebar");
-    const tourImp = document.getElementById("w-tour-import");
-    if (tourImp) tourImp.onclick = () => switchView("migrate");
-    const tourSet = document.getElementById("w-tour-settings");
-    if (tourSet) tourSet.onclick = () => switchView("settings");
-    ov.querySelectorAll("[data-tour-theme]").forEach((b) => {
-      b.onclick = () => post("set_theme", { theme: b.dataset.tourTheme });
-    });
-    const tZo = document.getElementById("w-tour-zoom-out");
-    const tZr = document.getElementById("w-tour-zoom-reset");
-    const tZi = document.getElementById("w-tour-zoom-in");
-    if (tZo) tZo.onclick = () => post("set_ui_zoom", { delta: -1 });
-    if (tZr) tZr.onclick = () => post("set_ui_zoom", { reset: true });
-    if (tZi) tZi.onclick = () => post("set_ui_zoom", { delta: 1 });
+    wireWelcomeHandlers();
   } else if (currentView === "migrate") {
     document.getElementById("mig-scan").onclick = () => { migBusy = true; render(); post("migration_detect"); };
     const undo = document.getElementById("mig-undo");
@@ -3045,6 +3350,11 @@ function render() {
     if (rr) rr.onclick = () => post("run_parity_check");
     const sn = document.getElementById("parity-save-note");
     if (sn) sn.onclick = () => post("save_parity_to_note");
+  } else if (currentView === "gecko_preparing") {
+    const gpRetry = document.getElementById("gp-retry");
+    if (gpRetry) gpRetry.onclick = () => post("gecko_retry_setup", { override_metered: gpRetry.dataset.overrideMetered === "1" });
+    const gpOpen = document.getElementById("gp-open-primary");
+    if (gpOpen) gpOpen.onclick = () => post("gecko_open_in_primary", {});
   } else if (currentView === "whatsnew") {
     const wnSet = document.getElementById("wn-settings");
     if (wnSet) wnSet.onclick = () => switchView("settings");
@@ -3063,28 +3373,33 @@ function switchView(v, syncHost = true, step = undefined, filter = undefined, fo
   const prevView = currentView;
   feedbackMsg = "";
   if (isSettingsView(v)) {
+    const rawFilter = typeof filter === "string" ? filter.trim() : "";
+    const aliasKey = rawFilter.toLowerCase();
+    const aliasTarget = SETTINGS_SECTION_ALIASES[aliasKey] || "";
+    const isAlias = Boolean(aliasTarget);
     let targetCat = "set-sec-general";
     if (SETTINGS_EMBEDDED_VIEWS.has(v)) {
       targetCat = v;
-    } else if (filter === "shortcuts") {
-      targetCat = "set-sec-shortcuts";
-    } else if (typeof filter === "string" && filter.trim()) {
+    } else if (isAlias) {
+      targetCat = aliasTarget;
+    } else if (rawFilter) {
       targetCat = "set-sec-general";
     } else if (isSettingsView(prevView) && !SETTINGS_EMBEDDED_VIEWS.has(activeSettingsCat)) {
       targetCat = activeSettingsCat;
     }
 
+    const searchQuery = isAlias ? "" : rawFilter;
     const alreadyMounted = Boolean(ov.querySelector(".settings-layout"));
     if (alreadyMounted) {
-      if (typeof filter === "string" && filter !== "shortcuts" && filter.trim()) {
-        settingsFilter = filter;
+      if (searchQuery) {
+        settingsFilter = searchQuery;
         const inp = document.getElementById("set-search");
-        if (inp) inp.value = filter;
+        if (inp) inp.value = searchQuery;
         selectSettingsSection(targetCat, { pushHistory: targetCat !== activeSettingsCat, syncHost, clearSearch: false });
       } else {
-        selectSettingsSection(targetCat, { pushHistory: targetCat !== activeSettingsCat, syncHost, clearSearch: filter === "shortcuts" || !filter });
+        selectSettingsSection(targetCat, { pushHistory: targetCat !== activeSettingsCat, syncHost, clearSearch: true });
       }
-      if (filter === "shortcuts") {
+      if (aliasKey === "shortcuts") {
         setTimeout(() => document.getElementById("sc-search")?.focus(), 40);
       }
       return;
@@ -3093,14 +3408,14 @@ function switchView(v, syncHost = true, step = undefined, filter = undefined, fo
     settingsHistory = [];
     activeSettingsCat = targetCat;
     currentView = v;
-    settingsFilter = (typeof filter === "string" && filter !== "shortcuts") ? filter : "";
+    settingsFilter = searchQuery;
     if (syncHost) post("sync_overlay_view", { view: v });
     if (targetCat === "extensions" || settingsFilter.trim()) {
       post("get_extensions");
       post("get_user_scripts");
     }
     mountSettingsShell(settingsFilter.trim() ? "top" : "section");
-    if (filter === "shortcuts") {
+    if (aliasKey === "shortcuts") {
       setTimeout(() => document.getElementById("sc-search")?.focus(), 40);
     }
     return;
@@ -3108,7 +3423,7 @@ function switchView(v, syncHost = true, step = undefined, filter = undefined, fo
 
   currentView = v;
   if (v === "welcome") {
-    welcomeStep = Number.isInteger(step) ? Math.max(0, Math.min(3, step)) : 0;
+    welcomeStep = Number.isInteger(step) ? Math.max(0, Math.min(7, step)) : 0;
     welcomeSkipConfirm = false;
   }
   if (syncHost) post("sync_overlay_view", { view: v });
@@ -3282,12 +3597,29 @@ on("toast", (d) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
   const active = document.activeElement;
-  if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
-    active.blur();
-  } else {
-    post("close_overlay");
+  if (e.key === "Escape") {
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
+      active.blur();
+    } else {
+      post("close_overlay");
+    }
+    return;
+  }
+  if (currentView !== "welcome" || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.tagName === "BUTTON" || active.getAttribute("role") === "switch")) {
+    return;
+  }
+  if (e.key === "ArrowRight" && welcomeStep < 7) {
+    e.preventDefault();
+    welcomeStep += 1;
+    welcomeSkipConfirm = false;
+    render();
+  } else if (e.key === "ArrowLeft" && welcomeStep > 0) {
+    e.preventDefault();
+    welcomeStep -= 1;
+    welcomeSkipConfirm = false;
+    render();
   }
 });
 

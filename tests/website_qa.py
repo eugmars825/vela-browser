@@ -121,15 +121,9 @@ AUDIT_JS = r"""() => {
   checkBorderContrast(document.querySelector('.header-actions .theme-btn:not([aria-pressed="true"])'), 'theme-btn border');
   checkBorderContrast(document.querySelector('.surface-bar .material-btn:not([aria-pressed="true"])'), 'material-btn border');
 
-  if (isGlass) {
-    checkBorderContrast(document.querySelector('.hero-poster .slant-btn-orange'), 'hero Build From Source border');
-    checkBorderContrast(document.querySelector('.slant-chip:not(.active)'), 'slant-chip idle border');
-    checkBorderContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), 'slant-btn-quiet border');
-  } else {
-    checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Build From Source rim');
-    checkPseudoEdgeContrast(document.querySelector('.slant-chip:not(.active)'), '::before', 'slant-chip idle rim');
-    checkPseudoEdgeContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), '::before', 'slant-btn-quiet rim');
-  }
+  checkPseudoEdgeContrast(document.querySelector('.hero-poster .slant-btn-orange'), '::before', 'hero Build From Source rim');
+  checkPseudoEdgeContrast(document.querySelector('.slant-chip:not(.active)'), '::before', 'slant-chip idle rim');
+  checkPseudoEdgeContrast(document.querySelector('.workbench-bar .slant-btn-quiet'), '::before', 'slant-btn-quiet rim');
 
   // Check hero focus-ring contrast against poster-bg blended over ambient
   const poster = document.querySelector('.hero-poster');
@@ -199,8 +193,8 @@ AUDIT_JS = r"""() => {
     if (ownText) {
       const fg = parseColor(cs.color);
       if (fg) {
-        let bg = isGlass ? effectiveBg(el) : effectiveBgWithPseudo(el);
-        if (!isGlass && el.parentElement && bg[0] === effectiveBg(el)[0] && el.closest('.slant-chip, .slant-btn-bone, .slant-btn-orange, .slant-btn-quiet')) {
+        let bg = effectiveBgWithPseudo(el);
+        if (el.parentElement && bg[0] === effectiveBg(el)[0] && el.closest('.slant-chip, .slant-btn-bone, .slant-btn-orange, .slant-btn-quiet')) {
           bg = effectiveBgWithPseudo(el.closest('.slant-chip, .slant-btn-bone, .slant-btn-orange, .slant-btn-quiet'));
         }
         const effFg = blend([fg[0], fg[1], fg[2], fg[3] * parseFloat(cs.opacity || 1)], bg);
@@ -397,7 +391,7 @@ def main():
         assert page.get_attribute("html", "data-material") == "acrylic"
         checks.append("localStorage persistence: glass-light + acrylic persisted across reload OK")
 
-        # 6. ALL 3 preserved legacy themes + AA audit + Dust Slant streaks visible
+        # 6. ALL 3 preserved legacy themes + AA audit + Dust Slant streaks visible + zero-shake slanted chips across all 5 themes
         for th in ("dust-slant", "night-sky", "warm-paper"):
             page.click(f'.header-actions [data-theme-pick="{th}"]')
             page.wait_for_timeout(420)
@@ -412,24 +406,50 @@ def main():
             assert not aud["nontextFails"], f"Non-text contrast fail in {th}: {aud['nontextFails']}"
             assert not aud["blurViolations"], f"Blur violation in {th}: {aud['blurViolations'][:6]}"
             assert not aud["clipped"], f"Clipped focus ring in {th}: {aud['clipped']}"
+        def measure_chips():
+            return page.evaluate("""() => {
+              return [...document.querySelectorAll('.slant-chip')].map((el, i) => {
+                const r = el.getBoundingClientRect();
+                const pr = (el.parentElement || document.body).getBoundingClientRect();
+                const ps = getComputedStyle(el, '::before');
+                const cs = getComputedStyle(el);
+                return { i, text: el.innerText.trim(), x: r.x, relY: r.y - pr.y, w: r.width, h: r.height, clip: ps.clipPath || ps.webkitClipPath || '', bg: ps.backgroundColor, fg: cs.color, active: el.classList.contains('active') || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-selected') === 'true' };
+              });
+            }""")
+        page.click('.header-actions [data-theme-pick="dust-slant"]')
+        page.wait_for_timeout(560)
+        base_chips = measure_chips()
+        assert base_chips and all(c["clip"].startswith("polygon(") for c in base_chips), f"Expected polygon() clip-path on all .slant-chip: {[c['clip'] for c in base_chips[:3]]}"
+        for th in ("glass-dark", "glass-light", "night-sky", "warm-paper", "dust-slant"):
+            page.click(f'.header-actions [data-theme-pick="{th}"]')
+            page.wait_for_timeout(560)
+            cur_chips = measure_chips()
+            assert len(cur_chips) == len(base_chips)
+            for b, c in zip(base_chips, cur_chips):
+                d = max(abs(c["x"] - b["x"]), abs(c["relY"] - b["relY"]), abs(c["w"] - b["w"]), abs(c["h"] - b["h"]))
+                assert d <= 0.5, f".slant-chip '{c['text']}' drifted {d:.2f}px under {th}: {b} vs {c}"
+                assert c["clip"].startswith("polygon("), f".slant-chip '{c['text']}' lost polygon() under {th}: {c['clip']}"
+                if th in ("glass-dark", "glass-light") and c["active"]:
+                    assert c["bg"] == "rgb(255, 75, 10)", f"Active .slant-chip '{c['text']}' bg under {th}: {c['bg']}"
+                    assert c["fg"] == "rgb(10, 10, 10)", f"Active .slant-chip '{c['text']}' fg under {th}: {c['fg']}"
         page.click('.header-actions [data-theme-pick="glass-dark"]')
         page.click('.surface-bar [data-material-pick="mica"]')
-        checks.append("3 legacy themes (dust-slant/night-sky/warm-paper): 0 contrast/blur/focus errors, dust-slant streaks visible OK")
+        checks.append("3 legacy themes + zero-shake slanted .slant-chip across all 5 themes (<=0.5px drift, polygon() kept, #ff4b0a/#0a0a0a on glass) OK")
 
         # 7. RAM Timing Board interactive click-through (3 states) + italic digit overhang padding
         assert page.locator("[data-ram-state]").count() == 3, "Expected 3 RAM state buttons"
         odo_pad = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.odo-digit')).paddingRight || '0')")
         assert odo_pad > 0, f"Expected .odo-digit paddingRight > 0 to avoid italic clipping, got {odo_pad}"
         for key, expected in [
-            ("startup", "190.6"),
-            ("five-tabs", "346.9"),
-            ("post-trim", "277.4"),
+            ("startup", "201.2"),
+            ("five-tabs", "344.9"),
+            ("post-trim", "274.4"),
         ]:
             page.click(f'[data-ram-state="{key}"]')
             assert expected in page.inner_text("#ram-total-val"), f"RAM state {key} mismatch"
             assert page.get_attribute(f'[data-ram-state="{key}"]', "aria-pressed") == "true"
         page.click('[data-ram-state="startup"]')
-        checks.append(f"ram board: 3 states (190.6/346.9/277.4), .odo-digit paddingRight={odo_pad:.2f}px OK")
+        checks.append(f"ram board: 3 states (201.2/344.9/274.4), .odo-digit paddingRight={odo_pad:.2f}px OK")
 
         # 8. Screenshot workbench click-through (4 single-row paired tabs) + keyboard ArrowRight + dual lightbox open/close/focus restore
         assert page.locator("[data-shot]").count() == 4, "Expected 4 grouped gallery tabs"

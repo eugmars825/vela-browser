@@ -149,6 +149,22 @@ html[data-motion-ready="true"] .table-scroll,
 html[data-motion-ready="true"] .hero-frame {
   transition: background-color var(--dur-glass) var(--ease-out-expo), border-color var(--dur-glass) var(--ease-out-expo), box-shadow var(--dur-glass) var(--ease-out-expo), color var(--dur-glass) var(--ease-out-expo);
 }
+html[data-theme-switching="true"],
+html[data-theme-switching="true"] *,
+html[data-theme-switching="true"] *::before,
+html[data-theme-switching="true"] *::after {
+  transition-property: background-color, color, border-color, fill, stroke, box-shadow !important;
+  transition-duration: 420ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-switching="true"],
+  html[data-theme-switching="true"] *,
+  html[data-theme-switching="true"] *::before,
+  html[data-theme-switching="true"] *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
 
 .sr-only {
   position: absolute;
@@ -350,89 +366,73 @@ html[data-theme^="glass-"] .tabular {
   background: var(--surface-hover);
 }
 
-/* Sheer Glass Buttons & Chips (no slanted clip-path under glass-*) */
-html[data-theme^="glass-"] .slant-chip::before,
-html[data-theme^="glass-"] .slant-chip::after,
-html[data-theme^="glass-"] .slant-btn-bone::before,
-html[data-theme^="glass-"] .slant-btn-bone::after,
-html[data-theme^="glass-"] .slant-btn-orange::before,
-html[data-theme^="glass-"] .slant-btn-orange::after,
-html[data-theme^="glass-"] .slant-btn-quiet::before,
-html[data-theme^="glass-"] .slant-btn-quiet::after {
-  display: none;
-  content: none;
+/* Sheer Glass Slanted Buttons & Chips (preserve parallelogram geometry across all 5 themes) */
+html[data-theme^="glass-"] .slant-chip:not(.active):not([aria-pressed="true"]):not([aria-selected="true"])::before {
+  background: var(--border-control);
 }
 
-html[data-theme^="glass-"] .slant-chip {
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-control);
-  border-radius: var(--glass-r-sm);
-  box-shadow: inset 0 1px 0 var(--glass-edge-highlight);
-  color: var(--text-primary);
-  font-weight: 600;
-  letter-spacing: 0;
-  padding: 6px 14px;
+html[data-theme^="glass-"] .slant-chip:not(.active):not([aria-pressed="true"]):not([aria-selected="true"])::after {
+  background: var(--slant-chip-idle);
 }
 
-html[data-theme^="glass-"] .slant-chip:hover:not(:disabled) {
+html[data-theme^="glass-"] .slant-chip:not(.active):not([aria-pressed="true"]):not([aria-selected="true"]):hover:not(:disabled)::after {
   background: var(--surface-hover);
 }
 
 html[data-theme^="glass-"] .slant-chip.active,
 html[data-theme^="glass-"] .slant-chip[aria-pressed="true"],
 html[data-theme^="glass-"] .slant-chip[aria-selected="true"] {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-bg);
-  border-color: var(--action-glass-border);
-  color: var(--action-glass-fg);
-  box-shadow: inset 0 1px 0 var(--action-glass-highlight), inset 0 -3px 0 var(--action-glass-progress-edge), var(--action-glass-shadow);
+  color: var(--action-primary-text);
 }
 
-html[data-theme^="glass-"] .slant-chip.active:hover:not(:disabled),
-html[data-theme^="glass-"] .slant-chip[aria-pressed="true"]:hover:not(:disabled),
-html[data-theme^="glass-"] .slant-chip[aria-selected="true"]:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-hover);
+html[data-theme^="glass-"] .slant-chip.active::before,
+html[data-theme^="glass-"] .slant-chip[aria-pressed="true"]::before,
+html[data-theme^="glass-"] .slant-chip[aria-selected="true"]::before,
+html[data-theme^="glass-"] .slant-chip.active::after,
+html[data-theme^="glass-"] .slant-chip[aria-pressed="true"]::after,
+html[data-theme^="glass-"] .slant-chip[aria-selected="true"]::after {
+  background: var(--action-primary);
 }
 
-html[data-theme^="glass-"] .slant-btn-bone,
-html[data-theme^="glass-"] .slant-btn-orange,
-html[data-theme^="glass-"] .slant-btn-quiet {
-  font-family: var(--font-glass-ui);
-  font-style: normal;
-  text-transform: none;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  font-size: 14px;
-  min-height: 44px;
-  padding: 0 20px;
-  border-radius: var(--glass-r-sm);
+html[data-theme^="glass-"] .slant-chip.active:hover:not(:disabled)::before,
+html[data-theme^="glass-"] .slant-chip[aria-pressed="true"]:hover:not(:disabled)::before,
+html[data-theme^="glass-"] .slant-chip[aria-selected="true"]:hover:not(:disabled)::before,
+html[data-theme^="glass-"] .slant-chip.active:hover:not(:disabled)::after,
+html[data-theme^="glass-"] .slant-chip[aria-pressed="true"]:hover:not(:disabled)::after,
+html[data-theme^="glass-"] .slant-chip[aria-selected="true"]:hover:not(:disabled)::after {
+  background: var(--action-primary-hover);
 }
 
 html[data-theme^="glass-"] .slant-btn-bone,
 html[data-theme^="glass-"] .slant-btn-orange {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-bg);
-  border: 1px solid var(--action-glass-border);
-  color: var(--action-glass-fg);
-  box-shadow: inset 0 1px 0 var(--action-glass-highlight), var(--action-glass-shadow);
+  color: var(--action-primary-text);
 }
 
-html[data-theme^="glass-"] .slant-btn-bone:hover,
-html[data-theme^="glass-"] .slant-btn-orange:hover {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-hover);
+html[data-theme^="glass-"] .slant-btn-bone::before,
+html[data-theme^="glass-"] .slant-btn-orange::before {
+  background: var(--action-primary);
 }
 
-html[data-theme^="glass-"] .slant-btn-bone:active:not(:disabled),
-html[data-theme^="glass-"] .slant-btn-orange:active:not(:disabled) {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-active);
+html[data-theme^="glass-"] .slant-btn-bone:hover::before,
+html[data-theme^="glass-"] .slant-btn-orange:hover::before {
+  background: var(--action-primary-hover);
+  opacity: 1;
 }
 
-html[data-theme^="glass-"] .slant-btn-quiet {
+html[data-theme^="glass-"] .slant-btn-bone:active:not(:disabled)::before,
+html[data-theme^="glass-"] .slant-btn-orange:active:not(:disabled)::before {
+  background: var(--action-primary-active);
+}
+
+html[data-theme^="glass-"] .slant-btn-quiet::before {
+  background: var(--border-control);
+}
+
+html[data-theme^="glass-"] .slant-btn-quiet::after {
   background: var(--surface-elevated);
-  border: 1px solid var(--border-control);
-  color: var(--text-primary);
-  box-shadow: inset 0 1px 0 var(--glass-edge-highlight);
 }
 
-html[data-theme^="glass-"] .slant-btn-quiet:hover {
+html[data-theme^="glass-"] .slant-btn-quiet:hover::after {
   background: var(--surface-hover);
 }
 
@@ -960,45 +960,47 @@ html[data-theme^="glass-"] .hero-lead {
   opacity: 0.85;
 }
 
-/* Override hero buttons under Sheer Glass */
+/* Override hero buttons under Sheer Glass (paint-only, preserve slanted geometry) */
 html[data-theme^="glass-"] .hero-poster .slant-btn-bone {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-bg);
-  border: 1px solid var(--action-glass-border);
-  color: var(--action-glass-fg);
-  box-shadow: inset 0 1px 0 var(--action-glass-highlight), var(--action-glass-shadow);
+  color: var(--action-primary-text);
 }
 
-html[data-theme^="glass-"] .hero-poster .slant-btn-bone:hover {
-  background: linear-gradient(180deg, var(--action-glass-sheen), var(--action-glass-shade)), var(--action-glass-hover);
+html[data-theme^="glass-"] .hero-poster .slant-btn-bone::before {
+  background: var(--action-primary);
+}
+
+html[data-theme^="glass-"] .hero-poster .slant-btn-bone:hover::before {
+  background: var(--action-primary-hover);
+  opacity: 1;
 }
 
 html[data-theme^="glass-"] .hero-poster .slant-btn-orange {
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-control);
   color: var(--text-primary);
-  box-shadow: inset 0 1px 0 var(--glass-edge-highlight);
 }
 
-html[data-theme^="glass-"] .hero-poster .slant-btn-orange:hover {
+html[data-theme^="glass-"] .hero-poster .slant-btn-orange::before {
+  background: var(--border-control);
+}
+
+html[data-theme^="glass-"] .hero-poster .slant-btn-orange::after {
+  background: var(--surface-elevated);
+}
+
+html[data-theme^="glass-"] .hero-poster .slant-btn-orange:hover::before {
+  background: var(--border-control);
+}
+
+html[data-theme^="glass-"] .hero-poster .slant-btn-orange:hover::after {
   background: var(--surface-hover);
 }
 
 html[data-theme^="glass-"] .hero-poster .slant-btn-quiet {
   color: var(--text-primary);
-  background: transparent;
-  border: 1px solid transparent;
-  box-shadow: none;
   text-shadow: none;
-  font-family: var(--font-glass-ui);
-  font-weight: 600;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
 }
 
 html[data-theme^="glass-"] .hero-poster .slant-btn-quiet:hover {
-  opacity: 1;
-  background: var(--surface-hover);
-  border-color: var(--border-subtle);
+  opacity: 0.85;
 }
 
 /* Hero Surface Material Bar (shown only when a Glass theme is selected) */

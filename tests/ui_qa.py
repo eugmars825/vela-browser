@@ -66,6 +66,21 @@ MOCK_STATE = {
     "firefox_available": True,
     "firefox_path": "C:/Program Files/Mozilla Firefox/firefox.exe",
     "chrome_available": True,
+    "gecko_setup": {
+        "state": "ready",
+        "source": "managed",
+        "version": "140.0",
+        "progress_pct": 100,
+        "downloaded_bytes": 168844096,
+        "download_bytes": 168844096,
+        "installed_bytes": 555721053,
+        "installed_bytes_exact": False,
+        "update_pending_version": None,
+        "error_message": None,
+        "user_removed": False,
+        "separate_window_platform": False,
+        "window_notice_shown": False,
+    },
     "can_undo_migration": True,
     "os_name": "Windows",
     "mod_key": "Ctrl",
@@ -723,19 +738,25 @@ def main():
         # 6. Overlay QA (First-Start Welcome -> Home Page, All Tabs, Site Controls, Themes, Extensions, Import, RAM, Vault, History, Settings)
         page.set_viewport_size({"width": 1024, "height": 820})
         page.goto(f"{base}/overlay.html")
-        page.wait_for_selector("#w-launch")
+        page.wait_for_selector("#w-tour-next")
         assert page.get_attribute("html", "data-theme") == "dust-slant"
         assert page.get_attribute("html", "data-material") == "mica"
         assert "First-Time Setup" not in page.content(), "Welcome eyebrow pill should be removed (R-09)"
         assert page.locator("nav.ov-nav").count() == 0, "Welcome poster should hide the top bar"
         assert page.locator("#ov-close").count() == 1 and page.locator("main.ov-body").count() == 1
         assert page.locator("h1.poster-slogan").count() == 1
+        assert page.locator("#w-launch").count() == 0, "Step 0 Banner must NOT show #w-launch Start button"
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-core-firefox")
+        assert page.locator("#w-launch").count() == 0, "Step 1 must NOT show #w-launch Start button"
         page.click("#w-core-firefox")
         page.wait_for_timeout(60)
         assert page.get_attribute("#w-core-firefox", "aria-pressed") == "true"
         page.click("#w-core-chrome")
         page.wait_for_timeout(60)
         assert page.get_attribute("#w-core-chrome", "aria-pressed") == "true"
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 7 } })")
+        page.wait_for_selector("#w-launch")
         page.click("#w-launch")
         page.wait_for_selector("#home-search")
         assert page.locator(".ov-tab").count() == 0, "Start Page must not show the 8-tab bar"
@@ -926,15 +947,15 @@ def main():
         ov_click("#home-omni-drop [data-omni-url]", "navigate")
 
         # Welcome buttons
-        for sel, wait_sel in [
-            ("#w-themes-well", "#ct-save"),
-            ("#w-ext-well", "#ext-store-chrome-btn"),
-            ("#w-settings-well", "#set-url-loc"),
-            ("#w-mig-well", "#mig-scan"),
-            ("#w-open-tab", "#home-search"),
-            ("#w-migrate", "#mig-scan"),
+        for sel, wait_sel, w_step in [
+            ("#w-themes-well", "#ct-save", 0),
+            ("#w-ext-well", "#ext-store-chrome-btn", 0),
+            ("#w-settings-well", "#set-url-loc", 0),
+            ("#w-mig-well", "#mig-scan", 0),
+            ("#w-tour-import", "#mig-scan", 6),
+            ("#w-launch", "#home-search", 7),
         ]:
-            page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+            page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: 'welcome', step: {w_step} }} }})")
             page.wait_for_selector(sel)
             ov_click(sel)
             page.wait_for_selector(wait_sel)
@@ -1138,7 +1159,7 @@ def main():
         page.wait_for_selector("#mig-scan")
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         ov_click("#set-open-welcome")
-        page.wait_for_selector("#w-launch")
+        page.wait_for_selector("#w-tour-next")
 
         # Parity view buttons
         page.evaluate("window.__mockStateCopy.parity_report = { chrome: { engine: 'chrome', title: 'C', viewport_w: 600, viewport_h: 700, scroll_h: 900, dom_nodes: 42, images_broken: 0, images_total: 1, console_errors: 0 }, firefox: null }; window.__velaReceive({ event: 'state', data: window.__mockStateCopy }); window.__velaReceive({ event: 'view', data: { view: 'parity' } })")
@@ -1282,7 +1303,7 @@ def main():
         page.evaluate("document.documentElement.style.fontSize = ''")
 
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
-        page.wait_for_selector("#w-launch")
+        page.wait_for_selector("#w-tour-next")
         page.wait_for_timeout(80)
         ov_mob = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
         assert not ov_mob, "Horizontal overflow on 402x874 mobile viewport"
@@ -1316,7 +1337,7 @@ def main():
         assert hig_nav["navH"] <= 68, f"Expected compact mobile .ov-nav (<=68px), got {hig_nav}"
         assert hig_nav["closeW"] <= 52 and hig_nav["closeH"] >= 44 and page.locator(".ov-tab").count() == 0, f"Expected compact 44px icon close & zero .ov-tab clutter, got {hig_nav}"
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
-        page.wait_for_selector("#w-launch")
+        page.wait_for_selector("#w-tour-next")
         page.evaluate("document.documentElement.style.fontSize = '200%'")
         page.wait_for_timeout(60)
         ov_200 = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
@@ -1556,10 +1577,17 @@ def main():
                 assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
                 assert bad not in txt, f"Found Windows/stale copy leak '{bad}' on macOS {view_name}"
-        # Verify v0.3.5 macOS controls: Frosted/Solid materials, disabled Firefox, searchable shortcuts + live count, Touch ID vs Passkeys, What's New
+        # Verify v0.3.5 macOS controls: 4 native glass materials, Gecko always enabled (zero Not installed/Rescan), searchable shortcuts + live count, Touch ID vs Passkeys, What's New
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-startup")
-        assert page.is_disabled("#set-core-firefox"), "Expected #set-core-firefox disabled when firefox_available is False"
+        assert not page.is_disabled("#set-core-firefox"), "Expected #set-core-firefox ALWAYS enabled even when firefox_available is False"
+        assert page.locator("#set-rescan-ff").count() == 0, "Forbidden #set-rescan-ff must be removed"
+        assert page.locator("#set-dock-mode").count() == 0, "Windows-only #set-dock-mode must be hidden on macOS"
+        assert page.locator("#set-gecko-window-note").count() == 1, "Expected separate-window note on macOS"
+        ov_txt_mac = page.inner_text("#ov")
+        for forbidden in ("Firefox Core", "Not installed", "powered by"):
+            assert forbidden.lower() not in ov_txt_mac.lower(), f"Forbidden copy {forbidden!r} found on macOS Settings"
+        assert "Gecko" in ov_txt_mac and "Uses the Mozilla Firefox browser." in ov_txt_mac
         assert page.locator("#sc-search").count() == 1, "Expected searchable #sc-search in Settings"
         assert page.locator("[data-sc-action]").count() >= 30, "Expected 30+ rebindable shortcuts"
         assert "Passkeys (WebAuthn Platform Authenticator)" in page.inner_text("#ov"), "Expected separate Passkeys row"
@@ -1579,7 +1607,7 @@ def main():
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-startup")
         assert "iCloud Sync" not in page.inner_text("#ov"), "iCloud Sync & Handoff must be hidden on Windows"
-        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 7 } })")
         page.wait_for_selector("#w-auto-updates")
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-open-vault")
@@ -1630,23 +1658,158 @@ def main():
         page.wait_for_selector("#ov-close")
         page.wait_for_timeout(25)
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ov_json} }})")
-        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
-        page.wait_for_selector("#w-tour-card")
-        assert "Step 1 of 4" in page.inner_text("#w-tour-card"), "Expected Welcome tour Step 1 of 4"
+        # 8-step single-screen Welcome flow: Banner > 1 > 2 > 3 > 4 > 5 > 6 > Start (zero-shake pinned Next/Start)
+        def assert_welcome_fits(step_lbl):
+            dims = page.evaluate("""() => {
+              const body = document.querySelector('.ov-body');
+              const vp = document.getElementById('welcome-viewport');
+              return {
+                sh: body ? body.scrollHeight : document.documentElement.scrollHeight,
+                vpOverflow: vp ? vp.scrollHeight > vp.clientHeight + 2 : false,
+                ov: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                animIn: document.querySelectorAll('.welcome-stage .animate-in').length,
+              };
+            }""")
+            assert dims["sh"] <= 860 and not dims["ov"] and not dims["vpOverflow"] and dims["animIn"] == 0, f"Welcome {step_lbl} layout/anim check failed at 1024x820: {dims}"
+
+        def assert_cta_locked(btn_id, label):
+            chk = page.evaluate(f"""() => {{
+              const s = document.querySelector('.welcome-stage');
+              const b = document.getElementById({json.dumps(btn_id)});
+              if (!s || !b) return {{ ok: false, reason: 'missing element' }};
+              const r = b.getBoundingClientRect();
+              const base = window.__wBaseRect;
+              const dx = Math.abs(r.x - base.x);
+              const dy = Math.abs(r.y - base.y);
+              const dw = Math.abs(r.width - base.width);
+              const dh = Math.abs(r.height - base.height);
+              return {{ ok: s === window.__wShellRef && dx <= 0.5 && dy <= 0.5 && dw <= 0.5 && dh <= 0.5, sameShell: s === window.__wShellRef, dx, dy, dw, dh, r: r.toJSON(), base }};
+            }}""")
+            assert chk["ok"], f"Welcome CTA shifted at {label}: {chk}"
+
+        welcome_gecko_mac = {
+            **json.loads(mac_ov_json),
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "source": "managed", "download_bytes": 168844096, "installed_bytes": 555721053, "user_removed": False},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(welcome_gecko_mac)} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 0 } })")
+        page.wait_for_selector("#w-tour-next")
+        page.evaluate("window.__wShellRef = document.querySelector('.welcome-stage'); window.__wBaseRect = document.getElementById('w-tour-next').getBoundingClientRect().toJSON();")
+        assert page.inner_text("#w-gecko-size").strip() == "Vela also sets up Gecko (169 MB download, about 556 MB on disk). Uses the Mozilla Firefox browser."
+        assert page.locator("#w-launch").count() == 0, "Step 0 must not show #w-launch"
+        assert page.locator("[data-tour-dot]").count() == 8, "Expected 8 welcome dots"
+        assert_welcome_fits("Banner")
+        # Skip guard works on Step 0 without shifting #w-tour-next
         page.click("#w-tour-skip")
         page.wait_for_selector("#w-tour-keep")
-        assert "End the quick tour?" in page.inner_text("#w-tour-card")
+        assert "End the quick tour?" in page.inner_text(".tour-confirm")
+        assert_cta_locked("w-tour-next", "Step 0 Skip Confirm Open")
         page.click("#w-tour-keep")
         assert page.locator("#w-tour-keep").count() == 0
+        assert_cta_locked("w-tour-next", "Step 0 Skip Confirm Closed")
+        # Step 1: Two Engines, Zero Bloat
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-core-firefox")
+        assert "1 of 6" in page.inner_text(".welcome-step-top")
+        assert page.locator("#w-launch").count() == 0
+        assert not page.is_disabled("#w-core-firefox")
+        assert "13.2 4.2" not in page.inner_html("#w-core-firefox")
+        assert "169 MB download, about 556 MB on disk" in page.inner_text("#w-gecko-size")
+        assert page.evaluate("() => Boolean(document.querySelector('#w-core-chrome svg polygon'))"), "Expected WebKit compass on macOS Step 1"
+        assert_welcome_fits("Step 1")
+        assert_cta_locked("w-tour-next", "Step 1")
+        # Step 2: Find Anything Fast
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-try-cmd")
+        assert page.locator("#w-try-mini").count() == 1
+        assert page.locator("#w-launch").count() == 0
+        assert_welcome_fits("Step 2")
+        assert_cta_locked("w-tour-next", "Step 2")
+        # Step 3: Spaces, Split View & Notes
+        page.click("#w-tour-next")
+        page.wait_for_selector(".welcome-pillars")
+        assert page.locator(".welcome-pillar").count() == 3
+        assert page.locator("#w-launch").count() == 0
+        assert_welcome_fits("Step 3")
+        assert_cta_locked("w-tour-next", "Step 3")
+        # Step 4: Privacy Shield & Local Vault
+        page.click("#w-tour-next")
+        page.wait_for_selector("#w-tour-settings")
+        assert page.locator("#w-launch").count() == 0
+        assert_welcome_fits("Step 4")
+        assert_cta_locked("w-tour-next", "Step 4")
+        # Step 5: Pick Your Look & Size (5 themes + zoom stepper + zero-shake slanted buttons across all 5 themes)
         page.click("#w-tour-next")
         page.wait_for_selector("#w-tour-zoom-in")
-        assert "Step 2 of 4" in page.inner_text("#w-tour-card")
+        assert page.locator("[data-tour-theme]").count() == 5, "Expected 5 theme chips on Step 5"
+        assert page.locator("#w-launch").count() == 0
+        assert_welcome_fits("Step 5")
+        assert_cta_locked("w-tour-next", "Step 5")
+        page.wait_for_function("() => document.documentElement.dataset.motionReady === 'true'")
+        def measure_step5():
+            return page.evaluate("""() => {
+              const out = { chips: {}, title: null, cta: null };
+              for (const b of document.querySelectorAll('[data-tour-theme]')) {
+                const r = b.getBoundingClientRect();
+                const ps = getComputedStyle(b, '::before');
+                const cs = getComputedStyle(b);
+                out.chips[b.dataset.tourTheme] = {
+                  x: r.x, y: r.y, w: r.width, h: r.height,
+                  clip: ps.clipPath || ps.webkitClipPath || '',
+                  bg: ps.backgroundColor,
+                  fg: cs.color,
+                  active: b.classList.contains('active'),
+                };
+              }
+              const tr = document.querySelector('.welcome-step-title')?.getBoundingClientRect();
+              if (tr) out.title = { x: tr.x, y: tr.y, w: tr.width, h: tr.height };
+              const cr = document.querySelector('.welcome-nav-cta')?.getBoundingClientRect();
+              if (cr) out.cta = { x: cr.x, y: cr.y, w: cr.width, h: cr.height };
+              return out;
+            }""")
+        theme_cycle = ["dust-slant", "glass-dark", "glass-light", "night-sky", "warm-paper", "dust-slant"]
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': 'dust-slant'}})} }})")
+        page.wait_for_timeout(560)
+        base_s5 = measure_step5()
+        for th in theme_cycle[1:]:
+            page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': th, 'window_material': 'mica'}})} }})")
+            page.wait_for_timeout(560)
+            cur_s5 = measure_step5()
+            for key, b_rect in base_s5["chips"].items():
+                c_rect = cur_s5["chips"][key]
+                delta = max(abs(c_rect["x"] - b_rect["x"]), abs(c_rect["y"] - b_rect["y"]), abs(c_rect["w"] - b_rect["w"]), abs(c_rect["h"] - b_rect["h"]))
+                assert delta <= 0.5, f"Step 5 chip {key} drifted {delta:.2f}px under {th}: {b_rect} vs {c_rect}"
+                assert "polygon(" in c_rect["clip"], f"Step 5 chip {key} lost slant clip-path under {th}: {c_rect['clip']}"
+            for nm in ("title", "cta"):
+                b_r, c_r = base_s5[nm], cur_s5[nm]
+                assert b_r and c_r, f"Missing {nm} on Step 5 under {th}"
+                delta = max(abs(c_r["x"] - b_r["x"]), abs(c_r["y"] - b_r["y"]), abs(c_r["w"] - b_r["w"]), abs(c_r["h"] - b_r["h"]))
+                assert delta <= 0.5, f"Step 5 {nm} drifted {delta:.2f}px under {th}: {b_r} vs {c_r}"
+            if th in ("glass-dark", "glass-light"):
+                act_chip = next((v for v in cur_s5["chips"].values() if v["active"]), None)
+                assert act_chip, f"No active theme chip on Step 5 under {th}"
+                assert act_chip["bg"] == "rgb(255, 75, 10)", f"Expected #ff4b0a active chip under {th}, got {act_chip['bg']}"
+                assert act_chip["fg"] == "rgb(10, 10, 10)", f"Expected #0a0a0a active chip text under {th}, got {act_chip['fg']}"
+        checks.append("zero-shake Step 5 (#242): all 5 theme chips, title & CTA <=0.5px drift, polygon() slant preserved, #ff4b0a/#0a0a0a active on glass")
+        # Step 6: Bring Your Old Browser & Shortcuts
         page.click("#w-tour-next")
         page.wait_for_selector("#w-tour-import")
+        assert page.locator(".tour-kbd-grid .tour-kbd-item").count() == 6
+        assert page.locator("#w-launch").count() == 0
+        assert_welcome_fits("Step 6")
+        assert_cta_locked("w-tour-next", "Step 6")
+        # Step 7: Start (final page ONLY, exact same pixel rect as Next!)
         page.click("#w-tour-next")
-        page.wait_for_selector("#w-tour-finish")
-        assert "Step 4 of 4" in page.inner_text("#w-tour-card")
-        assert page.locator("#w-tour-skip").count() == 0, "Expected Skip Tour hidden on Step 4"
+        page.wait_for_selector("#w-launch")
+        assert page.locator("#w-launch").count() == 1
+        assert page.locator("#w-auto-updates").count() == 1
+        assert page.locator("#w-tour-skip").count() == 0, "Expected Skip hidden on Step 7"
+        assert_welcome_fits("Start")
+        assert_cta_locked("w-launch", "Step 7 Start")
+        page.evaluate("window.__posted = []")
+        page.click("#w-launch")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "complete_onboarding" for m in page.evaluate("window.__posted"))
 
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-search")
@@ -1780,7 +1943,7 @@ def main():
         assert not page.evaluate(has_chrome_spoke_js("#set-core-chrome")), "Settings #set-core-chrome showed Chrome spoke icon on macOS"
         assert page.evaluate(has_webkit_compass_js("#set-core-chrome")), "Settings #set-core-chrome missing WebKit compass SVG on macOS"
 
-        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome' } })")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 1 } })")
         page.wait_for_selector("#w-core-chrome")
         assert not page.evaluate(has_chrome_spoke_js("#w-core-chrome")), "Welcome #w-core-chrome showed Chrome spoke icon on macOS"
         assert page.evaluate(has_webkit_compass_js("#w-core-chrome")), "Welcome #w-core-chrome missing WebKit compass SVG on macOS"
@@ -1804,7 +1967,8 @@ def main():
               theme: 'dust-slant',
               window_material: 'solid',
               results: [
-                { kind: 'tab', engine: 'chrome', title: 'MDN Docs', subtitle: 'chrome · https://developer.mozilla.org/', url: 'https://developer.mozilla.org/' }
+                { kind: 'tab', engine: 'chrome', title: 'MDN Docs', subtitle: 'chrome · https://developer.mozilla.org/', url: 'https://developer.mozilla.org/' },
+                { kind: 'tab', engine: 'firefox', title: 'Example Gecko', subtitle: 'firefox · https://example.com/', url: 'https://example.com/' }
               ]
             }
           });
@@ -1814,6 +1978,9 @@ def main():
         assert page.evaluate(has_webkit_compass_js(".cmd-item[data-idx='0']")), "Command Bar missing WebKit compass SVG on macOS"
         first_sub = page.inner_text(".cmd-item[data-idx='0'] .cmd-item-sub")
         assert first_sub.startswith("webkit · "), f"Expected 'webkit · ' subtitle, got {first_sub!r}"
+        second_sub = page.inner_text(".cmd-item[data-idx='1'] .cmd-item-sub")
+        assert second_sub.startswith("gecko · "), f"Expected 'gecko · ' subtitle, got {second_sub!r}"
+        assert "13.2 4.2" not in page.inner_html(".cmd-item[data-idx='1']"), "Old fox-swirl SVG path found in Command Bar Gecko icon"
         page.fill("#cmd-input", ">")
         page.wait_for_timeout(30)
         cmd_titles = page.evaluate("[...document.querySelectorAll('.cmd-item-title')].map(el => el.textContent)")
@@ -1821,10 +1988,255 @@ def main():
         assert any("⌥⌘I" in t for t in cmd_titles), f"Expected F12 mapped to ⌥⌘I on macOS: {cmd_titles}"
         assert any("⌘+" in t for t in cmd_titles), f"Expected Ctrl+ mapped to ⌘+ on macOS: {cmd_titles}"
         assert any("⌥+" in t for t in cmd_titles), f"Expected Alt+ mapped to ⌥+ on macOS: {cmd_titles}"
-        assert not any("Compare " in t for t in cmd_titles), f"Expected compare_cores/parity hidden when firefox_available=false: {cmd_titles}"
-        assert not any("Switch Active Tab Core" in t for t in cmd_titles), f"Expected switch_engine hidden when firefox_available=false: {cmd_titles}"
-        assert "Split View" in cmd_titles and not any("Split View (" in t for t in cmd_titles), f"Expected plain 'Split View' when firefox_available=false: {cmd_titles}"
-        checks.append("macos webkit icon & commandbar: compass SVG + webkit subtitle + ^⌘F/⌥⌘I/⌘+/⌥+ + firefox_available=false hiding OK")
+        assert any("Compare WebKit vs Gecko Split" in t for t in cmd_titles), f"Expected compare_cores kept visible: {cmd_titles}"
+        assert any("Switch Active Tab Core" in t for t in cmd_titles), f"Expected switch_engine kept visible: {cmd_titles}"
+        assert any("Split View (WebKit + Gecko)" in t for t in cmd_titles), f"Expected dual-core Split View kept visible: {cmd_titles}"
+        checks.append("macos webkit icon & commandbar: compass SVG + webkit/gecko subtitles + ^⌘F/⌥⌘I/⌘+/⌥+ + dual-core actions always visible OK")
+
+        # macOS native-glass (NSVisualEffectView) 4 materials, copy, status pill & contrast check (#251/#264)
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        mac_ng_json = json.dumps({
+            **MOCK_STATE,
+            "os_name": "macOS",
+            "mod_key": "⌘",
+            "supports_native_glass": True,
+            "settings": {**MOCK_STATE["settings"], "theme": "glass-dark", "window_material": "acrylic"},
+        })
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ng_json} }})")
+        page.wait_for_timeout(560)
+        assert page.get_attribute("html", "data-native-glass") == "true", "Expected data-native-glass='true' on macOS native glass"
+        expected_mac_mats = ["mica", "mica-alt", "acrylic", "solid"]
+        expected_mac_labels = ["Under Window", "Sidebar", "Frosted", "Solid"]
+        for view_name in ("themes", "settings"):
+            page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: '{view_name}' }} }})")
+            page.wait_for_timeout(40)
+            ng_txt = page.inner_text("#ov")
+            for bad in ("Win11 DWM", "Windows 11 DWM", "Mica Alt", "Mica"):
+                assert bad not in ng_txt, f"Windows copy {bad!r} leaked on macOS native glass {view_name}"
+            if view_name == "themes":
+                assert page.inner_text("#material-status-pill").strip() == "macOS Glass Active", f"Expected 'macOS Glass Active' pill, got {page.inner_text('#material-status-pill')!r}"
+                mat_ids = page.evaluate("[...document.querySelectorAll('[data-pick-material]')].map(b => b.dataset.pickMaterial)")
+                assert mat_ids == expected_mac_mats, f"Expected 4 native macOS materials on Themes, got {mat_ids}"
+                mat_names = page.evaluate("[...document.querySelectorAll('[data-pick-material] strong')].map(el => el.textContent.trim())")
+                assert mat_names == expected_mac_labels, f"Expected {expected_mac_labels} on macOS Themes, got {mat_names}"
+                assert "native macOS vibrancy" in ng_txt, "Expected macOS vibrancy copy on Themes"
+                for mid in expected_mac_mats:
+                    page.evaluate("window.__posted = []")
+                    page.click(f'[data-pick-material="{mid}"]')
+                    page.wait_for_timeout(20)
+                    posted = page.evaluate("window.__posted")
+                    assert any(m.get("action") == "set_window_material" and m.get("material") == mid for m in posted), f"Clicking macOS material {mid} did not post set_window_material"
+                    page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'os_name': 'macOS', 'mod_key': '⌘', 'supports_native_glass': True, 'settings': {**MOCK_STATE['settings'], 'theme': 'glass-dark', 'window_material': mid}})} }})")
+                    page.wait_for_timeout(30)
+                    assert page.get_attribute("html", "data-material") == mid, f"Expected data-material={mid!r} on macOS"
+                page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ng_json} }})")
+                page.wait_for_timeout(560)
+                ng_aud = page.evaluate(audit_js)
+                assert not ng_aud["fails"], f"Contrast fail on macOS native glass Themes: {ng_aud['fails'][:5]}"
+            else:
+                page.click("#set-window-material")
+                page.wait_for_timeout(30)
+                mat_opts = page.evaluate("[...document.querySelectorAll('.glass-menu [role=\"option\"]')].map(b => b.textContent.trim())")
+                assert mat_opts == expected_mac_labels, f"Expected {expected_mac_labels} in macOS Settings, got {mat_opts}"
+                page.keyboard.press("Escape")
+                assert "native macOS vibrancy" in ng_txt, "Expected macOS vibrancy copy on Settings"
+                ng_aud = page.evaluate(audit_js)
+                assert not ng_aud["fails"], f"Contrast fail on macOS native glass Settings: {ng_aud['fails'][:5]}"
+        checks.append("macos native glass (#251/#264): 4 materials (Under Window/Sidebar/Frosted/Solid), data-material sync, 0 Mica/DWM copy, contrast PASS")
+
+        # macOS-only night-sky native frosted glass check (#256) vs Windows opaque night-sky
+        mac_ns_json = json.dumps({
+            **MOCK_STATE,
+            "os_name": "macOS",
+            "mod_key": "⌘",
+            "supports_native_glass": True,
+            "settings": {**MOCK_STATE["settings"], "theme": "night-sky", "window_material": "acrylic"},
+        })
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ns_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'themes' } })")
+        page.wait_for_timeout(560)
+        ns_mac = page.evaluate("""() => {
+          const pill = document.getElementById('material-status-pill')?.innerText.trim();
+          const bodyBg = getComputedStyle(document.body).backgroundColor;
+          const shellBg = getComputedStyle(document.querySelector('.ov-shell')).backgroundColor;
+          const chips = [...document.querySelectorAll('.slant-chip')].map(el => {
+            const r = el.getBoundingClientRect();
+            const ps = getComputedStyle(el, '::before');
+            return { x: r.x, y: r.y, w: r.width, h: r.height, clip: ps.clipPath || ps.webkitClipPath || '' };
+          });
+          return { pill, bodyBg, shellBg, chips, txt: document.getElementById('ov').innerText };
+        }""")
+        assert ns_mac["pill"] == "macOS Glass Active", f"Expected 'macOS Glass Active' on macOS night-sky, got {ns_mac['pill']!r}"
+        assert ns_mac["bodyBg"] == "rgba(0, 0, 0, 0)", f"Expected transparent body bg on macOS night-sky, got {ns_mac['bodyBg']}"
+        assert ns_mac["shellBg"] == "rgba(0, 0, 0, 0)", f"Expected transparent .ov-shell bg on macOS night-sky, got {ns_mac['shellBg']}"
+        assert "Midnight navy frosted glass with native macOS vibrancy" in ns_mac["txt"]
+        assert ns_mac["chips"] and all("polygon(" in c["clip"] for c in ns_mac["chips"]), f"Expected polygon() chips on macOS night-sky: {ns_mac['chips']}"
+        ns_mac_aud = page.evaluate(audit_js)
+        assert not ns_mac_aud["fails"], f"Contrast fail on macOS night-sky native glass Themes: {ns_mac_aud['fails'][:5]}"
+        # Switch macOS night-sky to solid and verify zero-shake on slanted chips
+        mac_ns_solid = json.dumps({
+            **MOCK_STATE,
+            "os_name": "macOS",
+            "mod_key": "⌘",
+            "supports_native_glass": True,
+            "settings": {**MOCK_STATE["settings"], "theme": "night-sky", "window_material": "solid"},
+        })
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {mac_ns_solid} }})")
+        page.wait_for_timeout(560)
+        ns_mac_sol = page.evaluate("""() => [...document.querySelectorAll('.slant-chip')].map(el => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        })""")
+        assert len(ns_mac_sol) == len(ns_mac["chips"])
+        for a, b in zip(ns_mac["chips"], ns_mac_sol):
+            d = max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"]), abs(a["w"] - b["w"]), abs(a["h"] - b["h"]))
+            assert d <= 0.5, f"macOS night-sky chip drifted {d:.2f}px on acrylic->solid: {a} vs {b}"
+        # Confirm Windows night-sky stays opaque with Solid / Fallback pill (100% untouched)
+        win_ns_json = json.dumps({
+            **MOCK_STATE,
+            "os_name": "Windows",
+            "mod_key": "Ctrl",
+            "supports_native_glass": True,
+            "settings": {**MOCK_STATE["settings"], "theme": "night-sky", "window_material": "mica"},
+        })
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {win_ns_json} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'themes' } })")
+        page.wait_for_timeout(560)
+        ns_win = page.evaluate("""() => ({
+          pill: document.getElementById('material-status-pill')?.innerText.trim(),
+          bodyBg: getComputedStyle(document.body).backgroundColor,
+          shellBg: getComputedStyle(document.querySelector('.ov-shell')).backgroundColor,
+          txt: document.getElementById('ov').innerText,
+        })""")
+        assert ns_win["pill"] == "Solid / Fallback", f"Expected 'Solid / Fallback' on Windows night-sky, got {ns_win['pill']!r}"
+        assert ns_win["bodyBg"] == "rgb(16, 19, 28)", f"Expected opaque #10131c body bg on Windows night-sky, got {ns_win['bodyBg']}"
+        assert ns_win["shellBg"] == "rgb(16, 19, 28)", f"Expected opaque #10131c .ov-shell bg on Windows night-sky, got {ns_win['shellBg']}"
+        assert "Deep charcoal navy cardstock" in ns_win["txt"]
+        checks.append("macos night-sky glass (#256): macOS transparent + 'macOS Glass Active' + polygon() <=0.5px + AA; Windows opaque 'Solid / Fallback'")
+
+        # Task 2 Gecko Pre-Set UI QA: dynamic Welcome line, gecko_preparing states, Settings Remove visibility, Linux hide Docking Mode
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        # 1) Welcome dynamic two-size line (macOS managed bytes -> 169 MB / 556 MB)
+        gecko_mac_managed = {
+            **MOCK_STATE, "os_name": "macOS", "mod_key": "⌘", "firefox_available": False,
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "source": "managed", "download_bytes": 168844096, "installed_bytes": 555721053, "user_removed": False, "separate_window_platform": True},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_mac_managed)} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 1 } })")
+        page.wait_for_selector("#w-gecko-size")
+        assert page.inner_text("#w-gecko-size").strip() == "Vela also sets up Gecko (169 MB download, about 556 MB on disk). Uses the Mozilla Firefox browser."
+        assert not page.is_disabled("#w-core-firefox"), "Welcome Gecko button must always be enabled"
+        assert "13.2 4.2" not in page.inner_html("#w-core-firefox"), "Old fox-swirl path found in Welcome Gecko icon"
+        # 2) Welcome system source -> 0 MB extra disk space
+        gecko_system = {
+            **MOCK_STATE, "gecko_setup": {**MOCK_STATE["gecko_setup"], "source": "system", "state": "ready", "version": "139.0"},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_system)} }})")
+        assert "0 MB extra disk space" in page.inner_text("#w-gecko-size")
+        # 3) Welcome user_removed -> no auto-setup claim
+        gecko_removed = {
+            **MOCK_STATE, "gecko_setup": {**MOCK_STATE["gecko_setup"], "source": "none", "state": "removed", "user_removed": True},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_removed)} }})")
+        rem_line = page.inner_text("#w-gecko-size")
+        assert "on demand" in rem_line and "also sets up" not in rem_line.lower()
+        # 4) gecko_preparing: downloading 45% + progressbar
+        gp_dl = {
+            **MOCK_STATE, "os_name": "macOS", "mod_key": "⌘",
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "state": "downloading", "progress_pct": 45, "downloaded_bytes": 76000000, "download_bytes": 168844096},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'view', data: {{ view: 'gecko_preparing', snapshot: {json.dumps(gp_dl)} }} }})")
+        page.wait_for_selector("#gecko-preparing-card")
+        assert "Preparing Gecko... 45%" in page.inner_text("#gp-status")
+        assert page.get_attribute("[role='progressbar']", "aria-valuenow") == "45"
+        # 5) gecko_preparing: paused_metered -> Download anyway posts override_metered: true
+        gp_met = {
+            **MOCK_STATE, "os_name": "macOS", "mod_key": "⌘",
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "state": "paused_metered", "progress_pct": 12, "download_bytes": 168844096},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gp_met)} }})")
+        assert "Download anyway" in page.inner_text("#gp-retry")
+        page.evaluate("window.__posted = []")
+        page.click("#gp-retry")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "gecko_retry_setup" and m.get("override_metered") is True for m in page.evaluate("window.__posted"))
+        # 6) gecko_preparing: error -> real error + Retry + Open in WebKit instead
+        gp_err = {
+            **MOCK_STATE, "os_name": "macOS", "mod_key": "⌘",
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "state": "error", "error_message": "Disk read failed during unpack"},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gp_err)} }})")
+        assert "Disk read failed during unpack" in page.inner_text("#gp-status")
+        page.evaluate("window.__posted = []")
+        page.click("#gp-retry")
+        page.click("#gp-open-primary")
+        page.wait_for_timeout(15)
+        gp_msgs = page.evaluate("window.__posted")
+        assert any(m.get("action") == "gecko_retry_setup" and m.get("override_metered") is False for m in gp_msgs)
+        assert any(m.get("action") == "gecko_open_in_primary" for m in gp_msgs)
+        # 6b) gecko_preparing: removed + user_removed -> explicit "Set up Gecko", NO progressbar (#273 P1-1)
+        gp_rem = {
+            **MOCK_STATE, "os_name": "macOS", "mod_key": "⌘",
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "source": "none", "state": "removed", "user_removed": True, "download_bytes": 168844096},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gp_rem)} }})")
+        assert page.locator("[role='progressbar']").count() == 0, "Expected no progressbar when Gecko copy removed"
+        assert "Set up Gecko" in page.inner_text("#gp-retry"), f"Expected 'Set up Gecko' button, got {page.inner_text('#gp-retry')!r}"
+        assert "gecko copy removed" in page.inner_text("#gecko-preparing-card").lower()
+        # 7) Settings Remove button: visible for managed, HIDDEN for system and source=none/offline; Set up Gecko shown when removed
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_mac_managed)} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-gecko-remove")
+        page.evaluate("window.__posted = []")
+        page.click("#set-gecko-remove")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "gecko_remove_managed" for m in page.evaluate("window.__posted"))
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_system)} }})")
+        page.wait_for_timeout(20)
+        assert page.locator("#set-gecko-remove").count() == 0, "Remove button must be hidden for system Firefox!"
+        gecko_none_offline = {
+            **MOCK_STATE, "gecko_setup": {**MOCK_STATE["gecko_setup"], "source": "none", "state": "offline", "user_removed": False},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_none_offline)} }})")
+        page.wait_for_timeout(20)
+        assert page.locator("#set-gecko-remove").count() == 0, "Remove button must be hidden when source=none, state=offline!"
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gp_rem)} }})")
+        page.wait_for_timeout(20)
+        assert page.locator("#set-gecko-remove").count() == 0, "Remove button must be hidden when state=removed!"
+        assert "Set up Gecko" in page.inner_text("#set-gecko-retry"), f"Expected #set-gecko-retry 'Set up Gecko' when removed, got {page.inner_text('#set-gecko-retry')!r}"
+        # 7b) peek.js & mini.js render 'gecko' with .pill-tag.firefox when engine='gecko' (#273 P1-2)
+        for pg_name, ev_name, bar_sel in [("peek.html", "peek_info", "#peek-bar"), ("mini.html", "mini_info", "#mini-bar")]:
+            page.goto(f"{base}/{pg_name}")
+            page.wait_for_selector(bar_sel)
+            page.evaluate(f"window.__velaReceive({{ event: '{ev_name}', data: {{ url: 'https://example.com/', engine: 'gecko', os_name: 'macOS', theme: 'dust-slant', window_material: 'solid' }} }})")
+            page.wait_for_timeout(25)
+            pill_el = page.locator(f"{bar_sel} .pill-tag.firefox")
+            assert pill_el.count() == 1, f"Expected .pill-tag.firefox on {pg_name} for engine='gecko'"
+            assert pill_el.inner_text().strip().lower() == "gecko", f"Expected 'gecko' label on {pg_name}, got {pill_el.inner_text()!r}"
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        # 8) Linux Settings hides Docking Mode (Embed) and shows separate-window note
+        gecko_linux = {
+            **MOCK_STATE, "os_name": "Linux", "mod_key": "Ctrl",
+            "gecko_setup": {**MOCK_STATE["gecko_setup"], "separate_window_platform": True},
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps(gecko_linux)} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-gecko-window-note")
+        assert page.locator("#set-dock-mode").count() == 0, "Windows-only #set-dock-mode must be hidden on Linux"
+        assert "separate window on Linux" in page.inner_text("#set-gecko-window-note")
+        # 9) Settings search 'gecko' matches Browser Core, Routing, Extensions, Memory
+        page.fill("#set-search", "gecko")
+        page.wait_for_timeout(25)
+        g_txt = page.inner_text("#settings-pane").lower()
+        for sect in ("browser core", "core traffic control", "extensions", "memory"):
+            assert sect in g_txt, f"Settings search 'gecko' missed {sect!r}"
+        page.fill("#set-search", "")
+        checks.append("gecko pre-set ui: dynamic Welcome sizes (169/556, 0 MB system, removed) + gecko_preparing (downloading/metered/error) + Remove visibility + Linux window note + search OK")
 
         page.set_viewport_size({"width": 1024, "height": 820})
         page.goto(f"{base}/overlay.html")
@@ -1833,8 +2245,36 @@ def main():
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector(".settings-rail")
 
-        # Narrow window (640x820): select Memory at desktop width FIRST, then resize down
+        # Desktop: verify #set-search lives inside .settings-sidebar (NOT #settings-main), above General
         page.set_viewport_size({"width": 1120, "height": 820})
+        rail_search_chk = page.evaluate("""() => {
+          const inp = document.getElementById('set-search');
+          const sidebar = document.querySelector('.settings-sidebar');
+          const mainEl = document.getElementById('settings-main');
+          const generalBtn = document.querySelector("[data-set-cat='set-sec-general']");
+          const sr = inp.closest('.settings-rail-search').getBoundingClientRect();
+          const gr = generalBtn.getBoundingClientRect();
+          const mr = mainEl.getBoundingClientRect();
+          return {
+            inSidebar: Boolean(sidebar && sidebar.contains(inp)),
+            notInMain: Boolean(mainEl && !mainEl.contains(inp)),
+            aboveGeneral: sr.bottom <= gr.top + 2,
+            leftOfMain: sr.right <= mr.left + 2,
+            sr: sr.toJSON(), gr: gr.toJSON(), mr: mr.toJSON()
+          };
+        }""")
+        assert rail_search_chk["inSidebar"] and rail_search_chk["notInMain"] and rail_search_chk["aboveGeneral"] and rail_search_chk["leftOfMain"], f"Settings rail search placement failed: {rail_search_chk}"
+
+        # Scroll-spy: click Shortcuts, wait >200ms guard, scroll back to top, confirm General reactivates
+        page.click("[data-set-cat='set-sec-shortcuts']")
+        page.wait_for_timeout(250)
+        assert "active" in (page.get_attribute("[data-set-cat='set-sec-shortcuts']", "class") or "")
+        page.evaluate("() => { const m = document.getElementById('settings-main'); m.scrollTop = 0; m.dispatchEvent(new Event('scroll')); }")
+        page.wait_for_timeout(20)
+        spy_active = page.evaluate("[...document.querySelectorAll('.settings-cat-btn.active')].map(b => b.dataset.setCat)")
+        assert spy_active == ["set-sec-general"], f"Scroll-spy failed to reactivate General at top: {spy_active}"
+
+        # Narrow window (640x820): select Memory at desktop width FIRST, then resize down
         page.click("[data-set-cat='ram']")
         page.wait_for_selector("#ram-trim-all")
         page.set_viewport_size({"width": 640, "height": 820})
@@ -1842,18 +2282,21 @@ def main():
         narrow_chk = page.evaluate("""() => {
           const r = document.querySelector('.settings-rail');
           const b = r.querySelector("[data-set-cat='ram']");
+          const inp = document.getElementById('set-search');
+          const sWrap = inp.closest('.settings-rail-search').getBoundingClientRect();
           const rr = r.getBoundingClientRect();
           const br = b.getBoundingClientRect();
           return {
             dir: getComputedStyle(r).flexDirection,
             visible: br.left >= rr.left - 2 && br.right <= rr.right + 2,
+            searchAboveRail: sWrap.height >= 28 && sWrap.bottom <= rr.top + 2,
             noOv: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
-            rr, br
+            rr, br, sWrap
           };
         }""")
-        assert narrow_chk["dir"] == "row" and narrow_chk["visible"] and narrow_chk["noOv"], f"Narrow Settings rail check failed: {narrow_chk}"
+        assert narrow_chk["dir"] == "row" and narrow_chk["visible"] and narrow_chk["searchAboveRail"] and narrow_chk["noOv"], f"Narrow Settings rail check failed: {narrow_chk}"
         page.set_viewport_size({"width": 1024, "height": 820})
-        checks.append("settings unified rail: General>Themes>Extensions>Memory>Privacy>Back>X + rail stability + scroll memory + search + narrow row OK")
+        checks.append("settings unified rail: search in left rail + scroll-spy + General>Themes>Extensions>Memory>Privacy>Back>X + rail stability + scroll memory + search + narrow row OK")
 
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home', focus_search: false } })")
         page.wait_for_selector("#home-search")
@@ -1889,7 +2332,115 @@ def main():
         page.wait_for_timeout(25)
         b24_back = page.evaluate("() => ({ badge: document.querySelector('.space-badge')?.textContent || '', footer: document.querySelector('.home-mem-strip')?.textContent || '', val: document.getElementById('home-search')?.value || '', focused: document.activeElement?.id === 'home-search' })")
         assert "Personal" in b24_back["badge"] and "Default Profile" in b24_back["footer"] and b24_back["val"] == "space draft" and b24_back["focused"], f"B-24 failed restoring Personal on Home: {b24_back}"
-        checks.append("welcome tutorial + zigzag ux: 4-step tour + misclick guard + Settings search + Browse picker + Home no-steal focus + B-24 space switch OK")
+        checks.append("welcome tutorial + zigzag ux: 8-step tour + misclick guard + Settings search + Browse picker + Home no-steal focus + B-24 space switch OK")
+
+        # Windows header alignment: .sb-poster-strip and .topbar-root bottom hairlines + icon vertical centers match at 38px
+        win_align_state = json.dumps({**MOCK_STATE, "os_name": "Windows", "mod_key": "Ctrl", "sidebar_mini": False})
+        page.set_viewport_size({"width": 256, "height": 820})
+        page.goto(f"{base}/sidebar.html")
+        page.wait_for_selector(".sb-poster-strip .icon-btn")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {win_align_state} }})")
+        page.wait_for_timeout(25)
+        sb_geom = page.evaluate("""() => {
+          const strip = document.querySelector('.sb-poster-strip').getBoundingClientRect();
+          const btn = document.querySelector('.sb-poster-strip .icon-btn').getBoundingClientRect();
+          return { bottom: strip.bottom, iconCenterY: btn.top + btn.height / 2 };
+        }""")
+        page.set_viewport_size({"width": 900, "height": 38})
+        page.goto(f"{base}/topbar.html")
+        page.wait_for_selector("#tb-back")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {win_align_state} }})")
+        page.wait_for_timeout(25)
+        tb_geom = page.evaluate("""() => {
+          const bar = document.querySelector('.topbar-root').getBoundingClientRect();
+          const btn = document.getElementById('tb-back').getBoundingClientRect();
+          return { bottom: bar.bottom, iconCenterY: btn.top + btn.height / 2 };
+        }""")
+        assert abs(sb_geom["bottom"] - 38.0) <= 0.5, f"Windows .sb-poster-strip bottom != 38px: {sb_geom}"
+        assert abs(tb_geom["bottom"] - 38.0) <= 0.5, f"Windows .topbar-root bottom != 38px: {tb_geom}"
+        assert abs(sb_geom["iconCenterY"] - tb_geom["iconCenterY"]) <= 1.0, f"Windows sidebar/topbar icon vertical centers misaligned: sb={sb_geom}, tb={tb_geom}"
+        checks.append(f"windows header alignment: sb_bottom={sb_geom['bottom']}px tb_bottom={tb_geom['bottom']}px sb_icon_y={sb_geom['iconCenterY']:.1f}px tb_icon_y={tb_geom['iconCenterY']:.1f}px OK")
+
+        # #235 polish checks: Settings aliases, theme crossfade lifecycle, click wave stability, volcanic-orange Glass tokens
+        page.set_viewport_size({"width": 1120, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'onboarding_completed': False})} }})")
+        # 1) #w-tour-settings routes directly to Privacy with empty #set-search
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 4 } })")
+        page.wait_for_selector("#w-tour-settings")
+        page.click("#w-tour-settings")
+        page.wait_for_selector(".settings-rail")
+        assert page.input_value("#set-search") == "", "Expected empty #set-search after Privacy alias route"
+        priv_act = page.evaluate("[...document.querySelectorAll('.settings-cat-btn.active')].map(b => b.dataset.setCat)")
+        assert priv_act == ["set-sec-privacy"], f"Expected set-sec-privacy active from #w-tour-settings, got {priv_act}"
+        # 2) #home-go-backup routes directly to Vault with empty #set-search
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.wait_for_selector("#home-go-backup")
+        page.click("#home-go-backup")
+        page.wait_for_selector(".settings-rail")
+        assert page.input_value("#set-search") == "", "Expected empty #set-search after Vault alias route"
+        vault_act = page.evaluate("[...document.querySelectorAll('.settings-cat-btn.active')].map(b => b.dataset.setCat)")
+        assert vault_act == ["set-sec-vault"], f"Expected set-sec-vault active from #home-go-backup, got {vault_act}"
+        # 3) Volcanic-orange Dust Slant tokens on both glass-dark and glass-light + data-theme-switching lifecycle
+        page.wait_for_function("() => document.documentElement.dataset.motionReady === 'true'")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': 'glass-dark', 'window_material': 'mica'}})} }})")
+        gd_chk = page.evaluate("""() => {
+          const root = document.documentElement;
+          const cs = getComputedStyle(root);
+          const btn = document.querySelector('.settings-cat-btn.active');
+          const bcs = btn ? getComputedStyle(btn) : null;
+          return {
+            switching: root.getAttribute('data-theme-switching'),
+            primary: cs.getPropertyValue('--action-primary').trim(),
+            btnBgDur: bcs ? bcs.transitionDuration : '0s',
+            btnBgProp: bcs ? bcs.transitionProperty : '',
+          };
+        }""")
+        assert gd_chk["switching"] == "true", f"Expected data-theme-switching='true' on theme swap: {gd_chk}"
+        dur_ms = max((float(x.strip().rstrip('s')) * 1000 if x.strip().endswith('s') and not x.strip().endswith('ms') else float(x.strip().rstrip('ms')) for x in gd_chk["btnBgDur"].split(',') if x.strip()), default=0)
+        assert dur_ms >= 300, f"Expected paint transition >= 300ms during theme switch: {gd_chk}"
+        assert page.evaluate("""() => { const d = document.createElement('div'); d.style.color = 'var(--action-primary)'; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }""") == "rgb(255, 75, 10)", "glass-dark --action-primary must be rgb(255, 75, 10)"
+        page.wait_for_timeout(560)
+        assert page.get_attribute("html", "data-theme-switching") is None, "Expected data-theme-switching cleared after 500ms"
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': 'glass-light', 'window_material': 'mica'}})} }})")
+        assert page.evaluate("""() => { const d = document.createElement('div'); d.style.color = 'var(--action-primary)'; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }""") == "rgb(255, 75, 10)", "glass-light --action-primary must be rgb(255, 75, 10)"
+        # 4) Click wave spawns & cleans up with <= 0.5px button stability
+        page.evaluate("() => { window.__waveBtn = document.querySelector('[data-set-cat=\"set-sec-general\"]'); window.__waveBefore = window.__waveBtn.getBoundingClientRect().toJSON(); }")
+        page.click("[data-set-cat='set-sec-general']")
+        wave_cnt = page.locator(".vela-click-wave").count()
+        assert wave_cnt >= 1, "Expected .vela-click-wave spawned on click"
+        page.wait_for_timeout(380)
+        assert page.locator(".vela-click-wave").count() == 0, "Expected .vela-click-wave cleaned up after animation"
+        wave_delta = page.evaluate("""() => { const a = window.__waveBtn.getBoundingClientRect(); const b = window.__waveBefore; return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)); }""")
+        assert wave_delta <= 0.5, f"Click wave caused button shift: {wave_delta}px"
+        # 5) Settings .toggle-switch (44x24) & .btn-primary <=0.5px drift across dust-slant / glass-dark / glass-light
+        def measure_set_controls():
+            return page.evaluate("""() => {
+              const sw = document.querySelector('.toggle-switch');
+              const bp = document.querySelector('#settings-main .btn-primary, .ov-body .btn-primary');
+              const sr = sw ? sw.getBoundingClientRect() : null;
+              const br = bp ? bp.getBoundingClientRect() : null;
+              return {
+                sw: sr ? { x: sr.x, y: sr.y, w: sr.width, h: sr.height } : null,
+                bp: br ? { x: br.x, y: br.y, w: br.width, h: br.height } : null,
+              };
+            }""")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': 'dust-slant'}})} }})")
+        page.wait_for_timeout(560)
+        base_sc = measure_set_controls()
+        assert base_sc["sw"] and abs(base_sc["sw"]["w"] - 44) <= 0.5 and abs(base_sc["sw"]["h"] - 24) <= 0.5, f"Expected 44x24 toggle-switch in dust-slant, got {base_sc['sw']}"
+        for th in ("glass-dark", "glass-light"):
+            page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': th, 'window_material': 'mica'}})} }})")
+            page.wait_for_timeout(560)
+            cur_sc = measure_set_controls()
+            assert cur_sc["sw"] and abs(cur_sc["sw"]["w"] - 44) <= 0.5 and abs(cur_sc["sw"]["h"] - 24) <= 0.5, f"Expected 44x24 toggle-switch in {th}, got {cur_sc['sw']}"
+            sw_d = max(abs(cur_sc["sw"]["x"] - base_sc["sw"]["x"]), abs(cur_sc["sw"]["y"] - base_sc["sw"]["y"]), abs(cur_sc["sw"]["w"] - base_sc["sw"]["w"]), abs(cur_sc["sw"]["h"] - base_sc["sw"]["h"]))
+            assert sw_d <= 0.5, f"toggle-switch drifted {sw_d:.2f}px in {th}: {base_sc['sw']} vs {cur_sc['sw']}"
+            if base_sc["bp"] and cur_sc["bp"]:
+                bp_d = max(abs(cur_sc["bp"]["x"] - base_sc["bp"]["x"]), abs(cur_sc["bp"]["y"] - base_sc["bp"]["y"]), abs(cur_sc["bp"]["w"] - base_sc["bp"]["w"]), abs(cur_sc["bp"]["h"] - base_sc["bp"]["h"]))
+                assert bp_d <= 0.5, f".btn-primary drifted {bp_d:.2f}px in {th}: {base_sc['bp']} vs {cur_sc['bp']}"
+        checks.append("polish #235/#242: Settings aliases + 420ms theme crossfade + click-wave + 44x24 toggle & .btn-primary <=0.5px drift OK")
 
         browser.close()
 
