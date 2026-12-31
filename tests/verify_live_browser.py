@@ -185,7 +185,7 @@ def main():
 
         # Version & opt-in update check IPC smoke test
         gs_res = http_post(f"{base_api}/command", {"action": "get_state"})
-        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.3.5", gs_res.get("snapshot", {}).get("app_version")
+        assert gs_res.get("ok") and gs_res["snapshot"].get("app_version") == "0.3.6", gs_res.get("snapshot", {}).get("app_version")
         assert isinstance(gs_res["snapshot"].get("supports_native_glass"), bool), gs_res.get("snapshot")
         assert gs_res["snapshot"].get("vault_key_backend") == "Windows DPAPI", gs_res.get("snapshot", {}).get("vault_key_backend")
         upd_res = http_post(f"{base_api}/command", {"action": "check_for_updates"})

@@ -116,7 +116,7 @@ MOCK_STATE = {
     ],
     "is_private_space": False,
     "focus_mode": False,
-    "app_version": "0.3.5",
+    "app_version": "0.3.6",
     "supports_native_glass": True,
     "vault_key_backend": "Windows DPAPI",
     "pending_auto_heal": None,
@@ -724,11 +724,20 @@ def main():
         assert any(m.get("action") == "open_overlay" and m.get("view") == "themes" for m in page.evaluate("window.__posted"))
         page.fill("#cmd-input", ">updates")
         page.wait_for_selector(".cmd-item[data-idx='0']")
+        assert "Scan for Updates" in page.inner_text(".cmd-item[data-idx='0'] .cmd-item-title")
         page.evaluate("window.__posted = []")
         page.click(".cmd-item[data-idx='0']")
         page.wait_for_timeout(20)
         assert any(m.get("action") == "close_command_bar" for m in page.evaluate("window.__posted"))
         assert any(m.get("action") == "check_for_updates" for m in page.evaluate("window.__posted"))
+        page.fill("#cmd-input", ">install update")
+        page.wait_for_selector(".cmd-item[data-idx='0']")
+        assert "Download & Install Update" in page.inner_text(".cmd-item[data-idx='0'] .cmd-item-title")
+        page.evaluate("window.__posted = []")
+        page.click(".cmd-item[data-idx='0']")
+        page.wait_for_timeout(20)
+        assert any(m.get("action") == "close_command_bar" for m in page.evaluate("window.__posted"))
+        assert any(m.get("action") == "download_and_install_update" for m in page.evaluate("window.__posted"))
         page.fill("#cmd-input", "@gh rust")
         page.wait_for_selector(".cmd-item[data-idx='0']")
         # Verify NO Chrome/Firefox toggle exists in command bar top
@@ -1577,7 +1586,7 @@ def main():
                 assert "⌘+⌥+- / + / 0" in txt, f"Expected ⌘+⌥ hint on macOS {view_name}"
             for bad in check_bad:
                 assert bad not in txt, f"Found Windows/stale copy leak '{bad}' on macOS {view_name}"
-        # Verify v0.3.5 macOS controls: 4 native glass materials, Gecko always enabled (zero Not installed/Rescan), searchable shortcuts + live count, Touch ID vs Passkeys, What's New
+        # Verify v0.3.6 macOS controls: 4 native glass materials, Gecko always enabled (zero Not installed/Rescan), searchable shortcuts + live count, Touch ID vs Passkeys, What's New
         page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
         page.wait_for_selector("#set-startup")
         assert not page.is_disabled("#set-core-firefox"), "Expected #set-core-firefox ALWAYS enabled even when firefox_available is False"
@@ -1592,7 +1601,7 @@ def main():
         assert page.locator("[data-sc-action]").count() >= 30, "Expected 30+ rebindable shortcuts"
         assert "Passkeys (WebAuthn Platform Authenticator)" in page.inner_text("#ov"), "Expected separate Passkeys row"
         assert "Touch ID / macOS Auth for Vault" in page.inner_text("#ov"), "Expected separate Touch ID / macOS Auth row"
-        assert "Check for Updates on Launch (Notify Only)" in page.inner_text("#ov"), "Expected clearer update check label"
+        assert "Scan for New Versions on Launch" in page.inner_text("#ov"), "Expected updated scan toggle label"
         badge_all = page.inner_text("#sc-shown-badge").strip()
         page.fill("#sc-search", "pdf")
         page.wait_for_timeout(20)
@@ -1600,7 +1609,7 @@ def main():
         assert badge_all != badge_filtered and int(badge_filtered.split()[0]) < int(badge_all.split()[0]), f"Expected dynamic #sc-shown-badge update, got {badge_all!r} -> {badge_filtered!r}"
         page.click("#set-whats-new")
         page.wait_for_selector("#wn-settings")
-        assert "what's new in v0.3.5" in page.inner_text("#ov").lower()
+        assert "what's new in v0.3.6" in page.inner_text("#ov").lower()
         # Windows Settings hides iCloud Sync & Handoff; Welcome shows opt-in Update Notifications
         win_ov_json = json.dumps({**MOCK_STATE, "os_name": "Windows", "mod_key": "Ctrl"})
         page.evaluate(f"window.__velaReceive({{ event: 'state', data: {win_ov_json} }})")
@@ -2441,6 +2450,106 @@ def main():
                 bp_d = max(abs(cur_sc["bp"]["x"] - base_sc["bp"]["x"]), abs(cur_sc["bp"]["y"] - base_sc["bp"]["y"]), abs(cur_sc["bp"]["w"] - base_sc["bp"]["w"]), abs(cur_sc["bp"]["h"] - base_sc["bp"]["h"]))
                 assert bp_d <= 0.5, f".btn-primary drifted {bp_d:.2f}px in {th}: {base_sc['bp']} vs {cur_sc['bp']}"
         checks.append("polish #235/#242: Settings aliases + 420ms theme crossfade + click-wave + 44x24 toggle & .btn-primary <=0.5px drift OK")
+
+        # Step 1B: In-app Scan for Updates + 1-Click Verified Download & Install UI QA
+        page.set_viewport_size({"width": 1024, "height": 820})
+        page.goto(f"{base}/overlay.html")
+        page.wait_for_selector("#ov-close")
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'settings': {**MOCK_STATE['settings'], 'theme': 'dust-slant'}})} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'welcome', step: 7 } })")
+        page.wait_for_selector("#w-auto-updates")
+        assert "Scan for New Versions on Launch" in page.inner_text(".welcome-update-card")
+        assert "Downloads and installs only when you click Download & Install." in page.inner_text(".welcome-update-card")
+
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-sec-about")
+        upd_avail = {
+            "status": "update_available",
+            "current_version": "0.3.6",
+            "latest_version": "v0.3.7",
+            "release_url": "https://github.com/eugmars825/vela-browser/releases/tag/v0.3.7",
+            "asset_name": "vela-browser-v0.3.7-windows-x64.zip",
+            "asset_url": "https://github.com/eugmars825/vela-browser/releases/download/v0.3.7/vela-browser-v0.3.7-windows-x64.zip",
+            "asset_size": 5242880,
+            "checksums_url": "https://github.com/eugmars825/vela-browser/releases/download/v0.3.7/SHA256SUMS.txt",
+            "message": "Update available: v0.3.7 (current v0.3.6)",
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'update_status', data: {json.dumps(upd_avail)} }})")
+        page.wait_for_selector("#set-install-update")
+        assert page.inner_text("#set-install-update").strip() == "Download & Install v0.3.7"
+        assert "5.00 MB" in page.inner_text("#set-update-status")
+        assert "btn-secondary" in (page.get_attribute("#set-open-release", "class") or "")
+        page.evaluate("window.__posted = []")
+        page.click("#set-install-update")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "download_and_install_update" for m in page.evaluate("window.__posted")), "#set-install-update did not post download_and_install_update"
+        page.evaluate("window.__posted = []")
+        page.click("#set-open-release")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "navigate" and m.get("url") == upd_avail["release_url"] for m in page.evaluate("window.__posted")), "#set-open-release did not post navigate"
+
+        upd_dl = {
+            "state": "downloading",
+            "target_version": "v0.3.7",
+            "progress_pct": 48,
+            "downloaded_bytes": 2516582,
+            "total_bytes": 5242880,
+            "message": "Downloading Vela v0.3.7...",
+            "error_message": None,
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'update_install', data: {json.dumps(upd_dl)} }})")
+        page.wait_for_selector("#set-update-progress")
+        assert page.get_attribute("#set-update-progress", "role") == "progressbar"
+        assert page.get_attribute("#set-update-progress", "aria-valuenow") == "48"
+        assert "48%" in page.inner_text("#set-sec-about")
+        assert "2.40 MB / 5.00 MB" in page.inner_text("#set-sec-about")
+        assert page.locator("#set-install-update").count() == 0
+        assert page.is_disabled("#set-check-updates")
+        page.wait_for_selector("#set-cancel-update")
+        page.evaluate("window.__posted = []")
+        page.click("#set-cancel-update")
+        page.wait_for_timeout(15)
+        assert any(m.get("action") == "cancel_update_download" for m in page.evaluate("window.__posted")), "#set-cancel-update did not post cancel_update_download"
+
+        # State survives reopening Settings via state hydration
+        page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'update_status': upd_avail, 'update_install': upd_dl})} }})")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'home' } })")
+        page.evaluate("window.__velaReceive({ event: 'view', data: { view: 'settings' } })")
+        page.wait_for_selector("#set-update-progress")
+        assert page.get_attribute("#set-update-progress", "aria-valuenow") == "48"
+
+        # WCAG AA contrast across all 5 themes for downloading state
+        for th in ("dust-slant", "glass-dark", "glass-light", "night-sky", "warm-paper"):
+            page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'update_status': upd_avail, 'update_install': upd_dl, 'settings': {**MOCK_STATE['settings'], 'theme': th}})} }})")
+            page.wait_for_timeout(560)
+            ua = page.evaluate(audit_js)
+            real_fails = [f for f in ua["fails"] if f.get("cls") != "sr-only"]
+            assert not real_fails, f"Contrast fail on updater downloading ({th}): {real_fails[:4]}"
+
+        # Error state shows error message, hides progress/cancel, and re-enables Retry Download & Install
+        upd_err = {
+            "state": "error",
+            "target_version": "v0.3.7",
+            "progress_pct": 0,
+            "downloaded_bytes": 0,
+            "total_bytes": 5242880,
+            "message": "Update failed.",
+            "error_message": "SHA-256 verification failed for vela-browser-v0.3.7-windows-x64.zip",
+        }
+        page.evaluate(f"window.__velaReceive({{ event: 'update_install', data: {json.dumps(upd_err)} }})")
+        page.wait_for_selector("#set-install-update")
+        assert "SHA-256 verification failed" in page.inner_text("#set-update-status")
+        assert page.locator("#set-update-progress").count() == 0
+        assert page.locator("#set-cancel-update").count() == 0
+        assert not page.is_disabled("#set-check-updates")
+        assert page.inner_text("#set-install-update").strip() == "Retry Download & Install"
+        for th in ("dust-slant", "glass-dark", "glass-light", "night-sky", "warm-paper"):
+            page.evaluate(f"window.__velaReceive({{ event: 'state', data: {json.dumps({**MOCK_STATE, 'update_status': upd_avail, 'update_install': upd_err, 'settings': {**MOCK_STATE['settings'], 'theme': th}})} }})")
+            page.wait_for_timeout(560)
+            ua = page.evaluate(audit_js)
+            real_fails = [f for f in ua["fails"] if f.get("cls") != "sr-only"]
+            assert not real_fails, f"Contrast fail on updater error ({th}): {real_fails[:4]}"
+        checks.append("updater Step 1B: scan/install/progress/cancel/error/hydration + WCAG AA across 5 themes OK")
 
         browser.close()
 

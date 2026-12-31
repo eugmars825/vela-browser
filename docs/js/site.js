@@ -17,7 +17,7 @@ const RAM_STATES = {
     chrome: 193.4,
     ff: 0.0,
     desc: "Measured via ram_probe.py with 0 awake tabs, 5 hibernated tabs, and Gecko completely unloaded.",
-    meta: "Source: tests/ram_probe.py (v0.3.5 Win11) | Awake: 0 | Hibernated: 5 | macOS startup: 61.96 MB",
+    meta: "Source: tests/ram_probe.py (v0.3.6 Win11) | Awake: 0 | Hibernated: 5 | macOS startup: 61.96 MB",
   },
   "five-tabs": {
     total: "344.9",
@@ -25,7 +25,7 @@ const RAM_STATES = {
     chrome: 337.0,
     ff: 0.0,
     desc: "Active benchmark load with 5 Chrome Core tabs awake simultaneously and 5 hibernated tabs at 0 MB.",
-    meta: "Source: tests/ram_probe.py (v0.3.5 Win11) | Awake: 5 | Hibernated: 5",
+    meta: "Source: tests/ram_probe.py (v0.3.6 Win11) | Awake: 5 | Hibernated: 5",
   },
   "post-trim": {
     total: "274.4",
@@ -33,7 +33,7 @@ const RAM_STATES = {
     chrome: 266.6,
     ff: 0.0,
     desc: "After 1-click Trim hibernated 4 background tabs and ran working-set trim, reclaiming 70.5 MB.",
-    meta: "Source: tests/ram_probe.py (v0.3.5 Win11) | Awake: 1 | Hibernated: 9 | Reclaimed: 70.5 MB",
+    meta: "Source: tests/ram_probe.py (v0.3.6 Win11) | Awake: 1 | Hibernated: 9 | Reclaimed: 70.5 MB",
   },
 };
 

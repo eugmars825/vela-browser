@@ -41,6 +41,12 @@ pub use login_guard::{LoginOutcomeObservation, LoginOutcomeVerdict, evaluate_log
 pub use migration::MigrationOrchestrator;
 pub use models::*;
 pub use ram::{ProcessMemoryInspector, RamGovernor, RamGovernorAction};
+pub use updater::{
+    UpdateCheckResult, UpdateInstallState, UpdateLaunchOutcome, check_latest_release,
+    current_app_bundle_path, download_and_verify_update, parse_github_release_json,
+    parse_github_release_json_for_os, parse_release_sha256sums, stage_and_launch_update,
+    validate_release_download_url, verify_file_sha256,
+};
 pub use webview2_probe::{
     is_healthy_webview2_dir, parse_dotted_version, select_healthy_webview2_folder,
 };

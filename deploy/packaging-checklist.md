@@ -1,4 +1,4 @@
-# Vela Browser Cross-Platform Packaging Checklist (`v0.3.5`)
+# Vela Browser Cross-Platform Packaging Checklist (`v0.3.6`)
 
 ## Supported OS Targets
 - **Windows 10 / 11 (`x86_64-pc-windows-msvc`)**
@@ -27,12 +27,12 @@
 ## Release Automation & Distribution
 - Tag-gated GitHub Release publishing (`publish-release` on `refs/tags/v*`) packages Windows `.zip`, macOS universal `.dmg` (`Vela.app` with `Vela.icns`, ad-hoc signed for Apple Silicon & Intel, `/Applications` drag-and-drop), Linux `.tar.gz`, and `SHA256SUMS.txt` using idempotent `gh release view` / `gh release upload --clobber` / `gh release create`.
 - `.github/workflows/release-please.yml` uses manual `workflow_dispatch` until `Allow GitHub Actions to create and approve pull requests` is enabled in repository settings.
-- Opt-in GitHub Releases update checker runs only when invoked from Settings or Command Bar (`> updates`).
+- Opt-in GitHub Releases update scanner and 1-click verified Download & Install runs from Settings > Updates & About (`Scan for New Versions on Launch`, `Scan for Updates`, `Download & Install vX.Y.Z` with live progress bar and `Cancel`) or Command Bar (`> updates`, `> install update`), anchored to official GitHub Releases HTTPS hosts, mandatory `SHA256SUMS.txt` verification, ZIP/tar path-traversal guards, macOS read-only DMG mount + `codesign --verify --deep --strict` (no `xattr -cr`), env-var-only rollback swapper (`.old` / `.prev`) preserving `--data-dir` / `--no-single-instance`, and automatic `.part` cleanup on error or cancel.
 
-## Safety & Hygiene (`v0.3.5` Checklist)
-- [x] Fresh `v0.3.5` verified: `69/69` Win tests (`2+2+65`), `70/70` macOS tests (`2+2+66`), `39/39` UI QA (`0` native `<select>`, `5` themes x `13` views, `0` blur-cap errors), `14/14` website QA (`7/7` HTTP 200), `0` clippy errors, `0` rustc warnings, `4.15 MB` Win exe (`4,349,440` bytes) / `4.88 MB` signed macOS binary (`5,112,368` bytes), `ram_probe.py` Startup `201.2 MB` (`Gecko 0.0 MB`), 5-Tabs `344.9 MB`, Post-Trim `274.4 MB` (`70.5 MB` reclaimed), IPC `p50=11.82ms` / `p95=32.05ms` / `max=36.62ms`
-- [x] NOT TESTED caveats documented: Linux build/runtime, Windows ARM64, Apple Silicon native, live OS metered connection, Touch ID
-- [ ] Cross-platform CI green across Windows (`windows-latest`), macOS universal (`macos-15-intel`), and Ubuntu Linux (`ubuntu-22.04`) via `.github/workflows/build-release.yml`
+## Safety & Hygiene (`v0.3.6` Checklist)
+- [x] Fresh `v0.3.6` verified: `75/75` Win tests (`2+7+66`), `76/76` macOS tests (`2+7+67`), `40/40` UI QA (`0` native `<select>`, `5` themes x `13` views, `0` blur-cap errors), `14/14` website QA (`7/7` HTTP 200), `0` clippy errors, `0` warnings in `updater.rs`, `4.18 MB` Win exe (`4,386,816` bytes) / `5,088,912` bytes unsigned macOS binary, plus live E2E proof on Windows 11 & macOS `26.7.5` (live GitHub scan, tampered SHA-256 fail-closed, mid-stream cancel, live swap & relaunch)
+- [x] NOT TESTED caveats documented: Linux runtime swap, Windows ARM64, Apple Silicon native, metered hardware, Touch ID
+- [ ] Cross-platform CI green across Windows (`windows-latest`), macOS universal (`macos-15`), and Ubuntu Linux (`ubuntu-22.04`) via `.github/workflows/build-release.yml`
 - [x] Zero lingering `vela-browser.exe` or managed `firefox.exe` processes requirement documented
 - [x] No real user profiles accessed during tests (synthetic mock profiles only)
 - [x] Fail-closed `.crx`/ZIP extension path-traversal validation enabled

@@ -1,8 +1,8 @@
 # Vela Browser Screenshots
 
-Verified gallery for **Vela Browser v0.3.5** (`4.15 MB` Windows exe / `4.88 MB` macOS signed binary). **Dust Slant** is the default primary theme across all 7 app shells and the website, with switchable **Sheer Glass** (`glass-dark` and `glass-light`) featuring unified slanted button geometry, `#ff4b0a` active fills, 4 native Windows 11 DWM materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**), 4 native macOS `NSVisualEffectView` materials (**Under Window**, **Sidebar**, **Frosted**, **Solid**, including macOS-only **Night Sky** glass), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), and a strict 5-layer blur dose cap, alongside **Night Sky**, **Warm Paper**, and the **Custom Theme Builder**.
+Verified gallery for **Vela Browser v0.3.6** (`4.18 MB` Windows exe / `4.88 MB` macOS signed binary). **Dust Slant** is the default primary theme across all 7 app shells and the website, with switchable **Sheer Glass** (`glass-dark` and `glass-light`) featuring unified slanted button geometry, `#ff4b0a` active fills, 4 native Windows 11 DWM materials (**Mica**, **Mica Alt**, **Acrylic**, **Solid**), 4 native macOS `NSVisualEffectView` materials (**Under Window**, **Sidebar**, **Frosted**, **Solid**, including macOS-only **Night Sky** glass), pre-paint zero-flash HTML hydration, custom accessible glass dropdowns (`0` native `<select>`), and a strict 5-layer blur dose cap, alongside **Night Sky**, **Warm Paper**, and the **Custom Theme Builder**.
 
-## Reference Gallery (`v0.3.5`)
+## Reference Gallery (`v0.3.6`)
 
 ### 1. Dust Slant Welcome Poster (`1280x820`)
 First-start poster sheet with speed streaks, magenta runner silhouettes, `Start` disc, browser core selector, and live RAM column breakdown.
@@ -69,9 +69,9 @@ Calm frosted obsidian welcome poster with centered Dust Slant orange `Start` dis
 
 ![Glass Dark Mica Welcome](./screenshots/13_glass_dark_welcome.png)
 
-## Measured Performance (`v0.3.5`)
+## Measured Performance (`v0.3.6`)
 
-Measured on Windows 11 `target/release/vela-browser.exe` (`4.15 MB`, `4,349,440` bytes) and macOS `26.7.5` `Vela.app` (`4.88 MB` signed binary, `61.96 MB` host startup):
+Measured on Windows 11 `target/release/vela-browser.exe` (`4.18 MB`, `4,386,816` bytes) and macOS `26.7.5` `Vela.app` (`4.88 MB` signed binary, `61.96 MB` host startup):
 
 | State | Host | Chrome Core | Gecko | Total |
 | :--- | ---: | ---: | ---: | ---: |

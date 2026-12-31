@@ -133,6 +133,9 @@ pub(crate) struct VelaState {
     pub(crate) gecko_window_notice_shown: bool,
     pub(crate) gecko_auto_setup_started: bool,
     pub(crate) pending_gecko_tab_id: Option<String>,
+    pub(crate) update_status: Option<vela_core::updater::UpdateCheckResult>,
+    pub(crate) update_install: vela_core::updater::UpdateInstallState,
+    pub(crate) update_cancel: Arc<AtomicBool>,
 }
 
 pub(crate) fn primary_core_label() -> &'static str {
@@ -988,6 +991,8 @@ impl VelaState {
             obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
             obj.insert("supports_native_glass".to_string(), json!(platform::supports_native_glass()));
             obj.insert("always_on_top".to_string(), json!(self.always_on_top));
+            obj.insert("update_status".to_string(), json!(self.update_status));
+            obj.insert("update_install".to_string(), json!(self.update_install));
         }
         val
     }
@@ -1007,6 +1012,8 @@ impl VelaState {
             obj.insert("vault_key_backend".to_string(), json!(self.db.vault_key_backend()));
             obj.insert("supports_native_glass".to_string(), json!(native_glass));
             obj.insert("always_on_top".to_string(), json!(self.always_on_top));
+            obj.insert("update_status".to_string(), json!(self.update_status));
+            obj.insert("update_install".to_string(), json!(self.update_install));
         }
         self.push_js(&self.sidebar_wv, "state", val.clone());
         self.push_js(&self.topbar_wv, "state", val.clone());

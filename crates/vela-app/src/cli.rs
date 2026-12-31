@@ -52,6 +52,8 @@ pub(crate) enum UserEvent {
     MailtoLink { url: String },
     DismissPopups,
     UpdateCheckFinished(vela_core::updater::UpdateCheckResult),
+    UpdateInstallProgress(vela_core::updater::UpdateInstallState),
+    UpdateReadyToRestart,
     GeckoSetupUpdated(vela_core::models::GeckoSetupStatus),
     GeckoStartAutoSetup,
     DockRetry,
@@ -126,7 +128,7 @@ pub(crate) fn parse_cli() -> CliArgs {
                     i += 1;
                 }
             }
-            "--new-instance" => {
+            "--new-instance" | "--no-single-instance" => {
                 no_single_instance = true;
             }
             other => {

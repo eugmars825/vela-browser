@@ -45,6 +45,7 @@ let shortcutConflictMsg = "";
 let homeOmniItems = [];
 let homeOmniIdx = -1;
 let updateStatus = null;
+let updateInstall = null;
 let updateChecking = false;
 
 const SETTINGS_EMBEDDED_VIEWS = new Set(["themes", "extensions", "ram"]);
@@ -939,10 +940,10 @@ function renderWelcomeViewport() {
       <div class="card welcome-update-card">
         <div class="data-row">
           <div>
-            <strong>Update Notifications (Optional)</strong>
-            <div class="muted-copy">Check GitHub Releases on launch and show a notice when a newer version is out. Off by default; never auto-installs.</div>
+            <strong>Scan for New Versions on Launch</strong>
+            <div class="muted-copy">Checks GitHub Releases on launch and notifies you when a newer version is out. Downloads and installs only when you click Download &amp; Install.</div>
           </div>
-          ${switchHtml("w-auto-updates", Boolean(state?.settings?.auto_update_check), "Check for updates on launch (notify only)")}
+          ${switchHtml("w-auto-updates", Boolean(state?.settings?.auto_update_check), "Scan for new versions on launch")}
         </div>
       </div>`;
   }
@@ -1661,6 +1662,24 @@ function renderSettingsCoreSections() {
   const geckoRemoved = gs.state === "removed" || Boolean(gs.user_removed);
   const geckoNeedsRetry = ["paused_metered", "offline", "paused_disk", "error"].includes(gs.state);
   const showWindowNoticeDismiss = Boolean(gs.separate_window_platform && !gs.window_notice_shown && state?.ram?.firefox_running);
+  const updInst = updateInstall || { state: "idle" };
+  const updInstState = String(updInst.state || "idle");
+  const updActive = ["downloading", "verifying", "installing", "restarting"].includes(updInstState);
+  const updShowInstMsg = ["downloading", "verifying", "installing", "restarting", "ready_manual", "error"].includes(updInstState);
+  const updPct = Math.max(0, Math.min(100, Math.round(Number(updInst.progress_pct || 0))));
+  const updDoneBytes = Number(updInst.downloaded_bytes || 0);
+  const updTotalBytes = Number(updInst.total_bytes || updateStatus?.asset_size || 0);
+  const updDoneStr = formatFileSize(updDoneBytes) || "0 MB";
+  const updTotalStr = updTotalBytes > 0 ? formatFileSize(updTotalBytes) : "";
+  const updSizeLine = updTotalStr ? `${updDoneStr} / ${updTotalStr}` : (updDoneBytes > 0 ? updDoneStr : "");
+  const updAssetSizeNote = !updShowInstMsg && updateStatus?.asset_size ? ` (${formatFileSize(updateStatus.asset_size)})` : "";
+  const updStatusText = updShowInstMsg
+    ? (updInstState === "error" ? (updInst.error_message || updInst.message || "Update failed.") : (updInst.message || "Updating..."))
+    : `${updateStatus?.message || "Scan against GitHub Releases (zero telemetry)."}${updAssetSizeNote}`;
+  const updCanInstall = updateStatus?.status === "update_available" && Boolean(updateStatus?.asset_url) && !updActive;
+  const updInstallLabel = updInstState === "error"
+    ? "Retry Download & Install"
+    : `Download & Install${updateStatus?.latest_version ? ` ${updateStatus.latest_version}` : ""}`;
   const pFull = primaryCoreLabel(false);
   const pShort = primaryCoreLabel(true);
   const modKey = isMac ? "⌘" : "Ctrl";
@@ -2217,15 +2236,30 @@ function renderSettingsCoreSections() {
             </div>
           </div>
           <div class="data-row">
-            <div><strong>Check for Updates on Launch (Notify Only)</strong><div class="muted-copy">Off by default. Checks GitHub Releases once on launch and notifies you when a newer version is available. Never downloads or installs updates automatically.</div></div>
-            ${switchHtml("set-auto-updates", Boolean(s.auto_update_check), "Check for updates on launch (notify only)")}
+            <div><strong>Scan for New Versions on Launch</strong><div class="muted-copy">Off by default. Checks GitHub Releases once on launch and notifies you when a newer version is available. Downloading and installing is always 1-click and user-triggered.</div></div>
+            ${switchHtml("set-auto-updates", Boolean(s.auto_update_check), "Scan for new versions on launch")}
           </div>
           <div class="data-row">
-            <div><strong>Version &amp; Updates</strong><div class="muted-copy">Vela Browser v${esc(state?.app_version || "0.3.5")} | ${esc(updateStatus?.message || "Check against GitHub Releases (zero telemetry).")}</div></div>
+            <div class="update-status-block">
+              <strong>Version &amp; Updates</strong>
+              <div class="${updInstState === "error" ? "update-status-error" : "muted-copy"}" id="set-update-status">Vela Browser v${esc(state?.app_version || "0.3.6")} | ${esc(updStatusText)}</div>
+              ${updActive ? `
+              <div class="update-progress-wrap">
+                <div class="gecko-progress-track" id="set-update-progress" role="progressbar" aria-label="Update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${updPct}">
+                  <div class="gecko-progress-fill" style="width:${updPct}%"></div>
+                </div>
+                <div class="update-progress-meta tabular">
+                  <span>${updPct}%</span>
+                  ${updSizeLine ? `<span>${esc(updSizeLine)}</span>` : ""}
+                </div>
+              </div>` : ""}
+            </div>
             <div class="row-gap">
               <button class="btn-secondary" id="set-whats-new" type="button">What's New</button>
-              ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="slant-chip active" id="set-open-release" type="button">Open Release</button>` : ""}
-              <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking ? "disabled" : ""}>${updateChecking ? "Checking..." : "Check for Updates"}</button>
+              ${updInstState === "downloading" ? `<button class="btn-secondary" id="set-cancel-update" type="button">Cancel</button>` : ""}
+              ${updCanInstall ? `<button class="btn-primary" id="set-install-update" type="button">${esc(updInstallLabel)}</button>` : ""}
+              ${updateStatus?.status === "update_available" && updateStatus?.release_url ? `<button class="btn-secondary" id="set-open-release" type="button">Open Release</button>` : ""}
+              <button class="btn-secondary" id="set-check-updates" type="button" ${updateChecking || updActive ? "disabled" : ""}>${updateChecking ? "Scanning..." : "Scan for Updates"}</button>
             </div>
           </div>
         </section>`;
@@ -2256,14 +2290,16 @@ function renderSettingsShell() {
 }
 
 function renderWhatsNew() {
-  const ver = state?.app_version || "0.3.5";
+  const ver = state?.app_version || "0.3.6";
   return `
     <div class="animate-in">
       <h1 class="ov-title">What's New in v${esc(ver)}</h1>
-      <div class="ov-sub">Verified downloads, macOS WebKit icon and shortcut parity, shield pause persistence, Notes sync, and WCAG AA contrast across every built-in theme.</div>
+      <div class="ov-sub">In-app Scan for Updates with 1-click SHA-256 verified Download &amp; Install, native macOS 4-material glass, toast wrapping polish, and WCAG AA contrast across every built-in theme.</div>
       <div class="card">
         <strong class="card-title">${icon("vela")} Highlights</strong>
         <div class="whatsnew-list">
+          <div class="whatsnew-item"><strong>Scan for Updates &amp; 1-Click Verified Install:</strong> Scans GitHub Releases on launch (opt-in) or manually in Settings &gt; Updates &amp; About and Command Bar (<code>&gt; updates</code> / <code>&gt; install update</code>). Click <strong>Download &amp; Install</strong> for live progress, cancel support, mandatory <code>SHA256SUMS.txt</code> verification, safe rollback swapping, and automatic relaunch.</div>
+          <div class="whatsnew-item"><strong>Native macOS 4-Material Glass:</strong> Adds native <code>NSVisualEffectView</code> vibrancy options (<code>Under Window</code>, <code>Sidebar</code>, <code>Frosted</code>, <code>Solid</code>) across Glass Dark, Glass Light, and macOS-only Night Sky glass.</div>
           <div class="whatsnew-item"><strong>Pre-Set Gecko Engine:</strong> Both engines are always ready to pick in Welcome, Settings, Site Controls, and Command Bar. Vela sets up Gecko automatically in the background (Uses the Mozilla Firefox browser.) with a plain geometric icon and zero manual setup prompts.</div>
           <div class="whatsnew-item"><strong>WebKit Compass Icon (macOS/Linux):</strong> Uses a native WebKit compass icon in Settings, Welcome, Home, and Command Bar on macOS and Linux.</div>
           <div class="whatsnew-item"><strong>Command Bar Platform Polish:</strong> Shows <code>webkit · </code> and <code>gecko · </code> subtitles with macOS shortcuts (<code>^⌘F</code>, <code>⌥⌘I</code>, <code>⌘+</code>, <code>⌥+</code>), keeping dual-core actions visible everywhere.</div>
@@ -2617,6 +2653,14 @@ function wireSettingsCoreHandlers(root) {
     updateChecking = true;
     renderSettingsPane("preserve");
     post("check_for_updates");
+  };
+  const instUpd = root.querySelector("#set-install-update");
+  if (instUpd) instUpd.onclick = () => {
+    post("download_and_install_update");
+  };
+  const cancelUpd = root.querySelector("#set-cancel-update");
+  if (cancelUpd) cancelUpd.onclick = () => {
+    post("cancel_update_download");
   };
   const openRel = root.querySelector("#set-open-release");
   if (openRel && updateStatus?.release_url) {
@@ -3447,6 +3491,12 @@ on("view", (d) => {
 });
 on("state", (snap) => {
   state = snap;
+  if (snap && snap.update_status !== undefined && snap.update_status !== null) {
+    updateStatus = snap.update_status;
+  }
+  if (snap && snap.update_install !== undefined && snap.update_install !== null) {
+    updateInstall = snap.update_install;
+  }
   if (snap?.os_name) applyOs(snap.os_name);
   if (!initializedView) {
     initializedView = true;
@@ -3546,6 +3596,10 @@ on("pack_result", (d) => {
 on("update_status", (d) => {
   updateChecking = false;
   updateStatus = d;
+  if (isSettingsView(currentView)) renderSettingsPane("preserve");
+});
+on("update_install", (d) => {
+  updateInstall = d;
   if (isSettingsView(currentView)) renderSettingsPane("preserve");
 });
 on("picked_file", (d) => {

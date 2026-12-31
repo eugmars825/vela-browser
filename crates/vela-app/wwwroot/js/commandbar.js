@@ -63,7 +63,8 @@ const QUICK_ACTIONS = [
   { kind: "action", title: "Picture-in-Picture", subtitle: "> pip floating video", action: "toggle_pip" },
   { kind: "action", title: "Rename Active Tab", subtitle: "> rename tab", action: "rename_active_tab" },
   { kind: "action", title: "What's New in Vela", subtitle: "> whats new release notes", action: "open_overlay", view: "whatsnew" },
-  { kind: "action", title: "Check for Updates", subtitle: "> updates", action: "check_for_updates" },
+  { kind: "action", title: "Scan for Updates", subtitle: "> updates", action: "check_for_updates" },
+  { kind: "action", title: "Download & Install Update", subtitle: "> install update", action: "download_and_install_update" },
 ];
 
 let results = [];

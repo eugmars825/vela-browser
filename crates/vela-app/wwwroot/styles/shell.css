@@ -1017,7 +1017,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .exc-chip button { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .exc-chip button:hover { background: var(--surface-hover); color: var(--text-primary); }
 
-.toast-bar { position: fixed; bottom: 134px; left: 10px; right: 10px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--surface-elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-elevated); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; z-index: 90; animation: blurFadeIn var(--dur-mid) var(--ease-out-expo) both; }
+.toast-bar { position: fixed; bottom: 134px; left: 10px; right: 10px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--surface-elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-elevated); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; word-break: break-word; z-index: 90; animation: blurFadeIn var(--dur-mid) var(--ease-out-expo) both; }
 .toast-bar.hidden { display: none; }
 .toast-undo { font-size: 11px; font-weight: 800; color: var(--action-primary); padding: 2px 7px; }
 
@@ -2403,6 +2403,11 @@ html[data-theme^="glass-"] .welcome-pillar-ico {
 .gecko-progress-fill { height: 100%; background: var(--accent-peak); transition: width var(--dur-mid) var(--ease-out-expo); }
 .gecko-prep-meta { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
 .gecko-prep-actions { margin-top: 6px; }
+.update-status-block { flex: 1 1 280px; min-width: 0; }
+.update-progress-wrap { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; max-width: 420px; }
+.update-progress-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+.update-status-error { color: var(--status-error); font-weight: 600; }
+#set-check-updates:disabled { opacity: 0.72; }
 
 /* macOS-only Native Frosted Glass for Night Sky (zero extra backdrop-filter blur rules) */
 html[data-os="macos"][data-theme="night-sky"]:not([data-material="solid"]) .sidebar-root { background: var(--surface-recessed); border-right: 1px solid var(--border-subtle); }

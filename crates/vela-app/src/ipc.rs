@@ -3704,6 +3704,189 @@ impl VelaState {
                 });
                 json!({ "ok": true, "checking": true })
             }
+            "download_and_install_update" => {
+                if self.update_install.is_active() {
+                    return json!({ "ok": false, "error": "An update is already in progress." });
+                }
+                self.update_cancel.store(false, Ordering::Relaxed);
+                let cached = self.update_status.clone();
+                let init_state = vela_core::updater::UpdateInstallState {
+                    state: "downloading".to_string(),
+                    target_version: cached.as_ref().and_then(|r| r.latest_version.clone()),
+                    progress_pct: 0,
+                    downloaded_bytes: 0,
+                    total_bytes: cached.as_ref().and_then(|r| r.asset_size),
+                    staged_path: None,
+                    message: "Preparing update download...".to_string(),
+                    error_message: None,
+                };
+                self.update_install = init_state;
+                self.broadcast_state(window);
+
+                let p = self.proxy.clone();
+                let data_dir = self.data_dir.clone();
+                let cancel_flag = self.update_cancel.clone();
+                std::thread::spawn(move || {
+                    let release = match cached {
+                        Some(r) if r.status == "update_available" => r,
+                        _ => {
+                            let scanned =
+                                vela_core::updater::check_latest_release(env!("CARGO_PKG_VERSION"));
+                            let _ = p.send_event(UserEvent::UpdateCheckFinished(scanned.clone()));
+                            scanned
+                        }
+                    };
+                    if release.status != "update_available" {
+                        let msg = if release.message.is_empty() {
+                            "Vela is already up to date.".to_string()
+                        } else {
+                            release.message.clone()
+                        };
+                        let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                            vela_core::updater::UpdateInstallState {
+                                state: "error".to_string(),
+                                target_version: release.latest_version.clone(),
+                                progress_pct: 0,
+                                downloaded_bytes: 0,
+                                total_bytes: None,
+                                staged_path: None,
+                                message: msg.clone(),
+                                error_message: Some(msg),
+                            },
+                        ));
+                        return;
+                    }
+                    if release.asset_url.is_none() || release.checksums_url.is_none() {
+                        let msg = "This release is missing a verified download asset or SHA256SUMS.txt."
+                            .to_string();
+                        let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                            vela_core::updater::UpdateInstallState {
+                                state: "error".to_string(),
+                                target_version: release.latest_version.clone(),
+                                progress_pct: 0,
+                                downloaded_bytes: 0,
+                                total_bytes: release.asset_size,
+                                staged_path: None,
+                                message: msg.clone(),
+                                error_message: Some(msg),
+                            },
+                        ));
+                        return;
+                    }
+
+                    let target_ver = release
+                        .latest_version
+                        .clone()
+                        .unwrap_or_else(|| "latest".to_string());
+                    let p_dl = p.clone();
+                    let staged_res = vela_core::updater::download_and_verify_update(
+                        &data_dir,
+                        &release,
+                        &cancel_flag,
+                        move |st| {
+                            let _ = p_dl.send_event(UserEvent::UpdateInstallProgress(st));
+                        },
+                    );
+                    let staged_path = match staged_res {
+                        Ok(path) => path,
+                        Err(err) => {
+                            if cancel_flag.load(Ordering::Relaxed)
+                                || err.to_ascii_lowercase().contains("cancel")
+                            {
+                                let mut idle = vela_core::updater::UpdateInstallState::idle();
+                                idle.message = "Update download canceled.".to_string();
+                                let _ = p.send_event(UserEvent::UpdateInstallProgress(idle));
+                            } else {
+                                let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                                    vela_core::updater::UpdateInstallState {
+                                        state: "error".to_string(),
+                                        target_version: Some(target_ver),
+                                        progress_pct: 0,
+                                        downloaded_bytes: 0,
+                                        total_bytes: release.asset_size,
+                                        staged_path: None,
+                                        message: err.clone(),
+                                        error_message: Some(err),
+                                    },
+                                ));
+                            }
+                            return;
+                        }
+                    };
+
+                    let staged_str = staged_path.to_string_lossy().to_string();
+                    let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                        vela_core::updater::UpdateInstallState {
+                            state: "installing".to_string(),
+                            target_version: Some(target_ver.clone()),
+                            progress_pct: 100,
+                            downloaded_bytes: release.asset_size.unwrap_or(0),
+                            total_bytes: release.asset_size,
+                            staged_path: Some(staged_str.clone()),
+                            message: format!("Preparing Vela {target_ver} installer..."),
+                            error_message: None,
+                        },
+                    ));
+
+                    match vela_core::updater::stage_and_launch_update(
+                        &data_dir,
+                        &staged_path,
+                        &target_ver,
+                    ) {
+                        Ok(vela_core::updater::UpdateLaunchOutcome::Restarting { message }) => {
+                            let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                                vela_core::updater::UpdateInstallState {
+                                    state: "restarting".to_string(),
+                                    target_version: Some(target_ver),
+                                    progress_pct: 100,
+                                    downloaded_bytes: release.asset_size.unwrap_or(0),
+                                    total_bytes: release.asset_size,
+                                    staged_path: Some(staged_str),
+                                    message,
+                                    error_message: None,
+                                },
+                            ));
+                            let _ = p.send_event(UserEvent::UpdateReadyToRestart);
+                        }
+                        Ok(vela_core::updater::UpdateLaunchOutcome::ManualFallback {
+                            path,
+                            message,
+                        }) => {
+                            let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                                vela_core::updater::UpdateInstallState {
+                                    state: "ready_manual".to_string(),
+                                    target_version: Some(target_ver),
+                                    progress_pct: 100,
+                                    downloaded_bytes: release.asset_size.unwrap_or(0),
+                                    total_bytes: release.asset_size,
+                                    staged_path: Some(path.to_string_lossy().to_string()),
+                                    message,
+                                    error_message: None,
+                                },
+                            ));
+                        }
+                        Err(err) => {
+                            let _ = p.send_event(UserEvent::UpdateInstallProgress(
+                                vela_core::updater::UpdateInstallState {
+                                    state: "error".to_string(),
+                                    target_version: Some(target_ver),
+                                    progress_pct: 100,
+                                    downloaded_bytes: release.asset_size.unwrap_or(0),
+                                    total_bytes: release.asset_size,
+                                    staged_path: Some(staged_str),
+                                    message: err.clone(),
+                                    error_message: Some(err),
+                                },
+                            ));
+                        }
+                    }
+                });
+                json!({ "ok": true, "started": true })
+            }
+            "cancel_update_download" => {
+                self.update_cancel.store(true, Ordering::Relaxed);
+                json!({ "ok": true })
+            }
             "toggle_adblock" => {
                 self.settings.adblock_enabled = !self.settings.adblock_enabled;
                 self.blocker.set_enabled(self.settings.adblock_enabled);

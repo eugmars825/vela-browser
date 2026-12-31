@@ -432,6 +432,9 @@ fn main() {
         gecko_window_notice_shown,
         gecko_auto_setup_started: false,
         pending_gecko_tab_id: None,
+        update_status: None,
+        update_install: vela_core::updater::UpdateInstallState::idle(),
+        update_cancel: Arc::new(AtomicBool::new(false)),
     };
 
     {
@@ -1313,9 +1316,35 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::UpdateCheckFinished(res)) => {
+                state.update_status = Some(res.clone());
                 let payload = serde_json::to_value(&res).unwrap_or_else(|_| json!({}));
                 state.push_overlay_js("update_status", payload);
-                state.push_js(&state.sidebar_wv, "toast", json!({ "message": res.message }));
+                state.broadcast_state(&window);
+                let toast_msg = if res.status == "update_available" {
+                    let tag = res.latest_version.as_deref().unwrap_or("new version");
+                    format!("Vela {tag} is available. Open Settings > Updates to install.")
+                } else {
+                    res.message
+                };
+                state.push_js(&state.sidebar_wv, "toast", json!({ "message": toast_msg }));
+            }
+            Event::UserEvent(UserEvent::UpdateInstallProgress(st)) => {
+                state.update_install = st.clone();
+                let payload = serde_json::to_value(&st).unwrap_or_else(|_| json!({}));
+                state.push_overlay_js("update_install", payload);
+                state.broadcast_state(&window);
+                if st.state == "error" || st.state == "ready_manual" {
+                    let msg = st.error_message.as_deref().unwrap_or(&st.message);
+                    state.push_js(&state.sidebar_wv, "toast", json!({ "message": msg }));
+                }
+            }
+            Event::UserEvent(UserEvent::UpdateReadyToRestart) => {
+                state.push_js(
+                    &state.sidebar_wv,
+                    "toast",
+                    json!({ "message": "Installing update and restarting Vela..." }),
+                );
+                let _ = state.proxy.send_event(UserEvent::Quit);
             }
             Event::UserEvent(UserEvent::GeckoStartAutoSetup) => {
                 if !state.gecko_auto_setup_started

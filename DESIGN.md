@@ -1,7 +1,7 @@
 ---
-version: 0.3.5
+version: 0.3.6
 name: Dust Slant
-description: "Vela Browser v0.3.5 default design system: Dust Slant (obsidian void canvas, blazing orange poster sheet, hot-magenta peak accents, bone-white display capitals, unified slanted parallelogram controls) as the primary theme across all 7 app shells and website, with optional Sheer Glass (glass-dark / glass-light + Windows 11 DWM & native macOS NSVisualEffectView 4-material glass), macOS-only Night Sky glass, Warm Paper, and Custom Theme Builder."
+description: "Vela Browser v0.3.6 default design system: Dust Slant (obsidian void canvas, blazing orange poster sheet, hot-magenta peak accents, bone-white display capitals, unified slanted parallelogram controls) as the primary theme across all 7 app shells and website, with optional Sheer Glass (glass-dark / glass-light + Windows 11 DWM & native macOS NSVisualEffectView 4-material glass), macOS-only Night Sky glass, Warm Paper, and Custom Theme Builder."
 single_source_of_truth:
   app: crates/vela-app/wwwroot/styles/tokens.css
   site: docs/styles/tokens.css
@@ -9,7 +9,7 @@ default_theme: dust-slant
 default_material: mica
 ---
 
-# Vela Browser Design System (`v0.3.5`)
+# Vela Browser Design System (`v0.3.6`)
 
 `DESIGN.md` defines **Dust Slant** as the default primary theme across all 7 desktop shells (`sidebar`, `topbar`, `overlay`, `notes`, `peek`, `mini`, `commandbar`) and the website (`docs/`). All color, radius, elevation, spacing, and typography tokens live exclusively in `crates/vela-app/wwwroot/styles/tokens.css` and `docs/styles/tokens.css` (zero raw hex outside `tokens.css`).
 

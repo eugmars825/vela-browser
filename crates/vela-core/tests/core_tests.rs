@@ -2863,3 +2863,141 @@ fn gecko_disk_guard_version_parse_tar_safety_and_remove_scope() {
     assert_eq!(st.source, "none");
     assert!(st.user_removed);
 }
+
+#[test]
+fn updater_release_assets_url_validation_and_checksums() {
+    use vela_core::updater::{
+        UpdateCheckResult, UpdateInstallState, current_app_bundle_path,
+        parse_github_release_json_for_os, parse_release_sha256sums,
+        validate_release_download_url, verify_file_sha256,
+    };
+
+    // Backward-compatible deserialization of legacy UpdateCheckResult JSON
+    let legacy_json = r#"{
+        "status": "update_available",
+        "current_version": "0.3.4",
+        "latest_version": "v0.3.5",
+        "release_url": "https://github.com/eugmars825/vela-browser/releases/tag/v0.3.5",
+        "message": "Update available: v0.3.5 (current v0.3.4)"
+    }"#;
+    let legacy: UpdateCheckResult = serde_json::from_str(legacy_json).unwrap();
+    assert_eq!(legacy.status, "update_available");
+    assert!(legacy.asset_name.is_none());
+    assert!(legacy.asset_url.is_none());
+    assert!(legacy.checksums_url.is_none());
+    assert!(legacy.release_notes.is_none());
+    assert_eq!(UpdateInstallState::idle().state, "idle");
+
+    let long_notes = "A".repeat(400);
+    let release_json = json!({
+        "tag_name": "v0.4.0",
+        "html_url": "https://github.com/eugmars825/vela-browser/releases/tag/v0.4.0",
+        "body": long_notes,
+        "assets": [
+            {
+                "name": "vela-browser-0.4.0-windows-x64.zip",
+                "browser_download_url": "https://github.com/eugmars825/vela-browser/releases/download/v0.4.0/vela-browser-0.4.0-windows-x64.zip",
+                "size": 123456
+            },
+            {
+                "name": "vela-browser-0.4.0-macos-arm64.dmg",
+                "browser_download_url": "https://github.com/eugmars825/vela-browser/releases/download/v0.4.0/vela-browser-0.4.0-macos-arm64.dmg",
+                "size": 222222
+            },
+            {
+                "name": "vela-browser-0.4.0-macos-universal.dmg",
+                "browser_download_url": "https://github.com/eugmars825/vela-browser/releases/download/v0.4.0/vela-browser-0.4.0-macos-universal.dmg",
+                "size": 333333
+            },
+            {
+                "name": "vela-browser-0.4.0-linux-x64.tar.gz",
+                "browser_download_url": "https://release-assets.githubusercontent.com/vela-browser-0.4.0-linux-x64.tar.gz",
+                "size": 444444
+            },
+            {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/eugmars825/vela-browser/releases/download/v0.4.0/SHA256SUMS.txt",
+                "size": 512
+            }
+        ]
+    })
+    .to_string();
+
+    let win = parse_github_release_json_for_os(&release_json, "0.3.5", "windows");
+    assert_eq!(win.status, "update_available");
+    assert_eq!(win.asset_name.as_deref(), Some("vela-browser-0.4.0-windows-x64.zip"));
+    assert_eq!(win.asset_size, Some(123456));
+    assert!(win.checksums_url.is_some());
+    assert!(win.release_notes.as_ref().unwrap().len() <= 280);
+    assert!(win.release_notes.as_ref().unwrap().ends_with("..."));
+
+    let mac = parse_github_release_json_for_os(&release_json, "0.3.5", "macos");
+    assert_eq!(mac.asset_name.as_deref(), Some("vela-browser-0.4.0-macos-universal.dmg"));
+    assert_eq!(mac.asset_size, Some(333333));
+
+    let lin = parse_github_release_json_for_os(&release_json, "0.3.5", "linux");
+    assert_eq!(lin.asset_name.as_deref(), Some("vela-browser-0.4.0-linux-x64.tar.gz"));
+    assert_eq!(lin.asset_size, Some(444444));
+
+    // Reject untrusted asset and checksum URLs
+    let evil_json = json!({
+        "tag_name": "v0.4.0",
+        "html_url": "https://evil.com/release",
+        "assets": [
+            {
+                "name": "vela-browser-0.4.0-windows-x64.zip",
+                "browser_download_url": "https://github.com.evil.com/vela.zip",
+                "size": 100
+            },
+            {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "http://github.com/eugmars825/vela-browser/SHA256SUMS.txt",
+                "size": 100
+            }
+        ]
+    })
+    .to_string();
+    let evil = parse_github_release_json_for_os(&evil_json, "0.3.5", "windows");
+    assert_eq!(evil.release_url, "https://github.com/eugmars825/vela-browser/releases");
+    assert!(evil.asset_url.is_none());
+    assert!(evil.checksums_url.is_none());
+
+    // Direct URL allowlist checks
+    assert!(validate_release_download_url("https://github.com/eugmars825/vela-browser/releases/latest").is_ok());
+    assert!(validate_release_download_url("https://objects.githubusercontent.com/blob").is_ok());
+    assert!(validate_release_download_url("http://github.com/eugmars825/vela-browser").is_err());
+    assert!(validate_release_download_url("https://evil.com/vela.zip").is_err());
+    assert!(validate_release_download_url("https://github.com.evil.com/vela.zip").is_err());
+
+    // Checksum parsing + verification
+    let dir = TempDir::new("upd-sha");
+    let pkg = dir.path().join("vela.zip");
+    let bytes = b"verified-release-archive";
+    std::fs::write(&pkg, bytes).unwrap();
+    let digest = {
+        use sha2::{Digest, Sha256};
+        let d = Sha256::digest(bytes);
+        d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let sums = format!(
+        "{}  other.zip\n{} *vela-browser-0.4.0-windows-x64.zip\n",
+        "1".repeat(64),
+        digest.to_ascii_uppercase()
+    );
+    assert_eq!(
+        parse_release_sha256sums(&sums, "vela-browser-0.4.0-windows-x64.zip").as_deref(),
+        Some(digest.as_str())
+    );
+    assert!(verify_file_sha256(&pkg, &digest).is_ok());
+    assert!(verify_file_sha256(&pkg, &"f".repeat(64)).is_err());
+
+    // macOS bundle path detection
+    assert_eq!(
+        current_app_bundle_path(std::path::Path::new("/Applications/Vela.app/Contents/MacOS/vela-browser")),
+        Some(PathBuf::from("/Applications/Vela.app"))
+    );
+    assert_eq!(
+        current_app_bundle_path(std::path::Path::new("C:\\Program Files\\Vela\\vela-browser.exe")),
+        None
+    );
+}

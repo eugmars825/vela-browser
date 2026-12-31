@@ -2,6 +2,14 @@
 
 All notable changes to Vela Browser are documented in this file.
 
+## [0.3.6] - 2026-12-31
+
+### In-App Update Scanner, 1-Click Verified Install & CI Runner Polish
+- **In-App Update Scanner & 1-Click Verified Download/Install:** Adds `"Scan for New Versions on Launch"` in Settings and Welcome, `"Scan for Updates"` and `"Download & Install vX.Y.Z"` with a live progress bar and `"Cancel"` button in Settings > Updates & About, plus `> updates` and `> install update` in the Command Bar.
+- **Fail-Closed Verification & Safe Rollback Swapper:** Uses `ureq` (`native-tls`) restricted to official GitHub Releases HTTPS hosts, mandatory `SHA256SUMS.txt` verification, ZIP/tar path-traversal validation, macOS read-only DMG mount + `codesign --verify --deep --strict` (no `xattr -cr`), env-var-only swapper scripts preserving `--data-dir` / `--no-single-instance` with `.old`/`.prev` rollback, and automatic `.part` cleanup on error or cancel.
+- **Toast Wrapping & CI Polish:** Adds `overflow-wrap: anywhere; word-break: break-word;` to `.toast-bar` so long SHA-256 error hashes wrap cleanly inside the sidebar toast; switches the `macos-universal` GitHub Actions runner from `macos-15-intel` to `macos-15`.
+- **Verification Coverage:** Empirically proven end-to-end on Windows 11 (`75/75` tests, live GitHub scan, tampered zip fail-closed, mid-stream cancel, live exe swap & relaunch) and macOS `26.7.5` (`76/76` tests, live GitHub scan, tampered DMG fail-closed, mid-stream cancel, live `codesign`/`ditto` bundle swap & relaunch); Linux live `.tar.gz` swap remains `NOT TESTED`.
+
 ## [0.3.5] - 2026-12-28
 
 ### Cross-Platform Bug Sweep (B-01..B-25), Verified Downloads & Shield Hardening

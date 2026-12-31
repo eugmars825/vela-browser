@@ -2,7 +2,7 @@
   <img src="./assets/vela-icon.svg" alt="Vela Browser icon" width="84" height="84" />
 </p>
 
-<h1 align="center">Vela Browser (<code>v0.3.5</code>)</h1>
+<h1 align="center">Vela Browser (<code>v0.3.6</code>)</h1>
 
 <p align="center">
   An Arc-style, ultra-low-RAM, cross-platform desktop browser (<strong>Windows 10/11, macOS, Linux</strong>) written in Rust with live <strong>Chrome Core / Gecko</strong> engine switching (uses the Mozilla Firefox browser), the <strong>Dust Slant</strong> default design system (with optional <strong>Sheer Glass</strong> &amp; native Win11 DWM / macOS <code>NSVisualEffectView</code> materials), and full old-browser data migration.
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://eugmars825.github.io/vela-browser/">Website</a> &middot;
-  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.5</a> &middot;
+  <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.6</a> &middot;
   <a href="./SCREENSHOTS.md">Screenshots</a> &middot;
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
@@ -37,7 +37,7 @@
 - **Omnibox Win32 Hide & History Hygiene:** Unconditional native HWND hiding (`hide_window_native`) ensures the topbar omnibox popup dismisses cleanly on `Enter`, `Escape`, blur, navigate, and webpage click (bypassing `tao` `WindowFlags::VISIBLE` caching), cancels stale 65ms debounce timers, prevents saving previous-page titles under new URLs in History, and deduplicates/hides error tabs (`Problem loading page`) in suggestions.
 - **Site Boost Studio & Controls:** Per-host font overrides (`Default`, `Sans`, `Serif`, `Mono`, `Wide`), page tints (`None`, `Warm`, `Dim`, `Contrast`), custom CSS, Dark Page, persistent Element Zapper, Zoom %, Tracker Shield (EasyList/ABP + `Set` and `XHR` fallback + cookie banner auto-reject), Site Permissions (`camera`, `microphone`, `geolocation`, `notifications`, `clipboard`), and Compatibility Mode.
 - **Native Capture, Encrypted Notes & Distiller:** Capture PNG screenshots (`Ctrl+Shift+S`, WebView2 `CapturePreview` + Gecko BiDi `captureScreenshot`) directly to Downloads or Encrypted Notes (`AES-256-GCM`), clip articles, or run the **Offline / Local Ollama / BYOK Page-to-Note Distiller**.
-- **Privacy, OS Keyring Vault, Updates & Extensions:** Sealed 0-disk Private Space (zero SQLite/WAL traces), Encrypted Password Vault with in-page autofill and opt-in save prompts, OS Keyring vault key protection (**Windows DPAPI**, **macOS Keychain**, **Linux Secret Service**, with backward-compatible `Local 0600 File` fallback), portable **`.vela-vault`** encrypted backups (PBKDF2 + AES-256-GCM, optional Vault inclusion), opt-in GitHub Releases update checker (**Settings** or Command Bar `> updates`, zero background telemetry), fail-closed `.crx`/ZIP extension archive validation, 1-click Chrome Web Store / Gecko `.xpi` installs, unpacked folder / `.xpi` loaders, custom JS/CSS userscripts, and an opt-in loopback-only local **MCP Server** (`127.0.0.1:3847/mcp`, never exposes Vault or Notes).
+- **Privacy, OS Keyring Vault, Updates & Extensions:** Sealed 0-disk Private Space (zero SQLite/WAL traces), Encrypted Password Vault with in-page autofill and opt-in save prompts, OS Keyring vault key protection (**Windows DPAPI**, **macOS Keychain**, **Linux Secret Service**, with backward-compatible `Local 0600 File` fallback), portable **`.vela-vault`** encrypted backups (PBKDF2 + AES-256-GCM, optional Vault inclusion), opt-in launch update scan + 1-click SHA-256 verified **Download & Install** from GitHub Releases (**Settings > Updates & About** or Command Bar `> updates` / `> install update`, zero background telemetry), fail-closed `.crx`/ZIP extension archive validation, 1-click Chrome Web Store / Gecko `.xpi` installs, unpacked folder / `.xpi` loaders, custom JS/CSS userscripts, and an opt-in loopback-only local **MCP Server** (`127.0.0.1:3847/mcp`, never exposes Vault or Notes).
 - **Cross-Platform Parity & Modular Architecture:** Native DevTools (`wry` `devtools` feature), native clipboard (`pbcopy` on macOS; `wl-copy`/`xclip`/`xsel` on Linux), page media mute controls, Linux `xdg-settings` default-browser integration, and modular `vela-app` source layout (`main.rs`, `cli.rs`, `assets.rs`, `state.rs`, `ipc.rs`, `distiller_client.rs`).
 - **Full Old-Browser Migration:** Safe read-only shadow-copy import from **Chrome, Edge, Brave, Arc** (including `StorableSidebar.json` Spaces/Folders/Tabs), **Safari** (macOS), **Vivaldi, Opera/GX, Chromium, Firefox, Zen, LibreWolf, Floorp**, plus `bookmarks.html`, `passwords.csv`, and `cookies.txt`. Includes honest Windows `v20` App-Bound reporting, pre-import backup, and 1-click Undo rollback.
 
@@ -53,13 +53,13 @@ See [SCREENSHOTS.md](./SCREENSHOTS.md) for the full gallery across themes, Site 
 | **Local-First Privacy & Sharing** | 0-disk Private Space, Site Receipt, `.vela-vault`, zero-secret `.vela-pack` | Cloud account required | Standard profiles | Built-in Shields | Lightweight | Search-first | Local-focused |
 | **Focus Curtain + Distraction Blocker** | `Ctrl+Shift+F` + domain blocker | Focus-ish sidebar hide | Compact mode | No built-in blocker | Minimal UI | Search focus | Minimal UI |
 | **Old-Browser Migration + Undo** | 12 browsers + HTML/CSV/cookies + 1-click Undo | Basic import | Firefox import | Chromium import | Basic | Basic | Basic |
-| **Cross-Platform Desktop** | Windows 10/11, macOS, Linux (native Rust shell, `4.15 MB` Win / `4.88 MB` macOS) | macOS (Win sunsetting) | Win, macOS, Linux | Win, macOS, Linux | Narrower | Narrower | Narrower |
+| **Cross-Platform Desktop** | Windows 10/11, macOS, Linux (native Rust shell, `4.18 MB` Win / `4.88 MB` macOS) | macOS (Win sunsetting) | Win, macOS, Linux | Win, macOS, Linux | Narrower | Narrower | Narrower |
 
-Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-27`). Vela metrics reflect measured `v0.3.5` figures on Windows 11 and macOS `26.7.5`.
+Notes: Competitor descriptions reflect publicly known capabilities at the time of writing (`2026-12-27`). Vela metrics reflect measured `v0.3.6` release binary sizes and `ram_probe.py` RAM figures on Windows 11 and macOS `26.7.5`.
 
-## Measured Performance (`v0.3.5`)
+## Measured Performance (`v0.3.6`)
 
-Measured on Windows 11 `target/release/vela-browser.exe` (`4.15 MB`, `4,349,440` bytes, thin LTO, stripped) and macOS `26.7.5` `Vela.app` (`4.88 MB` signed binary, `61.96 MB` host startup):
+Measured on Windows 11 `target/release/vela-browser.exe` (`4.18 MB`, `4,386,816` bytes, thin LTO, stripped) and macOS `26.7.5` `Vela.app` (`4.88 MB` signed binary, `61.96 MB` host startup):
 
 | Benchmark | Host | Chrome Core | Gecko | Total | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
@@ -80,9 +80,9 @@ Prebuilt binaries for Windows, macOS (universal), and Linux are published on Git
 Binaries are currently **not signed or notarized** with an Apple Developer ID or Windows Authenticode certificate while optional signing hooks remain in place. The macOS universal `.dmg` is **ad-hoc signed** for Apple Silicon and Intel, so macOS Gatekeeper will warn on first launch after a normal browser download. Verify downloads against `SHA256SUMS.txt` before running.
 
 ### macOS Safe First-Launch Steps (Gatekeeper)
-1. Download `vela-browser-v0.3.5-macos-universal.dmg` from GitHub Releases and verify its checksum:
+1. Download `vela-browser-v0.3.6-macos-universal.dmg` from GitHub Releases and verify its checksum:
    ```bash
-   shasum -a 256 ~/Downloads/vela-browser-v0.3.5-macos-universal.dmg
+   shasum -a 256 ~/Downloads/vela-browser-v0.3.6-macos-universal.dmg
    ```
 2. Open the DMG and drag **Vela.app** into `/Applications`.
 3. **GUI option:** Try opening Vela once, dismiss the Gatekeeper prompt, then open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.
