@@ -1079,6 +1079,35 @@ html[data-theme^="glass-"] .hero-frame {
   height: auto;
 }
 
+.hero-frame video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  background: #0a0a0c;
+  object-fit: cover;
+}
+
+.hero-frame-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.hero-frame-bar a {
+  color: var(--accent-peak);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
 .hero-metrics {
   margin-top: 18px;
   display: grid;

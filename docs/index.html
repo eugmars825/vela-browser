@@ -5,6 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Vela Browser: Dual-Core Ultra-Low-RAM Desktop Browser</title>
   <meta name="description" content="Ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust with Dust Slant default theme, switchable Sheer Glass with native Win11 DWM and macOS NSVisualEffectView 4-material backdrops, live Chrome Core and Gecko switching (uses the Mozilla Firefox browser), custom glass dropdowns, and 12-browser migration." />
+  <link rel="canonical" href="https://velabrowser.pages.dev/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://velabrowser.pages.dev/" />
+  <meta property="og:title" content="Vela Browser: Dual-Core Ultra-Low-RAM Desktop Browser" />
+  <meta property="og:description" content="Ultra-low-RAM desktop browser for Windows 10/11, macOS, and Linux written in Rust with Dust Slant default theme, optional native glass, live Chrome Core and Gecko switching, and 12-browser migration." />
+  <meta property="og:image" content="https://velabrowser.pages.dev/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Vela Browser: Dual-Core Ultra-Low-RAM Desktop Browser" />
+  <meta name="twitter:description" content="Ultra-low-RAM Rust desktop browser with live Chrome Core and Gecko switching, Dust Slant UI, and optional native Win11/macOS glass." />
+  <meta name="twitter:image" content="https://velabrowser.pages.dev/assets/social-preview.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='rgb(10,10,10)'/%3E%3Cpath d='M17.2 5L5.5 26h6.4l4.4-9 4.2 9H26.5L17.2 5z' fill='rgb(255,75,10)'/%3E%3C/svg%3E" />
   <script>
     (function () {
@@ -169,13 +181,25 @@
     <section class="hero-showcase" aria-label="Product overview and measured metrics">
       <div class="container">
         <figure class="hero-frame">
-          <img
-            src="./assets/02_home_split_zoom.png"
-            width="1280"
-            height="820"
-            fetchpriority="high"
-            alt="Vela Browser Home view showing Split View, Link-to-Right toggle, Focus Curtain button, Zoom reset pill, and live RAM HUD"
-          />
+          <video
+            id="hero-demo-video"
+            class="hero-video"
+            src="./assets/vela-demo-16x9.mp4"
+            poster="./assets/02_home_split_zoom.png"
+            width="1920"
+            height="1080"
+            autoplay
+            loop
+            muted
+            playsinline
+            controls
+            preload="metadata"
+            aria-label="Vela Browser v0.3.6 16:9 showcase video demonstrating Dust Slant UI, 201.2 MB startup RAM, and live Chrome Core and Gecko switching"
+          ></video>
+          <figcaption class="hero-frame-bar">
+            <span>15s 16:9 Showcase Reel | Dust Slant UI, 201.2 MB Startup RAM &amp; Live Dual-Core Switching</span>
+            <a href="./assets/vela-demo-16x9.mp4" target="_blank" rel="noopener noreferrer">Open MP4</a>
+          </figcaption>
         </figure>
 
         <div class="hero-metrics">
@@ -552,6 +576,8 @@ dist\VelaBrowser\Launch_Vela.cmd</code></pre>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/SCREENSHOTS.md" target="_blank" rel="noopener noreferrer" data-roll>Screenshots</a>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/deploy/packaging-checklist.md" target="_blank" rel="noopener noreferrer" data-roll>Packaging Checklist</a>
         <a href="https://github.com/eugmars825/vela-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-roll>MITNC-1.0 License</a>
+        <a href="https://eugmars.pages.dev/" data-roll>All Projects</a>
+        <a href="./robots.txt" data-roll>robots.txt</a>
       </div>
       <div class="footer-meta">Vela Browser v0.3.6 | Dust Slant Default &amp; Optional Native Glass (Win11 &amp; macOS)</div>
     </div>

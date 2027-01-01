@@ -867,6 +867,15 @@ function initClickAnimations() {
   });
 }
 
+function initHeroVideo() {
+  const v = document.getElementById("hero-demo-video");
+  if (!v) return;
+  if (isReducedMotion()) {
+    v.removeAttribute("autoplay");
+    v.pause();
+  }
+}
+
 initAppearance();
 initActiveNav();
 initMobileMenu();
@@ -879,3 +888,4 @@ initHeroSpotlight();
 initRollingText();
 initLetterReveals();
 initClickAnimations();
+initHeroVideo();

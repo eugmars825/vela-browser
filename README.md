@@ -9,13 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="https://eugmars825.github.io/vela-browser/">Website</a> &middot;
+  <a href="https://velabrowser.pages.dev/">Website</a> &middot;
+  <a href="https://velabrowser.pages.dev/#hero-demo-video">Demo Reel</a> &middot;
   <a href="https://github.com/eugmars825/vela-browser/releases/latest">Download v0.3.6</a> &middot;
   <a href="./SCREENSHOTS.md">Screenshots</a> &middot;
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 ![Vela Browser Home with Split View, Link-to-Right, Focus Curtain, Zoom Pill, and Live RAM HUD](./screenshots/02_home_split_zoom.png)
+
+Watch the 15s 16:9 showcase reel on the [live website](https://velabrowser.pages.dev/#hero-demo-video) or open [vela-demo-16x9.mp4](./assets/vela-demo-16x9.mp4).
 
 | Dust Slant Welcome Poster | Live Dual-Core Split (Chrome + Gecko) |
 | :---: | :---: |
